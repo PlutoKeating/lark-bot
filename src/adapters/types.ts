@@ -183,6 +183,8 @@ export interface AgentAdapter {
     provider?: string;
     model: string | undefined;
   }): boolean;
+  /** An id this agent accepts for a session that does not exist yet. */
+  newSessionId(): string;
   isAvailable(): Promise<boolean>;
   checkAvailability(): Promise<AgentAvailability>;
   run(options: AgentRunOptions): AgentRun;
