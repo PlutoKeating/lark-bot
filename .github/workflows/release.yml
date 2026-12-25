@@ -13,7 +13,6 @@ on:
 permissions:
   contents: write
   id-token: write
-  packages: write
 
 jobs:
   release:
@@ -55,15 +54,9 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Real dsh compatibility gate
-        run: node scripts/probe-dsh-compat.mjs
-
-      - name: Verify publish bundle completeness
-        run: node scripts/check-publish-bundle.mjs
-
       - name: Smoke test built CLI
         run: |
-          node bin/dsh-lark-bot.mjs --version
+          node bin/lark-bot.mjs --version
           node dist/cli.js --version
 
       - name: Generate release notes from conventional commits
@@ -85,19 +78,15 @@ jobs:
           TAG_INPUT: ${{ inputs.tag }}
         id: notes
 
-      - name: Publish both npm packages and build release artifacts
+      - name: Pack and publish to npm
         run: |
+          mkdir -p release-artifacts
+          pnpm pack --pack-destination release-artifacts
           VERSION="$(node -p "require('./package.json').version")"
-          SKIP=1
-          for pkg in dsh-lark-bot dsh-feishu-bot; do
-            PUBLISHED="$(npm view "$pkg@$VERSION" version 2>/dev/null || true)"
-            if [ "$PUBLISHED" != "$VERSION" ]; then SKIP=0; fi
-          done
-          if [ "$SKIP" = "1" ]; then
-            echo "::notice::$VERSION already published on npm — skipping publish, packing artifacts only"
-            node scripts/publish-dual-packages.mjs --pack-dir release-artifacts --skip-publish
+          if [ "$(npm view "lark-bot@$VERSION" version 2>/dev/null || true)" = "$VERSION" ]; then
+            echo "::notice::$VERSION is already on npm"
           else
-            node scripts/publish-dual-packages.mjs --pack-dir release-artifacts
+            npm publish release-artifacts/*.tgz --access public
           fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -134,15 +123,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_INPUT: ${{ inputs.tag }}
-
-      - name: Publish both packages to GitHub Packages
-        run: |
-          npm_config_file="$RUNNER_TEMP/github-packages.npmrc"
-          printf '@plutokeating:registry=https://npm.pkg.github.com/\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > "$npm_config_file"
-          NPM_CONFIG_USERCONFIG="$npm_config_file" node scripts/publish-dual-packages.mjs --github
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_PACKAGE_SCOPE: plutokeating
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
