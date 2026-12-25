@@ -56,8 +56,8 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | `resumeCapable`、`canResume()` | 原生续接会话；否则把聊天记录放进提示 |
 | `refreshPermissions()` | 让权限变化对打开的会话生效 |
 | `selectModel()` | 运行中换模型 |
+| `services` | 列出服务商、连接（存 key 并试一次）、移除 key |
 | `nativeCommand()` | `/compact`、`/goal` |
-| `pauseGoals()` | `/stop` 时暂停持续推进的目标 |
 | `rootSessionId()` | 子代理会话归属 |
 | `onFollowUp()` | agent 自行开始的轮次 |
 | `dispose()` | 退出时清理 |

@@ -38,7 +38,7 @@
 ## 本地硬约束
 
 - `src/bridge/`、`src/card/`、`src/commands/` 不出现按 agent 名字分支的代码；可选能力看适配器是否实现了对应方法。
-- 登录、服务商和密钥归 agent，lark-bot 只列出和选择模型。
+- 密钥归 agent 保存；飞书里填的 key 只经过 `AgentAdapter.services`，不落盘、不写日志、不回显。
 - 卡片：同一行最多一个按钮；不显示内部标识；次要文字从少。按钮与分栏只在 `src/card/kit.ts` 构造。
 - 卡片与命令文案中英成对；`/help` 是命令权威清单，加减命令要同步 `docs/MANUAL.md`。
 - 测试里涉及系统服务、npm 和更新的一律注入替身，不碰真实的服务与 `~/.lark-bot`。

@@ -5,6 +5,8 @@ export interface FakeModel {
   url: string;
   /** Text of the last message of every request, oldest first. */
   readonly seen: string[];
+  /** Authorization header of every request that was accepted; `wrong-key` is not. */
+  readonly keys: string[];
   /** System prompt of every request. */
   readonly systems: string[];
   /** Names of the tools every request offered. */
@@ -14,10 +16,11 @@ export interface FakeModel {
 
 /**
  * An OpenAI-compatible model that follows orders in the user's text: `CALL <tool> <json> END` calls
- * that tool, `SLOW` streams for eight seconds, everything else gets three short tokens.
+ * that tool, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens.
  */
 export async function startFakeModel(): Promise<FakeModel> {
   const seen: string[] = [];
+  const keys: string[] = [];
   const systems: string[] = [];
   const offered: string[][] = [];
   const server: Server = createServer((request, response) => {
@@ -25,6 +28,11 @@ export async function startFakeModel(): Promise<FakeModel> {
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
     request.on('end', () => {
       void (async () => {
+        if (request.headers.authorization === 'Bearer wrong-key') {
+          response.writeHead(401, { 'content-type': 'application/json' });
+          return void response.end(JSON.stringify({ error: { message: 'Authentication Fails', type: 'authentication_error' } }));
+        }
+        keys.push(request.headers.authorization ?? '');
         const { messages, tools } = JSON.parse(body) as {
           messages: Array<{ role: string; content: unknown }>;
           tools?: Array<{ function: { name: string } }>;
@@ -42,7 +50,11 @@ export async function startFakeModel(): Promise<FakeModel> {
             ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}),
           })}\n\n`);
         };
-        const call = last.role === 'user' ? /CALL (\S+) (\{.*?\}) END/su.exec(text) : null;
+        // What a subagent is told to do is part of an order itself, so it has a form of its own.
+        const task = text.startsWith('You are a subagent') ? /TASK (.+)/u.exec(text)?.[1] : undefined;
+        const call = last.role !== 'user' ? null
+          : task === undefined ? /CALL (\S+) (\{.*?\}) END/su.exec(text)
+          : ['', 'shell', JSON.stringify({ command: task, description: 'task' })];
         // A summary of the conversation has to follow the form it is asked for in.
         const template = /<template>\n(.*?)<\/template>/su.exec(text)?.[1];
         if (call) {
@@ -67,6 +79,7 @@ export async function startFakeModel(): Promise<FakeModel> {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     seen,
+    keys,
     systems,
     offered,
     close: () => new Promise((resolve) => {

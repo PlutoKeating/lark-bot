@@ -39,5 +39,5 @@ export async function runSetup(options: StartOptions = {}, deps: SetupDeps = {})
   if (status.state !== 'running') {
     throw new Error(`后台服务没有启动（${status.detail}）。查看日志：npx lark-bot@latest service logs --profile ${profileName}`);
   }
-  output(`\n✅ 机器人已在后台运行，电脑重启后会自己启动。\n在飞书里给它发「菜单」开始使用。\n`);
+  output(`\n✅ 机器人已在后台运行，电脑重启后会自己启动。\n在飞书里给它发 /provider 添加模型服务商（已经在电脑上登录过就不用），然后直接说话；发「菜单」看全部功能。\n`);
 }

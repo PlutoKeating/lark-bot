@@ -8,13 +8,13 @@
 
 ## 安装
 
-需要 Node.js `^24.22.3` 或 `>=26.13.1`、一个飞书 / Lark 账号，以及已经登录好模型的 `opencode`。
+需要 Node.js `^24.22.3` 或 `>=26.13.1`、一个飞书 / Lark 账号，以及 `opencode`（[Ultra Code](https://ultracode.plutokeating.beer) 也是它）。
 
 ```bash
 npx lark-bot@latest setup
 ```
 
-用飞书 App 扫终端里的二维码，应用就建好了；机器人随后在后台运行，崩溃或电脑重启后会自己起来。在飞书里给它发「菜单」开始使用。
+用飞书 App 扫终端里的二维码，应用就建好了；机器人随后在后台运行，崩溃或电脑重启后会自己起来。在飞书里给它发 `/provider`，选服务商、填 API key，就可以开始说话了；电脑上的 `opencode` 已经登录过就跳过这一步。
 
 详细步骤见 [快速开始](docs/QUICK_START.md)。
 
@@ -31,7 +31,9 @@ npx lark-bot@latest setup
 
 ## 模型和登录
 
-服务商、登录和密钥由 agent 自己管理，lark-bot 不保存。`/model` 列出 agent 现在能用的模型，可以切换当前会话或设默认。
+发 `/provider`：输入服务商名称，在卡片的密码框里粘贴 API key。机器人当场试一次，通过后默认用这家最新的模型。
+
+key 直接交给 agent，存在你电脑上它自己的凭据库里；lark-bot 不保存、不写日志，也不会让模型看到。`/model` 列出现在能用的模型，可以切换当前会话或设默认。
 
 ## 开发
 

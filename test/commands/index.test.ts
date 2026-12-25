@@ -129,7 +129,7 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     wizardStore: new WizardStore(),
     modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {},
+    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
     senderId: undefined,
     accessManager: new AccessManager(
       new ConfigStore(':memory:'),
@@ -172,20 +172,6 @@ describe('commands that the agent runs itself', () => {
     nativeCommand.mockResolvedValueOnce({ kind: 'error', text: 'no such goal' });
     await tryHandleCommand('/goal ship', ctx);
     expect(sent(ctx)).toContain('no such goal');
-  });
-});
-
-describe('/stop with a goal', () => {
-  it('pauses it between two turns, and survives an agent that fails', async () => {
-    const pauseGoals = vi.fn(async (_scopes: readonly string[]) => 1);
-    const ctx = makeContext({ pauseGoals });
-    await tryHandleCommand('/stop', ctx);
-    expect(pauseGoals.mock.calls[0]![0]).toContain('chat-a');
-    pauseGoals.mockRejectedValueOnce(new Error('gone'));
-    await tryHandleCommand('/stop', ctx);
-    const replies = vi.mocked(ctx.channel.sendMarkdown).mock.calls.map(([, text]) => text);
-    expect(replies[0]).toContain('目标已暂停');
-    expect(replies[1]).toContain('没有运行中的任务');
   });
 });
 

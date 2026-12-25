@@ -66,7 +66,7 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     wizardStore: new WizardStore(),
     modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {},
+    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
     senderId: undefined,
     accessManager: new AccessManager(new ConfigStore(':memory:'), 'default'),
     channel: {

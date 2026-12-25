@@ -1,4 +1,3 @@
-import { log } from '../core/logger.js';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -36,7 +35,9 @@ import type { ModelStore } from '../bot/model-store.js';
 import type { WizardStore } from '../bot/wizard-store.js';
 import { routeText, type ModelDirectory } from '../agents/models.js';
 import { handleModel } from './models.js';
+import { handleProvider } from './providers.js';
 import type { ModelWizardContext } from './model-wizard.js';
+import type { AgentServices } from '../adapters/types.js';
 import { handleArchive, handleRetention } from './archive.js';
 import { handleRole } from './roles.js';
 import { handleNotify } from './notify.js';
@@ -144,6 +145,8 @@ export interface CommandContext {
   /** What applies here when no model was chosen; undefined leaves it to the agent. */
   resolveDefaultModel: () => Promise<string | undefined>;
   setDefaultModel: (model: string) => Promise<void>;
+  chosenDefaultModel: () => string | undefined;
+  services?: AgentServices;
   senderId: string | undefined;
   accessManager: AccessManager;
   /** Verify current-chat owner/manager membership through Feishu/Lark. */
@@ -157,8 +160,6 @@ export interface CommandContext {
   languagePolicies?: Pick<LanguagePolicyStore, 'get' | 'set' | 'reset'>;
   channelUpdates?: Pick<ChannelUpdate, 'check'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start'>;
-  /** Pause the goals of these scopes, also between two of their turns. */
-  pauseGoals?: (scopes: readonly string[]) => Promise<number>;
   /**
    * Run one of the agent's own slash commands in this conversation's session. Undefined when the
    * user already heard why it cannot run.
@@ -635,17 +636,8 @@ async function handleStop(_args: string, ctx: CommandContext): Promise<void> {
     ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
     ...(ctx.senderId ? { senderId: ctx.senderId } : {}),
   });
-  // Side by side: an agent that no longer answers must not keep the tasks from being stopped.
-  const pausing = ctx.pauseGoals?.(scopes).catch((error: unknown) => {
-    log.warn('goal', 'pause-failed', { reason: error instanceof Error ? error.message : String(error) });
-    return 0;
-  });
   let stopped = 0;
   for (const scope of scopes) stopped += await ctx.activeRuns.interrupt(scope);
-  if (await pausing) {
-    await reply(ctx, '已停止，目标已暂停。发 `/goal resume` 继续。', 'Stopped, and the goal is paused. Send `/goal resume` to continue.');
-    return;
-  }
   await reply(
     ctx,
     stopped > 0
@@ -1010,6 +1002,8 @@ export function wizardContext(ctx: CommandContext): ModelWizardContext {
     wizards: ctx.wizardStore,
     resolveDefaultModel: ctx.resolveDefaultModel,
     setDefaultModel: ctx.setDefaultModel,
+    chosenDefaultModel: ctx.chosenDefaultModel,
+    ...(ctx.services ? { services: ctx.services } : {}),
   };
 }
 
@@ -1075,6 +1069,8 @@ const handlers: Record<string, Handler> = {
   '/effort': handleEffortAlias,
   '/config': handleModel,
   '/model': handleModel,
+  '/provider': handleProvider,
+  '/key': handleProvider,
   '/language': handleLanguage,
   '/ask': handleAsk,
   '/invite': handleInvite,

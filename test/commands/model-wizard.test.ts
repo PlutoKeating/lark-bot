@@ -57,7 +57,7 @@ function setup(providers?: AgentProvider[]): { ctx: ModelWizardContext; channel:
     models: new ModelStore(),
     wizards: new WizardStore(),
     resolveDefaultModel: async () => 'alpha/fast',
-    setDefaultModel: vi.fn(async () => {}),
+    setDefaultModel: vi.fn(async () => {}), chosenDefaultModel: () => undefined,
   };
   return { ctx, channel };
 }

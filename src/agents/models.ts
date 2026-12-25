@@ -13,6 +13,12 @@ export class ModelDirectory {
     return this.agent.defaultModel();
   }
 
+  /** The newest model of a provider. */
+  async newestOf(provider: string): Promise<AgentModelRoute | undefined> {
+    const model = (await this.providers()).find(({ id }) => id === provider)?.models[0];
+    return model && { provider, model: model.id };
+  }
+
   /** `provider/model`, or a model name alone: the agent's default provider wins when several offer it. */
   async resolve(selection: string): Promise<AgentModelRoute | undefined> {
     const wanted = selection.trim();

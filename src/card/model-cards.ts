@@ -13,6 +13,8 @@ export interface ModelCardInput {
   currentName: string | undefined;
   /** What applies where nothing was chosen, as `provider/model`. */
   defaultModel: string | undefined;
+  /** Whether keys can be given to the agent from the chat. */
+  canConnect: boolean;
 }
 
 export interface ModelOption {
@@ -60,11 +62,19 @@ export function renderModelCard(input: ModelCardInput): object {
     const zh = locale === 'zh_cn';
     const title = zh ? '切换模型' : 'Switch model';
     const action = (name: string) => ({ cmd: 'cfg', version, action: name });
+    const connect = input.canConnect
+      ? [button(zh ? '添加服务商' : 'Add a provider', { cmd: 'provider', version, action: 'open' }, models.length === 0 ? { type: 'primary' } : {})]
+      : [];
     return {
       summary: title,
       header: header(title, 'blue', input.currentName),
       body: models.length === 0
-        ? body(md(zh ? '⚠️ 还没有可用的模型，请先在电脑上登录 agent' : '⚠️ No model is available yet; sign in to the agent on the computer first'))
+        ? body(
+            md(input.canConnect
+              ? zh ? '还没有可用的模型，先添加一个服务商' : 'No model is available yet; add a provider first'
+              : zh ? '⚠️ 还没有可用的模型，请先在电脑上登录 agent' : '⚠️ No model is available yet; sign in to the agent on the computer first'),
+            ...connect,
+          )
         : body(
             ...(currentModel === undefined && input.currentName !== undefined
               ? [md(zh ? '⚠️ 当前模型用不了，请换一个' : '⚠️ The current model cannot be used; pick another')]
@@ -84,6 +94,7 @@ export function renderModelCard(input: ModelCardInput): object {
               : []),
             button(zh ? '用默认模型' : 'Use the default', action('model-reset')),
             button(zh ? '设默认模型' : 'Set the default model', action('model-default')),
+            ...connect,
           ),
     };
   };

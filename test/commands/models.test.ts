@@ -49,7 +49,7 @@ function makeContext(): CommandContext {
     modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
     resolveDefaultModel: async () => 'alpha/fast',
-    setDefaultModel: vi.fn(async () => {}),
+    setDefaultModel: vi.fn(async () => {}), chosenDefaultModel: () => undefined,
     senderId: undefined,
     accessManager: adminAccess(),
     channel: {

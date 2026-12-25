@@ -1,3 +1,4 @@
+import type { AgentServices } from '../adapters/types.js';
 import { routeText, type ModelDirectory } from '../agents/models.js';
 import type { ModelStore } from '../bot/model-store.js';
 import type { WizardState, WizardStore } from '../bot/wizard-store.js';
@@ -29,6 +30,10 @@ export interface ModelWizardContext {
   /** What applies here when nothing was chosen. */
   resolveDefaultModel: () => Promise<string | undefined>;
   setDefaultModel: (model: string) => Promise<void>;
+  /** The bot's default as somebody set it; undefined while the agent decides. */
+  chosenDefaultModel: () => string | undefined;
+  /** Absent when the agent takes no keys from outside. */
+  services?: AgentServices;
   /** The card that was tapped: it turns into the next one instead of leaving a trail of cards. */
   cardMessageId?: string;
 }
@@ -38,12 +43,12 @@ export type ModelWizardFlow = 'model-find' | 'model-default';
 const SEARCH_STEP = 0;
 const CHOICE_STEP = 1;
 
-async function send(ctx: ModelWizardContext, { zh, en }: LocalizedText): Promise<void> {
+export async function send(ctx: ModelWizardContext, { zh, en }: LocalizedText): Promise<void> {
   await ctx.channel.sendMarkdown(ctx.chatId, bilingualMarkdown(zh, en), ctx.thread ?? {});
 }
 
 /** Show a card in place of the tapped one, or below when there is none. False when neither worked. */
-async function presentCard(ctx: ModelWizardContext, card: object): Promise<boolean> {
+export async function presentCard(ctx: ModelWizardContext, card: object): Promise<boolean> {
   if (ctx.cardMessageId) {
     try {
       await ctx.channel.updateCard(ctx.cardMessageId, card);
@@ -63,11 +68,11 @@ async function presentCard(ctx: ModelWizardContext, card: object): Promise<boole
 }
 
 /** End the dialog with its result on the tapped card, or in a message when there is no card to use. */
-async function conclude(ctx: ModelWizardContext, text: LocalizedText): Promise<void> {
+export async function conclude(ctx: ModelWizardContext, text: LocalizedText): Promise<void> {
   if (!await settleCard(ctx.channel, ctx.cardMessageId, text)) await send(ctx, text);
 }
 
-const ADMINS_ONLY: LocalizedText = { zh: '仅管理员可执行该操作。', en: 'Only admins can perform this operation.' };
+export const ADMINS_ONLY: LocalizedText = { zh: '仅管理员可执行该操作。', en: 'Only admins can perform this operation.' };
 
 /** Use a model in this conversation from the next message on. */
 export async function useModel(ctx: Pick<ModelWizardContext, 'scope' | 'modelDirectory' | 'models'>, selection: string): Promise<LocalizedText> {
@@ -180,7 +185,7 @@ export async function showModelCard(ctx: ModelWizardContext): Promise<void> {
   const selection = ctx.models.get(ctx.scope) ?? defaultModel;
   const current = selection === undefined ? undefined : await ctx.modelDirectory.resolve(selection);
   const currentName = current ? (await ctx.modelDirectory.names(current)).model : selection;
-  if (await presentCard(ctx, renderModelCard({ providers, current, currentName, defaultModel }))) return;
+  if (await presentCard(ctx, renderModelCard({ providers, current, currentName, defaultModel, canConnect: ctx.services !== undefined }))) return;
   const list = modelOptions(providers).slice(0, MAX_LISTED_MODELS).map(({ value }) => `- \`${value}\``).join('\n');
   await send(ctx, {
     zh: `当前模型：${currentName ?? '由 agent 决定'}\n${list}\n用 \`/model use <模型>\` 切换。`,

@@ -4,7 +4,8 @@
 
 - Node.js `^24.22.3` 或 `>=26.13.1`
 - 一个飞书 / Lark 账号
-- `opencode` 2.x，并且已经在电脑上登录好模型（`opencode` 能正常对话）
+- `opencode` 2.x，或者基于它的 [Ultra Code](https://ultracode.plutokeating.beer)
+- 一个模型服务商的 API key，例如 DeepSeek；电脑上的 `opencode` 已经能对话就不需要
 
 ## 2. 安装并扫码
 
@@ -24,15 +25,18 @@ npx lark-bot@latest setup
 npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret> --tenant feishu
 ```
 
+这时应用的所有者是管理员。
+
 重复运行 `setup` 是安全的：凭据保留，程序换成这次的版本。
 
 系统服务在 Linux 上是 systemd 用户服务，macOS 上是 launchd，Windows 上是计划任务。没有 systemd 用户服务的 Linux，请用自己的进程管理器运行 `lark-bot start`。
 
 ## 3. 开始使用
 
-1. 在飞书里给机器人发「菜单」，或直接说要做什么。
-2. 发 `/open ~/projects/app` 给项目建一个群，在里面说话不用 @。
-3. agent 要执行命令或改文件时会发审批卡，点「允许」或「拒绝」。
+1. 给机器人发 `/provider`，输入服务商名称，在卡片里粘贴 API key。机器人当场试用，通过后就用这家最新的模型。
+2. 直接说要做什么，或发「菜单」看全部功能。
+3. 发 `/open ~/projects/app` 给项目建一个群，在里面说话不用 @。
+4. agent 要执行命令或改文件时会发审批卡，点「允许」或「拒绝」。
 
 ## 4. 常用操作
 

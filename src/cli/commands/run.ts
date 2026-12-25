@@ -74,6 +74,7 @@ import {
   createDiagnosticBundle,
   knownSecretsFromEnv,
 } from '../../diagnostics/bundle.js';
+import { appOwner } from '../../onboard/app-owner.js';
 import { ServiceManager } from '../../service/manager.js';
 import { buildStartTaskHandler } from '../../notify/start-task-handler.js';
 import { buildConfigureHandler } from '../../notify/configure-handler.js';
@@ -436,10 +437,11 @@ export async function startBridgeEngine(
     };
   };
 
+  const chosenDefaultModel = (): string | undefined => configStore.getProfile(profileName)?.preferences.model ?? env.model;
   /** The model a scope uses when none was chosen in it. */
   const defaultModelFor = async (scope: string): Promise<string | undefined> => {
     // Read each time: `/model default` replaces the stored one.
-    const chosen = roleStore.roleForScope(scope)?.model ?? configStore.getProfile(profileName)?.preferences.model ?? env.model;
+    const chosen = roleStore.roleForScope(scope)?.model ?? chosenDefaultModel();
     if (chosen) return chosen;
     const route = await modelDirectory.defaultRoute().catch(() => undefined);
     return route && routeText(route);
@@ -703,6 +705,7 @@ export async function startBridgeEngine(
     modelDirectory,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
     resolveDefaultModel: defaultModelFor,
+    chosenDefaultModel,
     setDefaultModel: async (model) => {
       await configStore.saveProfile(profileName, {
         tenant: activeProfile.tenant,
@@ -722,7 +725,6 @@ export async function startBridgeEngine(
     handoffGuard,
     channelUpdates,
     restarts,
-    pauseGoals: async (scopes) => await adapter.pauseGoals?.((sessionId) => scopes.includes(sessions.scopeForSession(sessionId) ?? '')) ?? 0,
     nativeCommand: async (target, line, { create }) => {
       const route = await resolveModelRoute(target.scope, target);
       if (route === undefined) return undefined;
@@ -795,8 +797,10 @@ export async function startBridgeEngine(
       log.fail('engine', 'channel-unrecoverable', {
         error: error instanceof Error ? error.message : String(error),
       });
-      process.exitCode = 1;
-      setTimeout(() => process.exit(1), 300);
+      void (async () => {
+        await adapter.dispose?.();
+        process.exit(1);
+      })();
     },
   };
   if (activeProfile.preferences.stopGraceMs !== undefined) {
@@ -811,6 +815,12 @@ export async function startBridgeEngine(
   });
   streaming = chatBubbles.watch(adaptLarkChannel(bridge.channel));
   larkChannel = bridge.channel;
+  // Scanning the QR code names an admin; a bot set up with an existing app has none yet.
+  if (accessManager.snapshot().admins.length === 0) {
+    const owner = await appOwner(bridge.channel, activeProfile.accounts.appId)
+      .catch((error: unknown) => { log.warn('access', 'app-owner-unknown', { error }); });
+    if (owner) await accessManager.addAdmin(owner);
+  }
   // The first card that lists models should not have to wait for the agent to start.
   modelDirectory.providers().catch((error: unknown) => log.warn('models', 'listing-failed', { error }));
   commandContextFor = bridge.commandContextFor;
@@ -931,6 +941,8 @@ export async function runBot(options: StartOptions & { envFile?: string }): Prom
   process.stdout.write(`lark-bot 已启动，profile=${profileName}\n`);
   await waitForShutdown();
   await engine.stop();
+  // A service manager waits for this process, and the command that restarts the service may be its child.
+  process.exit();
 }
 
 function errorMessage(error: unknown): string {

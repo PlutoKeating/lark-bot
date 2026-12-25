@@ -1,15 +1,18 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OpenCodeAdapter } from '../../src/adapters/opencode/adapter.js';
+import type { OpenCodeClient } from '../../src/adapters/opencode/client.js';
 import type { AgentEvent, AgentRun, AgentRunOptions } from '../../src/adapters/types.js';
 import { ToolServer, type ToolCall } from '../../src/notify/tool-server.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
+import { useOpenCodeHome } from '../fixtures/opencode-home.js';
 
 /** The connection is private; only a dying server needs it from outside. */
-function serverOf(adapter: OpenCodeAdapter): Promise<{ server: { stop(): Promise<void> } }> {
-  return (adapter as unknown as { connection: Promise<{ server: { stop(): Promise<void> } }> }).connection;
+function serverOf(adapter: OpenCodeAdapter): Promise<{ server: { stop(): Promise<void> }; client: OpenCodeClient }> {
+  return (adapter as unknown as { connection: Promise<{ server: { stop(): Promise<void> }; client: OpenCodeClient }> }).connection;
 }
 
 /** Drives the installed `opencode` in a home of its own, with a model that needs no network. */
@@ -58,21 +61,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
       }],
     });
     await tools.start();
-    const config = join(root, 'home', '.config', 'opencode');
-    await Promise.all([mkdir(join(root, 'a'), { recursive: true }), mkdir(join(root, 'b'), { recursive: true }), mkdir(config, { recursive: true })]);
-    await writeFile(join(config, 'opencode.json'), JSON.stringify({
-      model: 'fake/fake',
-      provider: {
-        fake: {
-          name: 'Fake', npm: '@ai-sdk/openai-compatible',
-          options: { baseURL: model.url, apiKey: 'x' }, models: { fake: { name: 'Fake' }, other: { name: 'Other' } },
-        },
-      },
-    }));
-    for (const [key, value] of Object.entries({
-      HOME: join(root, 'home'), XDG_CONFIG_HOME: '', XDG_DATA_HOME: '', XDG_STATE_HOME: '', XDG_CACHE_HOME: '',
-      OPENCODE_DISABLE_MODELS_FETCH: '1',
-    })) vi.stubEnv(key, value || undefined);
+    await Promise.all([mkdir(join(root, 'a')), mkdir(join(root, 'b')), useOpenCodeHome(root, model.url)]);
     adapter = create();
   }, 60_000);
 
@@ -91,6 +80,19 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     );
     expect(await adapter.defaultModel()).toEqual({ provider: 'fake', model: 'fake' });
   }, 30_000);
+
+  it('keeps a key that works when a new one is refused, and forgets it on request', async () => {
+    const { services } = adapter;
+    const deepseek = async () => (await services.list()).find(({ id }) => id === 'deepseek');
+    expect(await deepseek()).toEqual({ id: 'deepseek', name: 'DeepSeek', connected: false, fields: [] });
+    expect(await services.connect('deepseek', 'good-key', {})).toEqual({ ok: true });
+    expect(await services.connect('deepseek', 'wrong-key', {})).toEqual({ ok: false });
+    const newest = (await adapter.listProviders()).find(({ id }) => id === 'deepseek')!.models[0]!.id;
+    await collect(adapter.run(options('with the old key', { provider: 'deepseek', model: newest })));
+    expect(model.keys.at(-1)).toBe('Bearer good-key');
+    await services.disconnect('deepseek');
+    expect(await deepseek()).toMatchObject({ connected: false });
+  }, 40_000);
 
   it('answers and continues the same session, also after a restart', async () => {
     const first = await collect(adapter.run(options('hi')));
@@ -202,6 +204,92 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     await vi.waitFor(() => expect(aborted).toHaveBeenCalled(), { timeout: 5_000 });
   }, 30_000);
 
+  const background = (command: string): string =>
+    `CALL subagent {"agent":"general","description":"d","prompt":"TASK ${command}"} END`;
+
+  it('goes on until its subagents are done and lets them ask meanwhile', async () => {
+    const ask = vi.fn(async () => {
+      // Longer than the turn that started the subagent.
+      await new Promise((resolve) => { setTimeout(resolve, 1_500); });
+      return 'allowed-once' as const;
+    });
+    const seen = model.seen.length;
+    const events = await collect(adapter.run(options(background('echo from-subagent'), { onApprovalRequest: ask })));
+    expect(ask).toHaveBeenCalledTimes(1);
+    const later = model.seen.slice(seen);
+    expect(later.some((text) => text.includes('from-subagent'))).toBe(true);
+    expect(later.some((text) => text.includes('<background-result'))).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
+  }, 30_000);
+
+  it('stops the subagents too, and nothing goes on afterwards', async () => {
+    const followUps = vi.fn();
+    const off = adapter.onFollowUp(followUps);
+    const run = adapter.run(options(background('sleep 3; touch too-late'), { bypassPermissions: () => true }));
+    setTimeout(() => { void run.stop(); }, 1_500);
+    const events = await collect(run);
+    expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'interrupted' });
+    await new Promise((resolve) => { setTimeout(resolve, 2_500); });
+    expect(existsSync(join(root, 'a', 'too-late'))).toBe(false);
+    expect(followUps).not.toHaveBeenCalled();
+    off();
+  }, 30_000);
+
+  it('hides credentials from commands, also from those of a subagent', async () => {
+    const seen = model.seen.length;
+    const bypassPermissions = (): boolean => true;
+    await collect(adapter.run(options('CALL shell {"command":"env","description":"x"} END', { bypassPermissions })));
+    await collect(adapter.run(options(background('env'), { bypassPermissions })));
+    const outputs = model.seen.slice(seen).filter((text) => text.includes('OPENCODE_SESSION_ID='));
+    expect(outputs).toHaveLength(2);
+    for (const output of outputs) expect(output).not.toMatch(/OPENCODE_(SERVER_)?PASSWORD|OPENCODE_CONFIG_CONTENT|LARK_BOT_/u);
+  }, 30_000);
+
+  it('keeps to what the configuration of the user forbids, unless everything is bypassed', async () => {
+    const ask = vi.fn(async () => 'allowed-once' as const);
+    await writeFile(join(root, 'a', 'private.key'), 'top secret');
+    const order = 'CALL read {"path":"private.key"} END';
+    const reads = async (extra: Partial<AgentRunOptions>): Promise<boolean> =>
+      (await collect(adapter.run(options(order, extra)))).some((event) => event.type === 'tool_result' && event.output.includes('top secret'));
+    expect(await reads({ onApprovalRequest: ask })).toBe(false);
+    expect(await reads({ bypassPermissions: () => true })).toBe(true);
+  }, 30_000);
+
+  it('asks again when an answer does not fit the question', async () => {
+    const onUserQuestion = vi.fn<NonNullable<AgentRunOptions['onUserQuestion']>>()
+      .mockResolvedValueOnce([{ id: 'n', selected: [], custom: 'about five' }])
+      .mockResolvedValueOnce([{ id: 'n', selected: [], custom: '5' }]);
+    const run = adapter.run(options('SLOW', { onUserQuestion }));
+    let answered: Promise<void> | undefined;
+    await collect(run, (event) => {
+      if (event.type !== 'system') return;
+      answered = (async () => {
+        const { client } = await serverOf(adapter);
+        await vi.waitFor(() => client.request('POST', `/api/session/${event.sessionId!}/form`, {
+          title: 'How many?', mode: 'form', fields: [{ key: 'n', type: 'number', title: 'How many?', required: true }],
+        }), { timeout: 5_000 });
+        await vi.waitFor(() => expect(onUserQuestion).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+        await run.stop();
+      })();
+    });
+    await answered;
+  }, 30_000);
+
+  it('knows whether a message that arrives at the end of a turn was read', async () => {
+    const run = adapter.run(options('hi'));
+    const events = run.events[Symbol.asyncIterator]();
+    while ((await events.next()).value?.type !== 'text_end') { /* wait for the end of the answer */ }
+    const seen = model.seen.length;
+    const outcome = await run.steer!({ prompt: 'JUST IN TIME', display: 'x' }).then((receipt) => receipt?.settled);
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    expect(model.seen.slice(seen).some((text) => text.includes('JUST IN TIME'))).toBe(outcome === 'inserted');
+  }, 30_000);
+
+  it('reports how full the context is', async () => {
+    const events = await collect(adapter.run(options('hi')));
+    expect(events).toContainEqual({ type: 'context_usage', usedTokens: 15, contextWindow: 200_000 });
+  }, 20_000);
+
   it('switches the model of a session', async () => {
     const events = await collect(adapter.run(options('hi')));
     expect(await adapter.selectModel(sessionOf(events), { provider: 'fake', model: 'other' })).toBe(true);
@@ -222,5 +310,13 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     expect(events.at(-1)).toMatchObject({ type: 'error', message: 'OpenCode stopped unexpectedly' });
     const next = await collect(adapter.run(options('hi', { sessionId: sessionOf(events) })));
     expect(next.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
+  }, 30_000);
+
+  it('leaves tasks unfinished when the bot itself shuts down', async () => {
+    const events: AgentEvent[] = [];
+    void (async () => { for await (const event of adapter.run(options('SLOW')).events) events.push(event); })();
+    await vi.waitFor(() => expect(events.some(({ type }) => type === 'text')).toBe(true), { timeout: 10_000 });
+    await adapter.dispose();
+    expect(events.some(({ type }) => type === 'done' || type === 'error')).toBe(false);
   }, 30_000);
 });

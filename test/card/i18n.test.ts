@@ -98,7 +98,7 @@ describe('card i18n', () => {
           { optionId: 'no', name: '拒绝', kind: 'reject_once' },
         ],
       }),
-      renderModelCard({ providers: [], current: undefined, currentName: 'm', defaultModel: undefined }),
+      renderModelCard({ providers: [], current: undefined, currentName: 'm', defaultModel: undefined, canConnect: true }),
     ] as Array<Record<string, any>>;
 
     for (const card of cards) {

@@ -8,13 +8,13 @@ The bot is a standalone process that talks to Feishu over a long-lived connectio
 
 ## Install
 
-You need Node.js `^24.22.3` or `>=26.13.1`, a Feishu / Lark account, and `opencode` signed in to a model.
+You need Node.js `^24.22.3` or `>=26.13.1`, a Feishu / Lark account, and `opencode` ([Ultra Code](https://ultracode.plutokeating.beer) is one too).
 
 ```bash
 npx lark-bot@latest setup
 ```
 
-Scan the QR code in the terminal with the Feishu app to create the bot's app. The bot then runs in the background and comes back by itself after a crash or a reboot. Send it “menu” in Feishu to begin.
+Scan the QR code in the terminal with the Feishu app to create the bot's app. The bot then runs in the background and comes back by itself after a crash or a reboot. Send it `/provider` in Feishu, pick a provider and paste an API key, and start talking; skip that if `opencode` on the computer is signed in already.
 
 See [Quick Start](docs/QUICK_START.md) (Chinese) for details.
 
@@ -31,7 +31,9 @@ Send `/help` in Feishu for every command.
 
 ## Models and sign-in
 
-Providers, sign-in and keys belong to the agent; lark-bot stores none of them. `/model` lists what the agent can use now, switches this conversation, or sets the default.
+Send `/provider`: type the name of a provider and paste an API key into the password field of the card. The bot tries it at once and then uses the newest model of that provider by default.
+
+The key goes straight to the agent and stays in its own credential store on your computer; lark-bot keeps no copy, logs nothing and never shows it to a model. `/model` lists what the agent can use now, switches this conversation, or sets the default.
 
 ## Development
 

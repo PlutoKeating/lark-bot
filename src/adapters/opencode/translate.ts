@@ -92,7 +92,12 @@ function optionsOf(field: FormField): FormOption[] {
 export function formQuestions(form: Form): UserQuestion[] {
   return form.fields.filter((field) => field.hidden !== true).map((field) => ({
     id: field.key,
-    question: [field.title ?? form.title, field.description, field.url].filter(Boolean).join('\n'),
+    question: [
+      field.title ?? form.title,
+      field.description,
+      field.url,
+      field.type === 'number' || field.type === 'integer' ? '（填数字 / Enter a number）' : undefined,
+    ].filter(Boolean).join('\n'),
     multiSelect: field.type === 'multiselect',
     options: optionsOf(field).map(({ label, description }) => ({ label, ...(description ? { description } : {}) })),
   }));

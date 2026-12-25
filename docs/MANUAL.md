@@ -35,6 +35,7 @@
 | `/density` | `[compact\|standard\|detailed]` — 卡片密度 |
 | `/mode` `/effort` | `[quick\|balanced\|deep]` — 下一轮任务强度 |
 | `/model` `/config` | `[use <模型>\|reset\|default <模型>]` — 切换模型，`default` 设默认（管理员） |
+| `/provider` `/key` | 添加模型服务商：选一家，填 API key（管理员） |
 | `/language` | `show\|set plain\|agent <值>\|reset [plain\|agent\|all]` — 默认语言策略（写需管理员） |
 | `/ask` | `<问题>` — 发送结构化问答卡 |
 | `/invite` | `user\|admin\|group <id>` — 管理访问白名单 |
@@ -60,7 +61,7 @@
 - 消息上的表情表示进度：`OneSecond` 等待，`Typing` 处理中，`Get` 已读入当前任务。
 - 5 分钟没有任何动静的任务会停止，`/timeout` 调整。
 - 重启后，排队的任务自动继续；执行到一半的任务标为中断并通知你，发「继续」接着做，或用 `/jobs retry` 重跑。
-- `/goal <目标>` 让 agent 一轮接一轮做到完成，`/stop` 会暂停它。
+- `/goal <目标>` 让 agent 一轮接一轮做到完成，`/stop` 会暂停它，`/goal resume` 继续。
 
 ## 4. 审批、提问与权限
 
@@ -77,13 +78,15 @@
 - `bypass` 下 agent 可以改动本机任何文件、执行任何命令，只在信任全部会话成员时使用。
 - 提问卡可以点选，也可以直接打字回答。
 
-谁能用机器人：扫码的人是管理员。`/invite user|group|admin <id>` 管理白名单；白名单非空时，消息、卡片和菜单都校验它。
+谁能用机器人：扫码的人是管理员；用现成的应用安装时，管理员是应用的所有者。`/invite user|group|admin <id>` 管理白名单；白名单非空时，消息、卡片和菜单都校验它。
 
 ## 5. 模型
 
+`/provider`（管理员）添加服务商：输入名称，在卡片的密码框里粘贴 API key。机器人当场试一次；key 不对就让你重填，原来能用的 key 不受影响。还没有可用的默认模型时，自动改用这家最新的模型。再次选中已连接的服务商，可以换 key 或移除。
+
 `/model` 打开卡片：选择、恢复默认、设默认（管理员）。文字写法是 `/model use <模型>`、`/model reset`、`/model default <模型>`，`<模型>` 可以是 `服务商/模型`，也可以只写模型名。
 
-优先级：会话选择 > 角色的模型 > 机器人默认 > agent 自己的默认。登录、服务商和密钥在 agent 里管理。
+优先级：会话选择 > 角色的模型 > 机器人默认 > agent 自己的默认。key 保存在 agent 自己的凭据库里；需要网页登录的服务商，在电脑上用 agent 登录。
 
 ## 6. agent 能替你做的事
 

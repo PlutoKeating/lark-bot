@@ -54,7 +54,7 @@ async function makeContext(overrides: Partial<CommandContext> = {}): Promise<Com
     wizardStore: new WizardStore(),
     modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {},
+    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
     senderId: 'ou_admin',
     accessManager: new RealAccessManager(configStore, 'default'),
     channel: {

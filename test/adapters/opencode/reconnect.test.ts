@@ -6,8 +6,8 @@ import { OpenCodeAdapter } from '../../../src/adapters/opencode/adapter.js';
 import type { AgentEvent, AgentRunOptions } from '../../../src/adapters/types.js';
 
 /**
- * A stand-in server whose event stream breaks right after the prompt arrived. What happened
- * meanwhile (an approval request, then the end of the turn) is only visible by asking again.
+ * A stand-in server whose event stream breaks before it says that the prompt arrived. What happened
+ * meanwhile (a new subagent asks for approval, then everything ends) is only visible by asking again.
  */
 const SERVER = String.raw`#!/usr/bin/env node
 const { createServer } = require('node:http');
@@ -26,9 +26,6 @@ createServer((request, response) => {
       return send('server.connected', {});
     }
     if (path.endsWith('/prompt')) {
-      const sessionID = path.split('/')[3];
-      send('session.inbox.delivered', { sessionID, inboxID: 'msg_1' });
-      send('session.execution.started', { sessionID });
       reply({ id: 'msg_1' });
       return setTimeout(() => stream.destroy(), 50);
     }
@@ -37,13 +34,18 @@ createServer((request, response) => {
       reply(null);
       return setTimeout(() => stream.destroy(), 50);
     }
-    if (path === '/api/session/active') return reply(approved ? {} : { ses_1: { type: 'running' } });
+    if (path === '/api/session/active') return reply(approved ? {} : { ses_2: { type: 'running' } });
     if (path.endsWith('/permission')) {
-      return reply(approved ? [] : [{ id: 'per_1', sessionID: path.split('/')[3], action: 'shell', resources: ['ls'] }]);
+      return reply(approved || !path.includes('ses_2') ? [] : [{ id: 'per_1', sessionID: 'ses_2', action: 'shell', resources: ['ls'] }]);
     }
-    if (path.endsWith('/form')) return reply([]);
+    if (path.endsWith('/form') || path.endsWith('/inbox')) return reply([]);
+    if (path === '/api/model') {
+      send('model.updated', {});
+      return reply([]);
+    }
+    if (request.url === '/api/session?parentID=ses_1') return reply([{ id: 'ses_2' }]);
     if (path.endsWith('/message')) return reply([{ type: 'assistant', content: [{ type: 'text', text: 'the answer' }] }]);
-    if (path === '/api/session') return reply({ id: JSON.parse(body).id });
+    if (path === '/api/session') return reply(request.method === 'GET' ? [] : { id: JSON.parse(body).id });
     reply(path.startsWith('/api/session/') ? { id: 'ses_1' } : []);
   });
 }).listen(0, '127.0.0.1', function () { console.log('server listening on http://127.0.0.1:' + this.address().port); });
@@ -75,6 +77,6 @@ it('recovers the approval request and the answer that a broken event stream miss
   const events: AgentEvent[] = [];
   for await (const event of run.events) events.push(event);
   expect(onApprovalRequest).toHaveBeenCalledTimes(1);
-  expect(events).toContainEqual({ type: 'final_text', content: 'the answer' });
+  expect(events.filter(({ type }) => type === 'final_text')).toEqual([{ type: 'final_text', content: 'the answer' }]);
   expect(events.at(-1)).toEqual({ type: 'done', sessionId: 'ses_1', terminationReason: 'normal' });
 }, 20_000);

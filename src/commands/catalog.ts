@@ -182,6 +182,13 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: [''] },
   },
   {
+    names: ['/provider', '/key'],
+    area: 'configuration', zh: '添加模型服务商：选一家，填 API key（管理员）', en: 'add a model provider: pick one, paste an API key (admin)',
+    title: { zh: '模型服务商', en: 'Model providers' },
+    // The form asks the person; the agent never sees the key.
+    agent: { direct: 'all' },
+  },
+  {
     names: ['/language'],
     area: 'configuration', zh: '`show|set plain|agent <值>|reset [plain|agent|all]` — 默认语言策略（写需管理员）', en: '`show|set plain|agent <value>|reset [plain|agent|all]` — default language policy (admin writes)',
     title: { zh: '语言', en: 'Language' },

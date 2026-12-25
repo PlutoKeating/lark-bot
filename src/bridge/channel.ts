@@ -32,6 +32,7 @@ import {
   handleModelCardAction,
   handleWizardCardAction,
 } from '../commands/model-wizard.js';
+import { handleProviderCardAction } from '../commands/providers.js';
 import { extractQuestionAnswer } from '../card/question-card.js';
 import type { AccessManager } from '../config/access-manager.js';
 import type { ModelDirectory } from '../agents/models.js';
@@ -128,7 +129,6 @@ export interface StartChannelDeps {
   languagePolicies?: LanguagePolicyStore;
   channelUpdates?: Pick<ChannelUpdate, 'check' | 'decide'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start' | 'decide'>;
-  pauseGoals?: (scopes: readonly string[]) => Promise<number>;
   nativeCommand?: (
     target: Pick<CommandContext, 'scope' | 'chatId' | 'messageId' | 'chatMode' | 'senderId'>,
     line: string,
@@ -141,6 +141,7 @@ export interface StartChannelDeps {
   /** What applies in a scope when no model was chosen there; undefined leaves it to the agent. */
   resolveDefaultModel: (scope: string) => Promise<string | undefined>;
   setDefaultModel: (model: string) => Promise<void>;
+  chosenDefaultModel: () => string | undefined;
   accessDefaultDeny?: boolean;
   eventFreshnessMs?: number;
   /** Also listen without a mention in groups that belong to no project, to allowlisted people. */
@@ -370,9 +371,10 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         : {}),
       resolveDefaultModel: () => deps.resolveDefaultModel(scope),
       setDefaultModel: deps.setDefaultModel,
+      chosenDefaultModel: deps.chosenDefaultModel,
+      ...(deps.adapter.services ? { services: deps.adapter.services } : {}),
       ...(deps.channelUpdates ? { channelUpdates: deps.channelUpdates } : {}),
       ...(deps.restarts ? { restarts: deps.restarts } : {}),
-      ...(deps.pauseGoals ? { pauseGoals: deps.pauseGoals } : {}),
       ...(deps.nativeCommand
         ? { nativeCommand: (line: string, options: { create: boolean }) => deps.nativeCommand!(target, line, options) }
         : {}),
@@ -817,9 +819,13 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         log.warn('card-action', 'stale', { kind: 'question', scope, messageId: event.messageId });
         return toast('error', '此问答卡已失效，请使用最新卡片', 'This question card is stale; use the latest card');
       }
-      if (value?.cmd === 'wizard' || value?.cmd === 'cfg') {
+      if (value?.cmd === 'wizard' || value?.cmd === 'cfg' || value?.cmd === 'provider') {
         const context = { ...wizardContext(actionContext()), cardMessageId: event.messageId };
         try {
+          if (value.cmd === 'provider') {
+            await handleProviderCardAction({ ...value, option: event.action.option }, event.action.formValue, context);
+            return;
+          }
           if (value.cmd === 'wizard') {
             await handleWizardCardAction({ ...value, option: event.action.option }, event.action.formValue, context);
             return;

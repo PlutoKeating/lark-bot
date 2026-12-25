@@ -50,10 +50,10 @@ const cards: Record<string, object> = {
   mode: renderExecutionModeCard({ scope: 'oc', actorId: 'ou', current: 'deep' }),
   update: renderUpdateCard({ scope: 'oc', actorId: 'ou', offerId: 'o', current: '1.0.0', latest: '1.1.0' }),
   ...Object.fromEntries([9, 90].map((count) => [`models ${count}`, renderModelCard({
-    providers: [provider('a', count), provider('b', 1)], current: { provider: 'a', model: 'model-1' }, currentName: 'm', defaultModel: 'a/model-2',
+    providers: [provider('a', count), provider('b', 1)], current: { provider: 'a', model: 'model-1' }, currentName: 'm', defaultModel: 'a/model-2', canConnect: true,
   })])),
-  'model gone': renderModelCard({ providers: [provider('b', 1)], current: undefined, currentName: 'old', defaultModel: undefined }),
-  'no model': renderModelCard({ providers: [], current: undefined, currentName: undefined, defaultModel: undefined }),
+  'model gone': renderModelCard({ providers: [provider('b', 1)], current: undefined, currentName: 'old', defaultModel: undefined, canConnect: true }),
+  'no model': renderModelCard({ providers: [], current: undefined, currentName: undefined, defaultModel: undefined, canConnect: true }),
   ...Object.fromEntries([3, 9].map((count) => [`model choice ${count}`, renderModelChoiceCard({ flow: 'f', step: 1 }, options(count))])),
   'model search': renderModelSearchCard({ flow: 'f', step: 0, problem: { zh: '错', en: 'bad' } }),
   status: renderStatusCard({
