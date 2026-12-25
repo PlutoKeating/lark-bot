@@ -1,10 +1,11 @@
 import { stat } from 'node:fs/promises';
-import { buildAgentAdapter } from '../../adapters/index.js';
+import { AGENTS } from '../../adapters/index.js';
+import type { AgentAvailability, AgentDefinition } from '../../adapters/types.js';
 import { WorkspaceStore } from '../../workspace/store.js';
 import { AppPermissions } from '../../onboard/permissions.js';
 import { openLarkChannel } from '../../bridge/sdk-channel.js';
-import { resolveAppPaths } from '../../config/app-paths.js';
-import { loadRuntimeEnv } from '../../config/env.js';
+import { resolveAppPaths, type AppPaths } from '../../config/app-paths.js';
+import { loadRuntimeEnv, type RuntimeEnv } from '../../config/env.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { PACKAGE_NAME } from '../../platform/own-package.js';
 import { compareVersions, fetchNpmLatestVersionOnce } from '../../upgrade/versions.js';
@@ -19,8 +20,8 @@ export interface DoctorOptions extends StartOptions {
   probeLatestFn?: (packageName: string) => Promise<string | undefined>;
   /** Injectable background service (tests). */
   service?: Pick<ServiceManager, 'readMetadata' | 'status'>;
-  /** Injectable adapter builder (tests). */
-  buildAdapterFn?: typeof buildAgentAdapter;
+  /** Injectable agents (tests). */
+  agents?: readonly AgentDefinition[];
   /** Injectable Feishu group-history probe (tests). */
   missingPermissionsFn?: (app: { appId: string; appSecret: string; tenant: 'feishu' | 'lark' }) => Promise<string[]>;
 }
@@ -47,7 +48,6 @@ export async function runDoctorChecks(
     `node: ${process.version}`,
     `profile: ${profileName}`,
     `home: ${paths.root}`,
-    `agent: ${env.agent}`,
   ];
 
   // Best effort: a registry hiccup must never fail doctor.
@@ -129,22 +129,29 @@ export async function runDoctorChecks(
     lines.push(`workspace: ${workspace} (missing)`);
   }
 
-  try {
-    const adapter = (options.buildAdapterFn ?? buildAgentAdapter)(env);
-    const availability = await adapter.checkAvailability();
-    if (availability.ok) {
-      lines.push(`${adapter.displayName}: ok${availability.version ? ` (${availability.version})` : ''}`);
-    } else {
-      lines.push(`${adapter.displayName}: unavailable (${availability.error ?? 'unknown'})`);
-      critical = true;
-    }
-    await adapter.dispose?.();
-  } catch (error) {
-    lines.push(`agent: unavailable (${error instanceof Error ? error.message : String(error)})`);
+  const agents = await findAgents(env, paths, options.agents);
+  lines.push(...agents.map(({ id, name, homepage, ok, version, error }) =>
+    ok ? `agent ${id}: ok (${name} ${version ?? ''})` : `agent ${id}: ${error ?? 'unavailable'} — ${name}: ${homepage}`));
+  if (!agents.some(({ ok }) => ok)) {
+    lines.push('agent: ⚠️ 一个可用的都没有，至少装一个');
     critical = true;
   }
 
   return { lines, critical };
+}
+
+/** Every agent the bot can work with, and whether it is on this computer. */
+export async function findAgents(
+  env: RuntimeEnv,
+  paths: AppPaths,
+  definitions: readonly AgentDefinition[] = AGENTS,
+): Promise<Array<AgentAvailability & Pick<AgentDefinition, 'id' | 'name' | 'homepage'>>> {
+  return Promise.all(definitions.map(async ({ id, name, homepage, create }) => {
+    const adapter = create({ command: env.agentCommands[id], stateDir: paths.agentDir(id) });
+    const availability = await adapter.checkAvailability();
+    await adapter.dispose();
+    return { id, name, homepage, ...availability };
+  }));
 }
 
 async function missingPermissions(app: { appId: string; appSecret: string; tenant: 'feishu' | 'lark' }): Promise<string[]> {

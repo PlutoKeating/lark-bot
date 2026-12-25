@@ -1,4 +1,4 @@
-import { modelsOf } from '../fixtures/agent.js';
+import { withAgent } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessManager } from '../../src/config/access-manager.js';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
@@ -23,8 +23,8 @@ function makeContext(admin: boolean) {
     scope: 'chat-a', chatId: 'chat-a', messageId: 'card-1', threadId: undefined, chatMode: 'group',
     workspaces: new WorkspaceStore(':memory:'), activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
     concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2, defaultRunTimeoutMs: 0,
-    roleStore: { roleForScope: () => undefined, list: () => roles }, models: { get: () => undefined },
-    resolveDefaultModel: async () => 'p/m', modelDirectory: modelsOf(), defaultWorkspace: '/tmp/default', permissions: store, senderId: 'ou_user',
+    roleStore: { roleForScope: () => undefined, list: () => roles }, ...withAgent(),
+    resolveDefaultModel: async () => 'p/m', defaultWorkspace: '/tmp/default', permissions: store, senderId: 'ou_user',
     accessManager: access, channel: { sendMarkdown, updateCard },
   } as unknown as CommandContext;
   return { context, store, sendMarkdown, updateCard };
@@ -66,6 +66,7 @@ describe('console', () => {
 
   it('offers only commands that exist, on every page', async () => {
     const { context } = makeContext(true);
+    await context.agents.check();
     for (const page of CONSOLE_PAGES) {
       const card = await consoleCard(context, page);
       expect(Buffer.byteLength(JSON.stringify(card))).toBeLessThan(30_000);

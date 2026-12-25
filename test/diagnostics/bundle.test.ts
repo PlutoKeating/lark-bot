@@ -10,7 +10,7 @@ describe('createDiagnosticBundle', () => {
       platform: 'linux/x64',
       profile: 'default',
       tenant: 'feishu',
-      adapter: 'test',
+      agents: ['test 1.0'],
       config: {
         credentialsConfigured: true,
         allowedUsers: 1,
@@ -63,7 +63,7 @@ describe('createDiagnosticBundle', () => {
       platform: 'linux/x64',
       profile: 'default',
       tenant: 'feishu',
-      adapter: 'test',
+      agents: ['test 1.0'],
       config: { credentialsConfigured: true, allowedUsers: 0, allowedChats: 0, admins: 1, groupNoAt: false },
       request: {
         scope: 'chat-a', chatMode: 'p2p', workspace: '/tmp', model: 'm',

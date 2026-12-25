@@ -4,7 +4,7 @@ import { log } from '../core/logger.js';
 
 export interface SessionRecord {
   /** The agent that owns the session id; another agent cannot continue it. */
-  agent: string;
+  agent: string | undefined;
   sessionId: string | undefined;
   cwd: string;
   messages: ChatMessage[];
@@ -72,8 +72,7 @@ export class SessionStore {
 
   private readonly generations = new Map<string, number>();
 
-  /** `agent` is the one that runs new turns. */
-  constructor(private readonly path: string, private readonly agent: string) {}
+  constructor(private readonly path: string) {}
 
   async load(): Promise<void> {
     let raw: SessionData;
@@ -91,11 +90,11 @@ export class SessionStore {
     return this.data.workspaces[scopeId]?.[cwd]?.record;
   }
 
-  set(scopeId: string, sessionId: string | undefined, cwd: string): void {
+  set(scopeId: string, agent: string, sessionId: string | undefined, cwd: string): void {
     const state = this.ensureState(scopeId, cwd);
     state.record = {
-      agent: this.agent,
-      sessionId: sessionId ?? this.resumeFor(scopeId, cwd),
+      agent,
+      sessionId: sessionId ?? this.resumeFor(scopeId, cwd, agent),
       cwd,
       messages: state.record.messages,
     };
@@ -124,6 +123,12 @@ export class SessionStore {
       }
     }
     return undefined;
+  }
+
+  /** The agent a session belongs to. */
+  agentForSession(sessionId: string): string | undefined {
+    const owner = this.sessionScopes.get(sessionId);
+    return owner && this.getRaw(owner.scopeId, owner.cwd)?.agent;
   }
 
   historyFor(scopeId: string, cwd: string): ChatMessage[] {
@@ -254,9 +259,9 @@ export class SessionStore {
   }
 
   /** The session to continue; undefined when there is none or it belongs to another agent. */
-  resumeFor(scopeId: string, cwd: string): string | undefined {
+  resumeFor(scopeId: string, cwd: string, agent: string): string | undefined {
     const record = this.getRaw(scopeId, cwd);
-    return record?.agent === this.agent ? record.sessionId : undefined;
+    return record?.agent === agent ? record.sessionId : undefined;
   }
 
   /** Drop only this workspace's native binding while preserving its transcript and metrics. */
@@ -277,7 +282,7 @@ export class SessionStore {
     const workspaces = this.data.workspaces[scopeId] ?? {};
     this.data.workspaces[scopeId] = workspaces;
     const state = workspaces[cwd] ?? {
-      record: { agent: this.agent, sessionId: undefined, cwd, messages: [] },
+      record: { agent: undefined, sessionId: undefined, cwd, messages: [] },
       metrics: {},
     };
     workspaces[cwd] = state;
@@ -324,12 +329,12 @@ function normalizeWorkspaces(value: unknown): SessionData {
 }
 
 function normalizeRecord(value: unknown, cwd: string): SessionRecord | undefined {
-  if (!isObject(value) || typeof value.agent !== 'string') return undefined;
+  if (!isObject(value)) return undefined;
   const messages = Array.isArray(value.messages)
     ? value.messages.filter(isChatMessage).map((message) => ({ ...message }))
     : [];
   return {
-    agent: value.agent,
+    agent: typeof value.agent === 'string' ? value.agent : undefined,
     sessionId: typeof value.sessionId === 'string' ? value.sessionId : undefined,
     cwd,
     messages,

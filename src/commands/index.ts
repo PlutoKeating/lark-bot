@@ -31,13 +31,13 @@ import {
 } from '../card/status-card.js';
 import { parseCardDensity, type CardDensity } from '../card/density.js';
 import { questionHandlerFor } from '../bridge/run-flow.js';
-import type { ModelStore } from '../bot/model-store.js';
 import type { WizardStore } from '../bot/wizard-store.js';
+import type { Agent, AgentHub } from '../agents/hub.js';
 import { routeText, type ModelDirectory } from '../agents/models.js';
+import { handleAgent } from './agents.js';
 import { handleModel } from './models.js';
 import { handleProvider } from './providers.js';
 import type { ModelWizardContext } from './model-wizard.js';
-import type { AgentServices } from '../adapters/types.js';
 import { handleArchive, handleRetention } from './archive.js';
 import { handleRole } from './roles.js';
 import { handleNotify } from './notify.js';
@@ -138,15 +138,13 @@ export interface CommandContext {
   notificationSinks?: OutboundSinkRegistry;
   replyPolicies?: ReplyPolicyStore;
   executionModes?: ExecutionModeStore;
-  models: ModelStore;
   wizardStore: WizardStore;
-  modelDirectory: ModelDirectory;
+  agents: AgentHub;
+  /** The agent this conversation works with. */
+  agent: Agent;
   defaultRunTimeoutMs: number;
   /** What applies here when no model was chosen; undefined leaves it to the agent. */
   resolveDefaultModel: () => Promise<string | undefined>;
-  setDefaultModel: (model: string) => Promise<void>;
-  chosenDefaultModel: () => string | undefined;
-  services?: AgentServices;
   senderId: string | undefined;
   accessManager: AccessManager;
   /** Verify current-chat owner/manager membership through Feishu/Lark. */
@@ -240,8 +238,8 @@ export type StatusContext = Pick<
   | 'approvals'
   | 'questions'
   | 'permissions'
-  | 'models'
-  | 'modelDirectory'
+  | 'agent'
+  | 'agents'
   | 'resolveDefaultModel'
   | 'defaultWorkspace'
   | 'jobs'
@@ -250,7 +248,7 @@ export type StatusContext = Pick<
 /** Which session the conversation is in and what is going on there. */
 function conversationStateFor(ctx: StatusContext) {
   const cwd = ctx.workspaces.cwdFor(ctx.scope) ?? ctx.defaultWorkspace;
-  const sessionId = ctx.sessions.resumeFor(ctx.scope, cwd);
+  const sessionId = ctx.sessions.resumeFor(ctx.scope, cwd, ctx.agent.id);
   const activeRunIds = ctx.activeRuns.listWorkspace(ctx.scope, cwd).map((run) => run.runId);
   const owners = new Set([...(sessionId ? [sessionId] : []), `workspace:${cwd}`, ...activeRunIds]);
   const waiting = (registry: { pendingCount(scope: string, sessionId?: string): number } | undefined): number =>
@@ -268,14 +266,14 @@ function conversationStateFor(ctx: StatusContext) {
 }
 
 async function effectiveModel(ctx: StatusContext): Promise<string | undefined> {
-  return ctx.models.get(ctx.scope) ?? await ctx.resolveDefaultModel();
+  return ctx.agent.models.get(ctx.scope) ?? await ctx.resolveDefaultModel();
 }
 
 export async function statusCardInputFor(ctx: StatusContext): Promise<StatusCardInput> {
   const { cwd, sessionId, activeRunIds, pending, jobs } = conversationStateFor(ctx);
   const [branch, model] = await Promise.all([
     currentBranch(cwd),
-    effectiveModel(ctx).then((selection) => describeModel(ctx.modelDirectory, selection)),
+    effectiveModel(ctx).then((selection) => describeModel(ctx.agent.directory, selection)),
   ]);
   const metrics = ctx.sessions.metricsFor(ctx.scope, cwd, { sessionId, model: model.identity });
   const used = metrics?.contextUsedTokens;
@@ -286,6 +284,7 @@ export async function statusCardInputFor(ctx: StatusContext): Promise<StatusCard
     isolation: ctx.chatMode === 'p2p' ? 'p2p' : (ctx.isolationMode ?? 'topic'),
     directory: homeRelative(cwd),
     ...(branch ? { branch } : {}),
+    ...(ctx.agents.several ? { agent: ctx.agent.name } : {}),
     ...(model.provider ? { provider: model.provider } : {}),
     model: model.name,
     running: activeRunIds.length,
@@ -883,7 +882,7 @@ async function handleAsk(args: string, ctx: CommandContext): Promise<void> {
     channel: ctx.channel,
     chatId: ctx.chatId,
     scope: ctx.scope,
-    ownerSessionId: ctx.sessions.resumeFor(ctx.scope, cwd) ?? `workspace:${cwd}`,
+    ownerSessionId: ctx.sessions.resumeFor(ctx.scope, cwd, ctx.agent.id) ?? `workspace:${cwd}`,
     sendOptions: {
       replyTo: ctx.messageId,
       ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
@@ -996,14 +995,10 @@ export function wizardContext(ctx: CommandContext): ModelWizardContext {
     ...(ctx.threadId ? { thread: { threadId: ctx.threadId, replyTo: ctx.messageId } } : {}),
     senderId: ctx.senderId ?? '',
     channel: ctx.channel,
-    modelDirectory: ctx.modelDirectory,
+    agent: ctx.agent,
     accessManager: ctx.accessManager,
-    models: ctx.models,
     wizards: ctx.wizardStore,
     resolveDefaultModel: ctx.resolveDefaultModel,
-    setDefaultModel: ctx.setDefaultModel,
-    chosenDefaultModel: ctx.chosenDefaultModel,
-    ...(ctx.services ? { services: ctx.services } : {}),
   };
 }
 
@@ -1068,6 +1063,7 @@ const handlers: Record<string, Handler> = {
   '/mode': handleExecutionMode,
   '/effort': handleEffortAlias,
   '/config': handleModel,
+  '/agent': handleAgent,
   '/model': handleModel,
   '/provider': handleProvider,
   '/key': handleProvider,

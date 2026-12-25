@@ -195,7 +195,7 @@ export interface McpEndpoint {
 
 export interface AgentAdapterOptions {
   /** The agent's executable, when it is not on PATH under its usual name. */
-  command?: string;
+  command?: string | undefined;
   /** Files of the adapter that belong to no project. */
   stateDir: string;
   /** How long a stopped turn may take to end by itself. */

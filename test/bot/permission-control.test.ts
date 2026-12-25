@@ -10,7 +10,7 @@ function setup() {
   const approvals = new ApprovalRegistry();
   const refreshPermissions = vi.fn().mockResolvedValue(undefined);
   const control = new PermissionControl({
-    store: new PermissionPolicyStore(':memory:'), activeRuns, approvals, adapter: { refreshPermissions },
+    store: new PermissionPolicyStore(':memory:'), activeRuns, approvals, agents: { refreshPermissions },
   });
   const approval = approvals.register('a', {
     id: 'x', sessionId: 'session-a', toolName: 'bash', reason: undefined, options: [],

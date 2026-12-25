@@ -38,7 +38,7 @@ describe('bot instance commands', () => {
     });
     const ensureProfile = vi.fn().mockImplementation(async (store, options) => {
       await store.saveProfile(options.profileName, {
-        tenant: 'feishu', appId: 'cli_reviewer', appSecret: 'secret', model: 'gateway/reviewer',
+        tenant: 'feishu', appId: 'cli_reviewer', appSecret: 'secret',
       });
       return true;
     });

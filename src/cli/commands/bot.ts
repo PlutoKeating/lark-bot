@@ -15,7 +15,6 @@ export interface BotCommandOptions {
   appSecret?: string;
   tenant?: string;
   workspace?: string;
-  model?: string;
 }
 
 interface ManagedService {
@@ -53,16 +52,14 @@ export async function runBotCommand(
   if (action === 'list') {
     const rows = await Promise.all(fleet.list().map(async (entry) => {
       const status = await serviceFor(entry.name, sourceEnv).status();
-      const profile = configs.getProfile(entry.name);
       return [
         entry.name,
         entry.botName ?? entry.botOpenId ?? 'identity pending',
         status.state,
-        profile?.preferences.model ?? 'default',
       ].join('\t');
     }));
     output(rows.length > 0
-      ? `name\tbot\tservice\tmodel\n${rows.join('\n')}\n`
+      ? `name\tbot\tservice\n${rows.join('\n')}\n`
       : '尚未添加多机器人实例。使用 `npx lark-bot@latest bot add <name>` 添加。\n');
     return;
   }
@@ -75,7 +72,7 @@ export async function runBotCommand(
   if (action === 'status') {
     if (!current) throw new Error(`机器人实例不存在：${name}`);
     const status = await serviceFor(current.name, sourceEnv).status();
-    output(formatBotStatus(current, status, configs.getProfile(name)?.preferences.model));
+    output(formatBotStatus(current, status));
     return;
   }
 
@@ -137,7 +134,6 @@ function mergeBotEnv(base: NodeJS.ProcessEnv, options: BotCommandOptions): NodeJ
     ...base,
     ...(options.tenant ? { LARK_BOT_TENANT: options.tenant } : {}),
     ...(options.workspace ? { LARK_BOT_WORKSPACE: options.workspace } : {}),
-    ...(options.model ? { LARK_BOT_MODEL: options.model } : {}),
   };
   // Adding without explicit app flags must onboard a new PersonalAgent rather
   // than silently cloning credentials exported for the primary bot.
@@ -151,13 +147,11 @@ function mergeBotEnv(base: NodeJS.ProcessEnv, options: BotCommandOptions): NodeJ
 function formatBotStatus(
   entry: ReturnType<BotFleetStore['get']> & {},
   status: ServiceStatus,
-  model: string | undefined,
 ): string {
   return [
     `机器人实例 ${entry.name}`,
     `  bot:     ${entry.botName ?? entry.botOpenId ?? 'identity pending'}`,
     `  service: ${status.state}`,
-    `  model:   ${model ?? 'default'}`,
     '',
   ].join('\n');
 }

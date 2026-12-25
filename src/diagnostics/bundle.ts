@@ -32,7 +32,8 @@ export interface DiagnosticBundleInput {
   platform: string;
   profile: string;
   tenant: 'feishu' | 'lark';
-  adapter: string;
+  /** Each agent with its version. */
+  agents: string[];
   config: {
     credentialsConfigured: boolean;
     allowedUsers: number;
@@ -91,7 +92,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
     `- platform: \`${sanitize(input.platform)}\``,
     `- bridge profile: \`${sanitize(input.profile)}\``,
     `- tenant: \`${input.tenant}\``,
-    `- adapter: \`${sanitize(input.adapter)}\``,
+    `- agents: \`${sanitize(input.agents.join(', '))}\``,
     '',
     '## Configuration summary',
     '',

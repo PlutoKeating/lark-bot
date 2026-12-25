@@ -1,5 +1,5 @@
 import type { NativeCommandResult } from '../../src/adapters/types.js';
-import { modelsOf } from '../fixtures/agent.js';
+import { withAgent } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -9,7 +9,6 @@ import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
-import { ModelStore } from '../../src/bot/model-store.js';
 import { WizardStore } from '../../src/bot/wizard-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
@@ -107,7 +106,7 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     messageId: 'msg-1',
     threadId: undefined,
     chatMode: 'p2p',
-    sessions: new SessionStore(':memory:', 'test'),
+    sessions: new SessionStore(':memory:'),
     workspaces: new WorkspaceStore(':memory:'),
     activeRuns: new ActiveRuns(),
     runPolicies: new RunPolicyStore(),
@@ -125,11 +124,10 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     approvals: undefined,
     questions: undefined,
     densityStore: undefined,
-    models: new ModelStore(),
+    ...withAgent(),
     wizardStore: new WizardStore(),
-    modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
+    resolveDefaultModel: async () => 'alpha/fast',
     senderId: undefined,
     accessManager: new AccessManager(
       new ConfigStore(':memory:'),
@@ -151,7 +149,7 @@ describe('commands that the agent runs itself', () => {
     const ctx = makeContext({ nativeCommand });
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).not.toHaveBeenCalled();
-    ctx.sessions.set('chat-a', 's1', '/tmp/default');
+    ctx.sessions.set('chat-a', 'test', 's1', '/tmp/default');
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).toHaveBeenCalledWith('/compact', { create: false });
     expect(sent(ctx)).toContain('已压缩上下文');
@@ -370,8 +368,8 @@ describe('command router', () => {
   });
 
   it('sends /status as a refreshable card with current scope metrics', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/default');
     sessions.recordUsage('chat-a', '/tmp/default', { inputTokens: 10, outputTokens: 4 });
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 32,
@@ -434,8 +432,8 @@ describe('command router', () => {
   });
 
   it('does not reuse a context snapshot after the effective model changes', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/default');
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 32,
       contextWindow: 128,
@@ -460,8 +458,8 @@ describe('command router', () => {
   });
 
   it('matches a bare effective model to its canonical provider route', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/default');
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 48,
       contextWindow: 256,
@@ -513,14 +511,14 @@ describe('command router', () => {
 
   it('/new clears only the currently selected workspace session', async () => {
     const ctx = makeContext();
-    ctx.sessions.set('chat-a', 'session-a', '/tmp/default');
-    ctx.sessions.set('chat-a', 'session-b', '/tmp/project-b');
+    ctx.sessions.set('chat-a', 'test', 'session-a', '/tmp/default');
+    ctx.sessions.set('chat-a', 'test', 'session-b', '/tmp/project-b');
     ctx.workspaces.bindProject({ chatId: 'chat-a', name: 'b', cwd: '/tmp/project-b', members: ['ou'], lastOpened: 1 });
 
     await tryHandleCommand('/new', ctx);
 
-    expect(ctx.sessions.resumeFor('chat-a', '/tmp/project-b')).toBeUndefined();
-    expect(ctx.sessions.resumeFor('chat-a', '/tmp/default')).toBe('session-a');
+    expect(ctx.sessions.resumeFor('chat-a', '/tmp/project-b', 'test')).toBeUndefined();
+    expect(ctx.sessions.resumeFor('chat-a', '/tmp/default', 'test')).toBe('session-a');
   });
 
   it('/new checks npm once and sends only a short extra reminder when an update exists', async () => {
@@ -554,8 +552,8 @@ describe('command router', () => {
   it('/status counts pending interactions only for the current workspace owners', async () => {
     const approvals = new ApprovalRegistry();
     const questions = new QuestionRegistry();
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-a', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-a', '/tmp/default');
     const approvalA = approvals.register('chat-a', {
       id: 'approval-a', sessionId: 'session-a', toolName: 'terminal', reason: undefined, options: [],
     }, 'session-a');
@@ -592,7 +590,7 @@ describe('command router', () => {
 
   it('/ask records its answer in the workspace captured before a later switch', async () => {
     const questions = new QuestionRegistry();
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const sendCard = vi.fn().mockResolvedValue('question-card');
     const ctx = makeContext({
@@ -642,7 +640,7 @@ describe('command router', () => {
     const set = vi.fn((_chatId: string, next: typeof mode) => { mode = next; });
     const isolationStore = { get: () => mode, set };
     const accessManager = makeAccessManager({ admins: ['ou_owner'] });
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     sessions.recordExchange('chat-a', '/tmp/default', ['old'], 'group history');
     sessions.recordExchange('chat-a:thread-1', '/tmp/default', ['old'], 'topic history');
     const ctx = makeContext({

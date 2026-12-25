@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  AgentAdapter,
   AgentRun,
   AgentRunOptions,
   NativeCommandResult,
   UserQuestionAnswer,
   UserQuestionRequest,
 } from '../adapters/types.js';
+import type { Agent } from '../agents/hub.js';
 import type { ActiveRunHandle, ActiveRuns } from '../bot/active-runs.js';
 import { taskOf } from '../bot/running-tasks.js';
 import { lastRemark, type TaskContext } from '../card/task-context.js';
@@ -45,7 +45,7 @@ export interface RunFlowInput {
   scope: string;
   chatId: string;
   messages: string[];
-  adapter: AgentAdapter;
+  agent: Pick<Agent, 'id' | 'name' | 'adapter'>;
   sessions: SessionStore;
   archiver?: SessionArchive;
   role?: RoleDefinition;
@@ -141,21 +141,11 @@ async function runBatch(input: RunFlowInput): Promise<RunBatchOutcome> {
   // Only the first run in this scope+workspace resumes its native session:
   // concurrent runs in the same workspace get fresh wire session ids, while a
   // sibling workspace may safely resume its own independent binding.
-  const runtimeKey = `${input.scope}\0${cwd ?? ''}`;
   const storedSessionId =
     activeInWorkspace === 0
-      ? input.sessions.resumeFor(input.scope, cwd)
+      ? input.sessions.resumeFor(input.scope, cwd, input.agent.id)
       : undefined;
-  const resuming =
-    storedSessionId !== undefined &&
-    input.adapter.resumeCapable === true &&
-    (input.adapter.canResume?.({
-      runtimeKey,
-      cwd,
-      sessionId: storedSessionId,
-      ...(input.provider === undefined ? {} : { provider: input.provider }),
-      model: input.model,
-    }) ?? true);
+  const resuming = storedSessionId !== undefined && input.agent.adapter.canResume(storedSessionId);
   const sessionId = resuming ? storedSessionId : undefined;
 
   let result = await runAttempt(input, cwd, sessionId, replyOptions);
@@ -190,7 +180,7 @@ async function runAttempt(
   const history = sessionId !== undefined ? [] : input.sessions.historyFor(input.scope, workspaceCwd);
   const prompt = buildPrompt(history, input.messages, input.role, input.collaborationPeers, input.executionMode ?? 'balanced', input.channelContext);
   const runId = randomUUID();
-  const run = input.adapter.run(runOptions(input, { runId, workspaceCwd, sessionId, prompt, replyOptions }));
+  const run = input.agent.adapter.run(runOptions(input, { runId, workspaceCwd, sessionId, prompt, replyOptions }));
   return followRun(input, run, { runId, workspaceCwd, sessionId, replyOptions });
 }
 
@@ -204,17 +194,17 @@ export async function runNativeCommand(
   create: boolean,
   onSession: (sessionId: string) => void,
 ): Promise<NativeCommandResult | undefined> {
-  if (!input.adapter.nativeCommand) throw new Error('this runtime has no commands of its own');
+  if (!input.agent.adapter.nativeCommand) return { kind: 'error', text: `${input.agent.name} has no such command` };
   const workspaceCwd = input.workspaceCwd ?? input.workspaces.cwdFor(input.scope) ?? input.defaultWorkspace;
-  const stored = input.sessions.resumeFor(input.scope, workspaceCwd);
+  const stored = input.sessions.resumeFor(input.scope, workspaceCwd, input.agent.id);
   if (stored === undefined && !create) return undefined;
-  const sessionId = stored ?? input.adapter.newSessionId();
+  const sessionId = stored ?? input.agent.adapter.newSessionId();
   // Before the command runs: the turns it starts find their conversation through this binding.
-  if (stored === undefined) input.sessions.set(input.scope, sessionId, workspaceCwd);
+  if (stored === undefined) input.sessions.set(input.scope, input.agent.id, sessionId, workspaceCwd);
   onSession(sessionId);
   const replyOptions = input.replyTo ? { replyTo: input.replyTo } : {};
   try {
-    return await input.adapter.nativeCommand(
+    return await input.agent.adapter.nativeCommand(
       { ...runOptions(input, { runId: randomUUID(), workspaceCwd, sessionId, prompt: '', replyOptions }), sessionId },
       line,
       stored === undefined,
@@ -434,7 +424,7 @@ async function followRun(
       if (event.type === 'system' && event.sessionId) {
         activeSessionId = event.sessionId;
         activeModel = modelRoute(input.provider, event.model ?? input.model);
-        if (!cleared()) input.sessions.set(input.scope, event.sessionId, workspaceCwd);
+        if (!cleared()) input.sessions.set(input.scope, input.agent.id, event.sessionId, workspaceCwd);
         await checkpoint('starting');
         continue;
       }

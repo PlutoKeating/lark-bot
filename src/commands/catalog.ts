@@ -176,6 +176,12 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: [''] },
   },
   {
+    names: ['/agent'],
+    area: 'configuration', zh: '`[use <agent>|reset|default <agent>]` — 换一个 agent 来做，`default` 设默认（管理员）', en: '`[use <agent>|reset|default <agent>]` — let another agent do the work; `default` sets the default (admin)',
+    title: { zh: '换 agent', en: 'Agent' },
+    agent: { direct: [''], afterTurn: ['use', 'reset', 'default'] },
+  },
+  {
     names: ['/model', '/config'],
     area: 'configuration', zh: '`[use <模型>|reset|default <模型>]` — 切换模型，`default` 设默认（管理员）', en: '`[use <model>|reset|default <model>]` — switch models; `default` sets the default (admin)',
     title: { zh: '模型', en: 'Model' },

@@ -1,6 +1,5 @@
-import type { AgentServices } from '../adapters/types.js';
-import { routeText, type ModelDirectory } from '../agents/models.js';
-import type { ModelStore } from '../bot/model-store.js';
+import type { Agent } from '../agents/hub.js';
+import { routeText } from '../agents/models.js';
 import type { WizardState, WizardStore } from '../bot/wizard-store.js';
 import {
   MAX_LISTED_MODELS,
@@ -23,17 +22,11 @@ export interface ModelWizardContext {
   thread?: { threadId: string; replyTo: string };
   senderId: string;
   channel: CommandChannel;
-  modelDirectory: ModelDirectory;
+  agent: Agent;
   accessManager: AccessManager;
-  models: ModelStore;
   wizards: WizardStore;
   /** What applies here when nothing was chosen. */
   resolveDefaultModel: () => Promise<string | undefined>;
-  setDefaultModel: (model: string) => Promise<void>;
-  /** The bot's default as somebody set it; undefined while the agent decides. */
-  chosenDefaultModel: () => string | undefined;
-  /** Absent when the agent takes no keys from outside. */
-  services?: AgentServices;
   /** The card that was tapped: it turns into the next one instead of leaving a trail of cards. */
   cardMessageId?: string;
 }
@@ -75,11 +68,11 @@ export async function conclude(ctx: ModelWizardContext, text: LocalizedText): Pr
 export const ADMINS_ONLY: LocalizedText = { zh: '仅管理员可执行该操作。', en: 'Only admins can perform this operation.' };
 
 /** Use a model in this conversation from the next message on. */
-export async function useModel(ctx: Pick<ModelWizardContext, 'scope' | 'modelDirectory' | 'models'>, selection: string): Promise<LocalizedText> {
-  const route = await ctx.modelDirectory.resolve(selection);
+export async function useModel(ctx: Pick<ModelWizardContext, 'scope' | 'agent'>, selection: string): Promise<LocalizedText> {
+  const route = await ctx.agent.directory.resolve(selection);
   if (!route) return unknownModel(selection);
-  ctx.models.set(ctx.scope, routeText(route));
-  const { model } = await ctx.modelDirectory.names(route);
+  await ctx.agent.models.set(ctx.scope, routeText(route));
+  const { model } = await ctx.agent.directory.names(route);
   return {
     zh: `已切换到 ${model}，下一条消息生效，上下文保留。`,
     en: `Switched to ${model} from the next message; context is kept.`,
@@ -87,20 +80,20 @@ export async function useModel(ctx: Pick<ModelWizardContext, 'scope' | 'modelDir
 }
 
 /** Use a model wherever no other was chosen. */
-export async function setDefaultModel(ctx: Pick<ModelWizardContext, 'modelDirectory' | 'setDefaultModel'>, selection: string): Promise<LocalizedText> {
-  const route = await ctx.modelDirectory.resolve(selection);
+export async function setDefaultModel(ctx: Pick<ModelWizardContext, 'agent'>, selection: string): Promise<LocalizedText> {
+  const route = await ctx.agent.directory.resolve(selection);
   if (!route) return unknownModel(selection);
-  await ctx.setDefaultModel(routeText(route));
-  const { model } = await ctx.modelDirectory.names(route);
+  await ctx.agent.models.setDefault(routeText(route));
+  const { model } = await ctx.agent.directory.names(route);
   return { zh: `✅ 默认模型已设为 ${model}`, en: `✅ The default model is now ${model}` };
 }
 
 /** Go back to the default model in this conversation. */
-export async function resetModel(ctx: Pick<ModelWizardContext, 'scope' | 'modelDirectory' | 'models' | 'resolveDefaultModel'>): Promise<LocalizedText> {
-  ctx.models.clear(ctx.scope);
+export async function resetModel(ctx: Pick<ModelWizardContext, 'scope' | 'agent' | 'resolveDefaultModel'>): Promise<LocalizedText> {
+  await ctx.agent.models.clear(ctx.scope);
   const selection = await ctx.resolveDefaultModel();
-  const route = selection === undefined ? undefined : await ctx.modelDirectory.resolve(selection);
-  const name = route ? ` ${(await ctx.modelDirectory.names(route)).model}` : '';
+  const route = selection === undefined ? undefined : await ctx.agent.directory.resolve(selection);
+  const name = route ? ` ${(await ctx.agent.directory.names(route)).model}` : '';
   return { zh: `已恢复默认模型${name}，下一条消息生效。`, en: `Back to the default model${name} from the next message.` };
 }
 
@@ -113,7 +106,7 @@ function unknownModel(selection: string): LocalizedText {
 
 async function matching(ctx: ModelWizardContext, letters: string): Promise<ModelOption[]> {
   const wanted = letters.toLowerCase();
-  return modelOptions(await ctx.modelDirectory.providers())
+  return modelOptions(await ctx.agent.directory.providers())
     .filter(({ label, value }) => label.toLowerCase().includes(wanted) || value.toLowerCase().includes(wanted))
     .slice(0, MAX_LISTED_MODELS);
 }
@@ -137,7 +130,7 @@ async function showStep(ctx: ModelWizardContext, state: WizardState, problem?: L
 /** Choose from every model; a list too long for one card is narrowed down with a few letters first. */
 export async function beginModelWizard(ctx: ModelWizardContext, flow: ModelWizardFlow): Promise<void> {
   if (flow === 'model-default' && !ctx.accessManager.isAdmin(ctx.senderId)) return send(ctx, ADMINS_ONLY);
-  const total = modelOptions(await ctx.modelDirectory.providers()).length;
+  const total = modelOptions(await ctx.agent.directory.providers()).length;
   ctx.wizards.begin(ctx.scope, flow);
   const state = ctx.wizards.get(ctx.scope)!;
   state.step = total > MAX_LISTED_MODELS ? SEARCH_STEP : CHOICE_STEP;
@@ -181,11 +174,11 @@ export async function handleWizardCardAction(
 }
 
 export async function showModelCard(ctx: ModelWizardContext): Promise<void> {
-  const [providers, defaultModel] = await Promise.all([ctx.modelDirectory.providers(), ctx.resolveDefaultModel()]);
-  const selection = ctx.models.get(ctx.scope) ?? defaultModel;
-  const current = selection === undefined ? undefined : await ctx.modelDirectory.resolve(selection);
-  const currentName = current ? (await ctx.modelDirectory.names(current)).model : selection;
-  if (await presentCard(ctx, renderModelCard({ providers, current, currentName, defaultModel, canConnect: ctx.services !== undefined }))) return;
+  const [providers, defaultModel] = await Promise.all([ctx.agent.directory.providers(), ctx.resolveDefaultModel()]);
+  const selection = ctx.agent.models.get(ctx.scope) ?? defaultModel;
+  const current = selection === undefined ? undefined : await ctx.agent.directory.resolve(selection);
+  const currentName = current ? (await ctx.agent.directory.names(current)).model : selection;
+  if (await presentCard(ctx, renderModelCard({ providers, current, currentName, defaultModel, canConnect: ctx.agent.adapter.services !== undefined }))) return;
   const list = modelOptions(providers).slice(0, MAX_LISTED_MODELS).map(({ value }) => `- \`${value}\``).join('\n');
   await send(ctx, {
     zh: `当前模型：${currentName ?? '由 agent 决定'}\n${list}\n用 \`/model use <模型>\` 切换。`,

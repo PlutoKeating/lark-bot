@@ -11,6 +11,8 @@ export interface StatusCardInput {
   /** Working directory, with the home directory written as `~`. */
   directory: string;
   branch?: string;
+  /** Named only where there is a choice. */
+  agent?: string;
   provider?: string;
   model: string;
   running: number;
@@ -38,7 +40,7 @@ function headline({ pending, running }: StatusCardInput, zh: boolean): string {
 function lines(input: StatusCardInput, zh: boolean): string {
   return [
     `📁 ${input.directory}${input.branch ? (zh ? `（${input.branch}）` : ` (${input.branch})`) : ''}`,
-    `🤖 ${input.provider ? `${input.provider} · ` : ''}${input.model}`,
+    `🤖 ${[input.agent, input.provider, input.model].filter(Boolean).join(' · ')}`,
     ...(input.contextPercent !== undefined
       ? [zh ? `🧠 上下文已用 ${input.contextPercent}%` : `🧠 ${input.contextPercent}% of context used`]
       : []),

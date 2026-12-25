@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentAdapter } from '../../../src/adapters/types.js';
+import { agentStub } from '../../fixtures/agent.js';
 import { runDoctor as runDoctorCommand, type DoctorOptions } from '../../../src/cli/commands/doctor.js';
 import { ConfigStore } from '../../../src/config/profile-store.js';
 import { WorkspaceStore } from '../../../src/workspace/store.js';
@@ -16,10 +16,13 @@ afterEach(() => {
 });
 
 const runDoctor = (options: DoctorOptions): Promise<void> => runDoctorCommand({
-  buildAdapterFn: () => ({
-    displayName: 'Test Agent',
-    checkAvailability: async () => ({ ok: true, error: undefined, version: 'test' }),
-  }) as unknown as AgentAdapter,
+  agents: [
+    { id: 'test', name: 'Test Agent', homepage: 'https://example.com/test-agent', create: () => agentStub() },
+    {
+      id: 'other', name: 'Other Agent', homepage: 'https://example.com/other-agent',
+      create: () => agentStub({ checkAvailability: async () => ({ ok: false, error: 'not found', version: undefined }) }),
+    },
+  ],
   service: { readMetadata: async () => undefined, status: vi.fn() },
   ...options,
 });
@@ -48,7 +51,8 @@ describe('runDoctor', () => {
     const output = outputChunks.join('');
     expect(output).toContain('config: ok');
     expect(output).toContain('app_secret=present');
-    expect(output).toContain('Test Agent: ok (test)');
+    expect(output).toContain('agent test: ok (Test Agent test)');
+    expect(output).toContain('agent other: not found — Other Agent: https://example.com/other-agent');
     expect(output).toContain('service: not installed');
     expect(process.exitCode ?? 0).toBe(0);
   });

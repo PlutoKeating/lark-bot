@@ -1,16 +1,17 @@
 import { mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { AgentAdapter } from '../../adapters/types.js';
+import type { AgentDefinition } from '../../adapters/types.js';
 import type { LarkChannel } from '@larksuite/channel';
 import type { RuntimeEnv } from '../../config/env.js';
-import { buildAgentAdapter } from '../../adapters/index.js';
+import { AGENTS } from '../../adapters/index.js';
+import { AgentChoices } from '../../agents/choices.js';
+import { AgentHub, type Agent } from '../../agents/hub.js';
 import { ActiveRuns, type ActiveRunHandle } from '../../bot/active-runs.js';
 import { RunningTasks, taskOf } from '../../bot/running-tasks.js';
 import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
 import { DensityStore } from '../../bot/density-store.js';
-import { ModelStore } from '../../bot/model-store.js';
 import { WizardStore } from '../../bot/wizard-store.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
 import { QuestionRegistry } from '../../bot/questions.js';
@@ -49,7 +50,7 @@ import { resolveAppPaths } from '../../config/app-paths.js';
 import { AccessManager } from '../../config/access-manager.js';
 import { loadRuntimeEnv } from '../../config/env.js';
 import { ConfigStore } from '../../config/profile-store.js';
-import { ModelDirectory, routeText } from '../../agents/models.js';
+import { routeText } from '../../agents/models.js';
 import { log } from '../../core/logger.js';
 import { onboardPersonalAgent } from '../../onboard/registration.js';
 import { prepareAttachments } from '../../media/attachments.js';
@@ -89,7 +90,7 @@ export interface BridgeEngineStatus {
   state: 'running' | 'stopped';
   profile: string;
   home: string;
-  adapterId: string;
+  defaultAgent: string;
   startedAt: string | undefined;
   workspace: string | undefined;
 }
@@ -108,8 +109,8 @@ export interface BridgeEngineOptions {
   allowOnboarding: boolean;
   /** Injectable channel factory (tests / host integration). */
   createChannel?: Parameters<typeof startChannel>[0]['createChannel'];
-  /** Injectable adapter (tests); otherwise built from env. */
-  adapter?: AgentAdapter;
+  /** Injectable agents (tests); otherwise every known one. */
+  agents?: readonly AgentDefinition[];
 }
 
 export interface EnsureProfileOptions {
@@ -128,8 +129,6 @@ export async function ensureBotProfile(
       tenant: env.tenant,
       appId: env.appId,
       appSecret: env.appSecret,
-      // Later changes to it belong to `/model default`.
-      ...(env.model === undefined || store.getProfile(profileName) ? {} : { model: env.model }),
       stopGraceMs: env.stopGraceMs,
       runTimeoutMs: env.runTimeoutMs,
     };
@@ -149,7 +148,6 @@ export async function ensureBotProfile(
       tenant: created.tenant,
       appId: created.appId,
       appSecret: created.appSecret,
-      ...(env.model === undefined ? {} : { model: env.model }),
       stopGraceMs: env.stopGraceMs,
       runTimeoutMs: env.runTimeoutMs,
     };
@@ -209,12 +207,16 @@ export async function startBridgeEngine(
     activeProfile.workspaces.default ?? env.workspace ?? paths.profilePath(profileName, 'workspace');
   await mkdir(defaultWorkspace, { recursive: true });
 
-  const adapter: AgentAdapter = options.adapter ?? buildAgentAdapter(env, {
+  const agentChoices = new AgentChoices(paths.profilePath(profileName, 'agents.json'));
+  await agentChoices.load();
+  const agents = new AgentHub(options.agents ?? AGENTS, agentChoices, (id) => ({
+    ...(env.agentCommands[id] === undefined ? {} : { command: env.agentCommands[id] }),
+    stateDir: paths.agentDir(id),
     stopGraceMs: activeProfile.preferences.stopGraceMs ?? env.stopGraceMs,
     // Asked for when the agent starts, which is after the tool server did.
     mcp: () => ({ url: toolServer.url!, token: toolServer.token }),
-  });
-  const sessions = new SessionStore(paths.sessionsFile(profileName), adapter.id);
+  }));
+  const sessions = new SessionStore(paths.sessionsFile(profileName));
   const jobs = new JobLedger(paths.jobsFile(profileName));
   const archiver = new SessionArchive(paths.archivesDir(profileName));
   const workspaces = new WorkspaceStore(paths.workspacesFile(profileName));
@@ -312,13 +314,11 @@ export async function startBridgeEngine(
     store: permissionPolicies,
     activeRuns,
     approvals,
-    adapter,
+    agents,
   });
   const densityStore = new DensityStore();
   const chatBubbles = new ChatBubbles();
-  const models = new ModelStore();
   const wizardStore = new WizardStore();
-  const modelDirectory = new ModelDirectory(adapter);
   const accessManager = new AccessManager(configStore, profileName);
   /** Everyone whose messages the latest turn of a session worked on, its starter first. */
   const sessionSpeakers = new Map<string, Set<string>>();
@@ -406,9 +406,12 @@ export async function startBridgeEngine(
       actorForSession,
       commandContext: (scope, senderId) => commandContextFor(scope, senderId),
       applyModel: async (scope, sessionId) => {
-        const model = models.get(scope) ?? await defaultModelFor(scope);
-        const route = model ? await modelDirectory.resolve(model) : undefined;
-        return route && await adapter.selectModel?.(sessionId, route)
+        const agent = agents.forScope(scope);
+        // The turn goes on with the agent it started with, whichever one the next message goes to.
+        if (sessions.agentForSession(sessionId) !== agent.id) return undefined;
+        const model = agent.models.get(scope) ?? await defaultModelFor(scope);
+        const route = model ? await agent.directory.resolve(model) : undefined;
+        return route && await agent.adapter.selectModel(sessionId, route)
           ? routeText(route)
           : undefined;
       },
@@ -421,7 +424,7 @@ export async function startBridgeEngine(
   const toolServer: ToolServer = new ToolServer({
     instructions: AGENT_GUIDANCE,
     tools: bridgeTools(toolHandlers),
-    sessionOf: (meta) => adapter.toolCallSession(meta),
+    sessionOf: (meta) => agents.toolCallSession(meta),
   });
 
   const reactions = new MessageReactions(() => streaming);
@@ -437,49 +440,60 @@ export async function startBridgeEngine(
     };
   };
 
-  const chosenDefaultModel = (): string | undefined => configStore.getProfile(profileName)?.preferences.model ?? env.model;
   /** The model a scope uses when none was chosen in it. */
   const defaultModelFor = async (scope: string): Promise<string | undefined> => {
-    // Read each time: `/model default` replaces the stored one.
-    const chosen = roleStore.roleForScope(scope)?.model ?? chosenDefaultModel();
+    const { directory, models } = agents.forScope(scope);
+    const ofRole = roleStore.roleForScope(scope)?.model;
+    // A role can be used with every agent, but its model may only exist for some.
+    if (ofRole && await directory.resolve(ofRole).catch(() => undefined)) return ofRole;
+    const chosen = models.default();
     if (chosen) return chosen;
-    const route = await modelDirectory.defaultRoute().catch(() => undefined);
+    const route = await directory.defaultRoute().catch(() => undefined);
     return route && routeText(route);
   };
 
-  /** The configured model of a scope; undefined after telling the user why there is none. */
-  const resolveModelRoute = async (
+  /** Who works on a scope and with which model; undefined after telling the user why nobody can. */
+  const resolveAgent = async (
     scope: string,
     first: Pick<QueuedMessage, 'chatId' | 'messageId'>,
-  ): Promise<{ provider?: string; model?: string } | undefined> => {
-    const model = models.get(scope) ?? await defaultModelFor(scope);
-    if (!model) return {};
+  ): Promise<{ agent: Agent; provider?: string; model?: string } | undefined> => {
     const explain = async (zh: string, en: string): Promise<undefined> => {
       await streaming?.sendMarkdown(first.chatId, bilingualMarkdown(zh, en), { replyTo: first.messageId });
       return undefined;
     };
-    let route: Awaited<ReturnType<ModelDirectory['resolve']>>;
+    const agent = await agents.ready(scope);
+    if (!agent) {
+      const { name, homepage } = agents.forScope(scope);
+      return explain(
+        `⚠️ 这台电脑上没有可用的 ${name}。按 ${homepage} 装好，或发 \`/agent\` 换一个，然后把消息再发一次。`,
+        `⚠️ ${name} is not available on this computer. Install it from ${homepage}, or send \`/agent\` to use another one, then send your message again.`,
+      );
+    }
+    const model = agent.models.get(scope) ?? await defaultModelFor(scope);
+    if (!model) return { agent };
+    let route: Awaited<ReturnType<Agent['directory']['resolve']>>;
     try {
-      route = await modelDirectory.resolve(model);
+      route = await agent.directory.resolve(model);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return explain(
-        `⚠️ ${adapter.displayName} 没能列出可用的模型：${reason}`,
-        `⚠️ ${adapter.displayName} could not list its models: ${reason}`,
+        `⚠️ ${agent.name} 没能列出可用的模型：${reason}`,
+        `⚠️ ${agent.name} could not list its models: ${reason}`,
       );
     }
     if (!route) {
       return explain(
-        `⚠️ ${adapter.displayName} 现在用不了模型 \`${model}\`。发「菜单」打开控制台，在「模型」里换一个。`,
-        `⚠️ ${adapter.displayName} cannot use model \`${model}\` right now. Send “menu” to open the console and pick another model.`,
+        `⚠️ ${agent.name} 现在用不了模型 \`${model}\`。发「菜单」打开控制台，在「模型」里换一个。`,
+        `⚠️ ${agent.name} cannot use model \`${model}\` right now. Send “menu” to open the console and pick another model.`,
       );
     }
-    return route;
+    return { agent, ...route };
   };
 
   /** Everything a run needs besides its messages. */
   const runInputFor = (
     scope: string,
+    agent: Agent,
     target: { chatId: string; messageId?: string; chatMode?: string; chatType?: string; workspaceCwd: string },
   ): RunFlowInput => {
     if (!streaming) throw new Error('bridge channel is not ready');
@@ -490,7 +504,7 @@ export async function startBridgeEngine(
       scope,
       chatId: target.chatId,
       messages: [],
-      adapter,
+      agent,
       sessions,
       workspaces,
       workspaceCwd: target.workspaceCwd,
@@ -561,14 +575,14 @@ export async function startBridgeEngine(
         const prepared = await Promise.all(selected.map(prepareMessage));
         const speakers = new Set(selected.map(({ senderId }) => senderId ?? ''));
         const collaborationPeers = await fleet.peersFor(profileName);
-        const modelRoute = await resolveModelRoute(scope, first);
-        if (modelRoute === undefined) return;
+        const worker = await resolveAgent(scope, first);
+        if (worker === undefined) return;
         const runInput: RunFlowInput = {
-          ...runInputFor(scope, { ...first, workspaceCwd: first.workspaceCwd }),
+          ...runInputFor(scope, worker.agent, { ...first, workspaceCwd: first.workspaceCwd }),
           messages: prepared.map(({ text }) => text),
           images: prepared.flatMap(({ images }) => images),
           ...(collaborationPeers.length > 0 ? { collaborationPeers } : {}),
-          ...modelRoute,
+          ...worker,
           speakers,
           handedOver: selected.every((message) => message.handedOver === true),
           onStarted: (started) => {
@@ -640,7 +654,7 @@ export async function startBridgeEngine(
     reactions,
     prepare: prepareMessage,
   });
-  adapter.onFollowUp?.((followUp) => {
+  agents.onFollowUp((agent, followUp) => {
     const scope = sessions.scopeForSession(followUp.sessionId);
     const workspaceCwd = sessions.workspaceForSession(followUp.sessionId);
     const target = scope === undefined ? undefined : scopeDirectory.entry(scope);
@@ -652,7 +666,7 @@ export async function startBridgeEngine(
     }
     const speakers = sessionSpeakers.get(followUp.sessionId);
     void presentFollowUp({
-      ...runInputFor(scope, { ...target, workspaceCwd }),
+      ...runInputFor(scope, agent, { ...target, workspaceCwd }),
       ...(speakers ? { speakers } : {}),
       handedOver: handedOverSessions.has(followUp.sessionId),
       provider: followUp.provider,
@@ -665,7 +679,7 @@ export async function startBridgeEngine(
     appId: activeProfile.accounts.appId,
     appSecret: activeProfile.accounts.appSecret,
     tenant: activeProfile.tenant,
-    adapter,
+    agents,
     sessions,
     workspaces,
     activeRuns,
@@ -700,20 +714,9 @@ export async function startBridgeEngine(
     languagePolicies,
     questions,
     densityStore,
-    models,
     wizardStore,
-    modelDirectory,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
     resolveDefaultModel: defaultModelFor,
-    chosenDefaultModel,
-    setDefaultModel: async (model) => {
-      await configStore.saveProfile(profileName, {
-        tenant: activeProfile.tenant,
-        appId: activeProfile.accounts.appId,
-        appSecret: activeProfile.accounts.appSecret,
-        model,
-      });
-    },
     accessManager,
     pending,
     defaultWorkspace,
@@ -726,12 +729,12 @@ export async function startBridgeEngine(
     channelUpdates,
     restarts,
     nativeCommand: async (target, line, { create }) => {
-      const route = await resolveModelRoute(target.scope, target);
-      if (route === undefined) return undefined;
+      const worker = await resolveAgent(target.scope, target);
+      if (worker === undefined) return undefined;
       return runNativeCommand(
         {
-          ...runInputFor(target.scope, { ...target, workspaceCwd: workspaces.cwdFor(target.scope) ?? defaultWorkspace }),
-          ...route,
+          ...runInputFor(target.scope, worker.agent, { ...target, workspaceCwd: workspaces.cwdFor(target.scope) ?? defaultWorkspace }),
+          ...worker,
         },
         line,
         create,
@@ -757,7 +760,7 @@ export async function startBridgeEngine(
         platform: `${process.platform}/${process.arch}`,
         profile: profileName,
         tenant: activeProfile.tenant,
-        adapter: adapter.id,
+        agents: (await agents.check()).map(({ agent, ok, version }) => `${agent.id} ${ok ? version ?? 'unknown version' : 'unavailable'}`),
         config: {
           credentialsConfigured: Boolean(activeProfile.accounts.appId && activeProfile.accounts.appSecret),
           allowedUsers: activeProfile.access.allowedUsers.length,
@@ -798,7 +801,7 @@ export async function startBridgeEngine(
         error: error instanceof Error ? error.message : String(error),
       });
       void (async () => {
-        await adapter.dispose?.();
+        await agents.dispose();
         process.exit(1);
       })();
     },
@@ -810,7 +813,7 @@ export async function startBridgeEngine(
   await toolServer.start();
   const bridge = await startChannel(channelInput).catch(async (error: unknown) => {
     await toolServer.stop();
-    await adapter.dispose?.();
+    await agents.dispose();
     throw error;
   });
   streaming = chatBubbles.watch(adaptLarkChannel(bridge.channel));
@@ -822,7 +825,9 @@ export async function startBridgeEngine(
     if (owner) await accessManager.addAdmin(owner);
   }
   // The first card that lists models should not have to wait for the agent to start.
-  modelDirectory.providers().catch((error: unknown) => log.warn('models', 'listing-failed', { error }));
+  void agents.check()
+    .then((found) => found.some(({ agent, ok }) => ok && agent === agents.default()) ? agents.default().directory.providers() : undefined)
+    .catch((error: unknown) => log.warn('agents', 'warm-up-failed', { error }));
   commandContextFor = bridge.commandContextFor;
   if (typeof bridge.channel.getBotIdentity === 'function') {
     const identity = bridge.channel.getBotIdentity();
@@ -834,7 +839,7 @@ export async function startBridgeEngine(
     } catch (error) {
       await bridge.disconnect();
       await toolServer.stop();
-      await adapter.dispose?.();
+      await agents.dispose();
       throw error;
     }
   } else {
@@ -888,7 +893,7 @@ export async function startBridgeEngine(
       state: stopped ? 'stopped' : 'running',
       profile: profileName,
       home: paths.root,
-      adapterId: adapter.id,
+      defaultAgent: agents.default().id,
       startedAt,
       workspace: defaultWorkspace,
     }),
@@ -898,7 +903,7 @@ export async function startBridgeEngine(
       updateNotifier.stop();
       await toolServer.stop();
       await bridge.disconnect();
-      await adapter.dispose?.();
+      await agents.dispose();
       await Promise.all([
         sessions.flush(),
         workspaces.flush(),

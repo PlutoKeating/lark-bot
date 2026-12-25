@@ -14,13 +14,13 @@ export async function handleProvider(_args: string, ctx: CommandContext): Promis
 
 async function showProviders(ctx: ModelWizardContext, problem?: LocalizedText): Promise<void> {
   if (!ctx.accessManager.isAdmin(ctx.senderId)) return conclude(ctx, ADMINS_ONLY);
-  if (!ctx.services) {
+  if (!ctx.agent.adapter.services) {
     return conclude(ctx, {
       zh: '这个 agent 的 key 只能在它自己那里设置，请在电脑上登录。',
       en: 'This agent keeps its keys to itself; sign in to it on the computer.',
     });
   }
-  const connected = (await ctx.services.list()).filter((service) => service.connected);
+  const connected = (await ctx.agent.adapter.services.list()).filter((service) => service.connected);
   await present(ctx, renderProviderCard(connected, problem));
 }
 
@@ -42,7 +42,7 @@ export async function handleProviderCardAction(
   formValue: Record<string, unknown> | undefined,
   ctx: ModelWizardContext,
 ): Promise<void> {
-  const { services } = ctx;
+  const { services } = ctx.agent.adapter;
   if (!services || value.action === 'open') return showProviders(ctx);
   if (!ctx.accessManager.isAdmin(ctx.senderId)) return send(ctx, ADMINS_ONLY);
   if (value.action === 'cancel') return conclude(ctx, { zh: '已取消。', en: 'Cancelled.' });
@@ -96,14 +96,14 @@ async function save(
 
 /** Whoever connects a first service wants to use it; a default that works stays. */
 async function modelNews(ctx: ModelWizardContext, service: AgentService): Promise<[zh: string, en: string]> {
-  const newest = await ctx.modelDirectory.newestOf(service.id);
+  const newest = await ctx.agent.directory.newestOf(service.id);
   if (newest === undefined) return ['发 `/model` 选择模型。', 'Send `/model` to choose a model.'];
-  const chosen = ctx.chosenDefaultModel();
-  if (chosen !== undefined && await ctx.modelDirectory.resolve(chosen) !== undefined) {
+  const chosen = ctx.agent.models.default();
+  if (chosen !== undefined && await ctx.agent.directory.resolve(chosen) !== undefined) {
     return ['发 `/model` 换用它的模型。', 'Send `/model` to switch to one of its models.'];
   }
-  await ctx.setDefaultModel(routeText(newest));
-  const { model } = await ctx.modelDirectory.names(newest);
+  await ctx.agent.models.setDefault(routeText(newest));
+  const { model } = await ctx.agent.directory.names(newest);
   return [`默认用 ${model}，现在就可以开始了；换模型发 \`/model\`。`, `The default model is ${model}, so you can start now; send \`/model\` to change it.`];
 }
 

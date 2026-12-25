@@ -104,7 +104,6 @@ export function buildProgram(): Command {
     .option('--app-secret <secret>', 'existing Feishu/Lark app secret')
     .option('--tenant <tenant>', 'feishu or lark')
     .option('--workspace <path>', 'default workspace')
-    .option('--model <route>', 'default provider/model route')
     .action(async (name: string, opts: BotCommandOptions) => {
       await runBotCommand('add', { name, ...opts });
     });

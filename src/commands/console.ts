@@ -25,7 +25,13 @@ export async function consoleSettings(ctx: CommandContext): Promise<Omit<Console
     scope: ctx.scope,
     group: ctx.chatMode !== 'p2p',
     cwd,
-    model: ctx.models.get(ctx.scope) ?? await ctx.resolveDefaultModel(),
+    agents: {
+      all: ctx.agents.found.map(({ agent: { id, name, homepage }, ok }) => ({ id, name, homepage, ok })),
+      current: ctx.agent.id,
+      inherits: !ctx.agents.choices.hasOwnAgent(ctx.scope),
+      default: ctx.agents.default().id,
+    },
+    model: ctx.agent.models.get(ctx.scope) ?? await ctx.resolveDefaultModel(),
     running: ctx.activeRuns.count(ctx.scope),
     permission: {
       current: ctx.permissions?.get(ctx.scope) ?? 'ask',

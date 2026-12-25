@@ -28,6 +28,10 @@ const cards: Record<string, object> = {
   'project choice': renderProjectChoiceCard('shop', [project, { name: 'shop', cwd: '/old/shop' }], 'oc'),
   ...Object.fromEntries(CONSOLE_PAGES.flatMap((page) => [0, 2].map((running) => [`console ${page} ${running}`, renderConsoleCard({
     page, scope: 'oc', group: true, cwd: '/home/me/app', model: 'p/m', running,
+    agents: {
+      all: [{ id: 'a', name: 'Agent A', homepage: 'https://example.test', ok: true }, { id: 'b', name: 'Agent B', homepage: 'https://example.test', ok: false }],
+      current: 'a', inherits: false, default: 'a',
+    },
     permission: { current: 'allow', inherits: false, global: 'ask' }, busyMode: 'steer', executionMode: 'balanced',
     density: 'standard', notifications: 'off', language: 'zh', isolation: 'topic', concurrency: 6, timeoutMinutes: 5,
     projects: [{ name: 'web', cwd: '/web' }], roles: [{ id: 'r', name: 'R' }], role: 'R',

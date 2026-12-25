@@ -1,4 +1,4 @@
-import { agentStub } from '../fixtures/agent.js';
+import { agentOf, agentStub } from '../fixtures/agent.js';
 import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -44,6 +44,7 @@ function fakeAdapter(events: AgentEvent[]): AgentAdapter {
         })(),
         stop: vi.fn().mockResolvedValue(undefined),
         waitForExit: async () => true,
+        steer: async () => undefined,
       };
     },
   };
@@ -80,8 +81,8 @@ describe('runAgentBatch', () => {
     const base = fakeAdapter([{ type: 'done', sessionId: 'session-context', terminationReason: 'normal' }]);
     const adapter = { ...base, run: (options: Parameters<AgentAdapter['run']>[0]) => { prompt = options.prompt; return base.run(options); } } as AgentAdapter;
     await runAgentBatch({
-      scope: 'chat-context', chatId: 'chat-context', messages: ['hello'], adapter,
-      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      scope: 'chat-context', chatId: 'chat-context', messages: ['hello'], agent: agentOf(adapter),
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
       channelContext: { chatType: 'p2p', scope: 'chat-context', language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' } },
     });
@@ -106,7 +107,7 @@ describe('runAgentBatch', () => {
 
     await runAgentBatch({
       scope: 'chat-mode', chatId: 'chat-mode', messages: ['handle this'], executionMode,
-      adapter, sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      agent: agentOf(adapter), sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
     });
 
@@ -119,15 +120,15 @@ describe('runAgentBatch', () => {
     const checkpoints: Array<Record<string, unknown>> = [];
     const outcome = await runAgentBatch({
       scope: 'chat-ledger', chatId: 'chat-ledger', messages: ['do work'],
-      adapter: fakeAdapter([
+      agent: agentOf(fakeAdapter([
         { type: 'system', sessionId: 'session-ledger', cwd: '/tmp/project', model: 'm' },
         { type: 'thinking', delta: 'private chain content' },
         { type: 'tool_use', id: 'tool-1', name: 'bash', input: { command: 'secret' } },
         { type: 'tool_result', id: 'tool-1', output: 'done', isError: false },
         { type: 'final_text', content: 'complete' },
         { type: 'done', sessionId: 'session-ledger', terminationReason: 'normal' },
-      ]),
-      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      ])),
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
       onCheckpoint: async (checkpoint) => { checkpoints.push(checkpoint); },
     });
@@ -145,12 +146,12 @@ describe('runAgentBatch', () => {
     const activeRuns = new ActiveRuns();
     const outcome = await runAgentBatch({
       scope: 'chat-ledger-failure', chatId: 'chat-ledger-failure', messages: ['continue'],
-      adapter: fakeAdapter([
+      agent: agentOf(fakeAdapter([
         { type: 'system', sessionId: 'session-ledger', cwd: '/tmp/project', model: 'm' },
         { type: 'final_text', content: 'complete' },
         { type: 'done', sessionId: 'session-ledger', terminationReason: 'normal' },
-      ]),
-      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      ])),
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns, channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
       onCheckpoint: vi.fn().mockRejectedValue(new Error('disk unavailable')),
     });
@@ -160,12 +161,11 @@ describe('runAgentBatch', () => {
   });
 
   it('resumes each workspace independently across A to B to A switches', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const observed: Array<{ cwd: string; sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
       ...agentStub(),
-      resumeCapable: true,
       run(options): AgentRun {
         const cwd = options.cwd ?? '';
         observed.push({ cwd, sessionId: options.sessionId });
@@ -179,11 +179,12 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
     const shared = {
-      scope: 'chat-workspaces', chatId: 'chat-workspaces', adapter, sessions, workspaces,
+      scope: 'chat-workspaces', chatId: 'chat-workspaces', agent: agentOf(adapter), sessions, workspaces,
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/a',
     };
 
@@ -196,7 +197,7 @@ describe('runAgentBatch', () => {
       { cwd: '/tmp/b', sessionId: undefined },
       { cwd: '/tmp/a', sessionId: 'session-a' },
     ]);
-    expect(sessions.resumeFor('chat-workspaces', '/tmp/b')).toBe('session-b');
+    expect(sessions.resumeFor('chat-workspaces', '/tmp/b', 'test')).toBe('session-b');
     expect(sessions.historyFor('chat-workspaces', '/tmp/a')).toHaveLength(4);
     expect(sessions.historyFor('chat-workspaces', '/tmp/b')).toHaveLength(2);
   });
@@ -214,7 +215,7 @@ describe('runAgentBatch', () => {
     const fake = makeChannel();
     await runAgentBatch({
       scope: 'chat-peers', chatId: 'chat-peers', messages: ['handoff after completion'],
-      adapter, sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      agent: agentOf(adapter), sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: fake.channel, defaultWorkspace: '/tmp/project',
       collaborationPeers: [
         { name: 'reviewer', openId: 'ou_reviewer_bot', displayName: 'Reviewer Bot' },
@@ -232,7 +233,7 @@ describe('runAgentBatch', () => {
       ...agentStub(),
       run(): AgentRun {
         return {
-          runId: 'run-callback', stop, waitForExit: async () => true,
+          runId: 'run-callback', stop, steer: async () => undefined, waitForExit: async () => true,
           events: (async function* () {
             yield { type: 'system', sessionId: 'native-session', cwd: '/tmp/project', model: 'm' } as AgentEvent;
             const pending = approvals.register('chat-callback-timeout', {
@@ -251,7 +252,7 @@ describe('runAgentBatch', () => {
     const fake = makeChannel();
     await runAgentBatch({
       scope: 'chat-callback-timeout', chatId: 'chat-callback-timeout', messages: ['run'],
-      adapter, sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      agent: agentOf(adapter), sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), approvals, channel: fake.channel,
       defaultWorkspace: '/tmp/project', runTimeoutMs: 20,
     });
@@ -270,11 +271,11 @@ describe('runAgentBatch', () => {
       scope: 'chat-concurrent-approval',
       chatId: 'chat-concurrent-approval',
       messages: ['run B'],
-      adapter: fakeAdapter([
+      agent: agentOf(fakeAdapter([
         { type: 'system', sessionId: 'session-b', cwd: '/tmp/project', model: 'm' },
         { type: 'done', sessionId: 'session-b', terminationReason: 'normal' },
-      ]),
-      sessions: new SessionStore(':memory:', 'test'),
+      ])),
+      sessions: new SessionStore(':memory:'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       approvals,
@@ -301,11 +302,11 @@ describe('runAgentBatch', () => {
       scope: 'chat-concurrent-question',
       chatId: 'chat-concurrent-question',
       messages: ['run B'],
-      adapter: fakeAdapter([
+      agent: agentOf(fakeAdapter([
         { type: 'system', sessionId: 'session-b', cwd: '/tmp/project', model: 'm' },
         { type: 'done', sessionId: 'session-b', terminationReason: 'normal' },
-      ]),
-      sessions: new SessionStore(':memory:', 'test'),
+      ])),
+      sessions: new SessionStore(':memory:'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       questions,
@@ -328,12 +329,12 @@ describe('runAgentBatch', () => {
       scope: 'chat-final',
       chatId: 'chat-final',
       messages: ['answer me'],
-      adapter: fakeAdapter([
+      agent: agentOf(fakeAdapter([
         { type: 'thinking', delta: 'reasoning detail' },
         { type: 'final_text', content: '**Final answer**' },
         { type: 'done', sessionId: 's-final', terminationReason: 'normal' },
-      ]),
-      sessions: new SessionStore(':memory:', 'test'),
+      ])),
+      sessions: new SessionStore(':memory:'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       channel: fake.channel,
@@ -350,11 +351,11 @@ describe('runAgentBatch', () => {
     const deliverFinalReply = vi.fn().mockResolvedValue(undefined);
     await runAgentBatch({
       scope: 'chat-batched', chatId: 'chat-batched', messages: ['answer me'],
-      adapter: fakeAdapter([
+      agent: agentOf(fakeAdapter([
         { type: 'final_text', content: 'batched answer' },
         { type: 'done', sessionId: 's-batched', terminationReason: 'normal' },
-      ]),
-      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      ])),
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: fake.channel, defaultWorkspace: '/tmp/project',
       replyTo: 'm-source', deliverFinalReply,
     });
@@ -368,7 +369,7 @@ describe('runAgentBatch', () => {
       { type: 'text', delta: 'hello' },
       { type: 'done', sessionId: 'session-1', terminationReason: 'normal' },
     ];
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const fake = makeChannel();
@@ -377,7 +378,7 @@ describe('runAgentBatch', () => {
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['fix it'],
-      adapter: fakeAdapter(events),
+      agent: agentOf(fakeAdapter(events)),
       sessions,
       workspaces,
       activeRuns,
@@ -385,19 +386,19 @@ describe('runAgentBatch', () => {
       defaultWorkspace: '/tmp/project',
     });
 
-    expect(sessions.resumeFor('chat-a', '/tmp/project')).toBe('session-1');
+    expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBe('session-1');
     expect(activeRuns.count('chat-a')).toBe(0);
     expect(fake.updates).toEqual([]);
     expect(fake.messages).toEqual(['hello']);
   });
 
   it('records real usage and context events for the current scope session', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     await runAgentBatch({
       scope: 'chat-metrics',
       chatId: 'chat-metrics',
       messages: ['measure this'],
-      adapter: fakeAdapter([
+      agent: agentOf(fakeAdapter([
         { type: 'system', sessionId: 'session-metrics', cwd: '/tmp/project', model: 'm' },
         {
           type: 'usage',
@@ -408,7 +409,7 @@ describe('runAgentBatch', () => {
         },
         { type: 'context_usage', usedTokens: 36, contextWindow: 128 },
         { type: 'done', sessionId: 'session-metrics', terminationReason: 'normal' },
-      ]),
+      ])),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -469,15 +470,16 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const activeRuns = new ActiveRuns();
     const shared = {
       scope: 'chat-concurrent',
       chatId: 'chat-concurrent',
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns,
@@ -494,7 +496,7 @@ describe('runAgentBatch', () => {
     releaseAContext();
     await aContextReady;
 
-    expect(sessions.resumeFor('chat-concurrent', '/tmp/project')).toBe('session-b');
+    expect(sessions.resumeFor('chat-concurrent', '/tmp/project', 'test')).toBe('session-b');
     expect(sessions.metricsFor('chat-concurrent', '/tmp/project', {
       sessionId: 'session-b',
       model: 'gateway/m',
@@ -529,11 +531,12 @@ describe('runAgentBatch', () => {
           })(),
           stop,
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
 
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const fake = makeChannel();
@@ -542,7 +545,7 @@ describe('runAgentBatch', () => {
       scope: 'chat-timeout',
       chatId: 'chat-timeout',
       messages: ['long task'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces,
       activeRuns,
@@ -579,6 +582,7 @@ describe('runAgentBatch', () => {
         })(),
         stop,
         waitForExit: async () => true,
+        steer: async () => undefined,
       }),
     };
     setTimeout(() => {
@@ -590,8 +594,8 @@ describe('runAgentBatch', () => {
       scope: 'chat-ask',
       chatId: 'chat-ask',
       messages: ['large task'],
-      adapter,
-      sessions: new SessionStore(':memory:', 'test'),
+      agent: agentOf(adapter),
+      sessions: new SessionStore(':memory:'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       questions,
@@ -622,6 +626,7 @@ describe('runAgentBatch', () => {
         })(),
         stop,
         waitForExit: async () => true,
+        steer: async () => undefined,
       }),
     };
 
@@ -629,8 +634,8 @@ describe('runAgentBatch', () => {
       scope: 'chat-ask',
       chatId: 'chat-ask',
       messages: ['second task'],
-      adapter,
-      sessions: new SessionStore(':memory:', 'test'),
+      agent: agentOf(adapter),
+      sessions: new SessionStore(':memory:'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       questions,
@@ -665,11 +670,12 @@ describe('runAgentBatch', () => {
           })(),
           stop,
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
 
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const fake = makeChannel();
@@ -679,7 +685,7 @@ describe('runAgentBatch', () => {
       scope: 'chat-busy',
       chatId: 'chat-busy',
       messages: ['long task'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces,
       activeRuns,
@@ -702,7 +708,6 @@ describe('runAgentBatch', () => {
     let observedSessionId: string | undefined;
     const adapter: AgentAdapter = {
       ...agentStub(),
-      resumeCapable: true,
       run(options): AgentRun {
         observedPrompt = options.prompt;
         observedSessionId = options.sessionId;
@@ -720,18 +725,19 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
 
     await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['what did I just say?'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -750,7 +756,6 @@ describe('runAgentBatch', () => {
     let first = true;
     const adapter: AgentAdapter = {
       ...agentStub(),
-      resumeCapable: true,
       run(options): AgentRun {
         calls.push({ prompt: options.prompt, sessionId: options.sessionId });
         if (first) {
@@ -768,6 +773,7 @@ describe('runAgentBatch', () => {
             })(),
             stop: vi.fn().mockResolvedValue(undefined),
             waitForExit: async () => true,
+            steer: async () => undefined,
           };
         }
         return {
@@ -778,19 +784,20 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
     const fake = makeChannel();
 
     await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['new message'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -807,7 +814,7 @@ describe('runAgentBatch', () => {
     expect(fake.messages).toEqual([expect.stringContaining('已带着聊天记录开了新会话'), 'recovered']);
     expect(JSON.stringify(fake.updates)).not.toContain('no such session');
     expect(JSON.stringify(fake.updates)).not.toContain('agent 失败');
-    expect(sessions.resumeFor('chat-a', '/tmp/project')).toBeUndefined();
+    expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBeUndefined();
     expect(sessions.historyFor('chat-a', '/tmp/project')).toEqual([
       { role: 'user', content: 'my name is Bob' },
       { role: 'assistant', content: 'Nice to meet you.' },
@@ -821,7 +828,6 @@ describe('runAgentBatch', () => {
     let observedSessionId: string | undefined;
     const adapter: AgentAdapter = {
       ...agentStub(),
-      resumeCapable: true,
       canResume: () => false,
       run(options): AgentRun {
         observedPrompt = options.prompt;
@@ -840,18 +846,19 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
-    sessions.set('chat-a', 'session-from-dead-runtime', '/tmp/project');
+    sessions.set('chat-a', 'test', 'session-from-dead-runtime', '/tmp/project');
 
     await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['continue'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -861,14 +868,13 @@ describe('runAgentBatch', () => {
 
     expect(observedSessionId).toBeUndefined();
     expect(observedPrompt).toContain('my name is Bob');
-    expect(sessions.resumeFor('chat-a', '/tmp/project')).toBe('session-fresh');
+    expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBe('session-fresh');
   });
 
   it('terminalizes a resumed run when its first error is not session-related', async () => {
     const calls: Array<{ sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
       ...agentStub(),
-      resumeCapable: true,
       run(options): AgentRun {
         calls.push({ sessionId: options.sessionId });
         return {
@@ -882,18 +888,19 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
     const fake = makeChannel();
 
     const outcome = await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['inspect this image'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -903,7 +910,7 @@ describe('runAgentBatch', () => {
 
     expect(outcome).toBe('failed');
     expect(calls).toEqual([{ sessionId: 'session-1' }]);
-    expect(sessions.resumeFor('chat-a', '/tmp/project')).toBe('session-1');
+    expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBe('session-1');
     const lastCard = fake.messages.at(-1);
     expect(lastCard).toContain('运行失败');
     expect(lastCard).not.toContain('思考中');
@@ -912,7 +919,6 @@ describe('runAgentBatch', () => {
   it('terminalizes a resumed run when a non-session error is thrown before activity', async () => {
     const adapter: AgentAdapter = {
       ...agentStub(),
-      resumeCapable: true,
       run(options): AgentRun {
         return {
           runId: options.runId,
@@ -921,18 +927,19 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
     const fake = makeChannel();
 
     const outcome = await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['continue'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -941,7 +948,7 @@ describe('runAgentBatch', () => {
     });
 
     expect(outcome).toBe('failed');
-    expect(sessions.resumeFor('chat-a', '/tmp/project')).toBe('session-1');
+    expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBe('session-1');
     const lastCard = fake.messages.at(-1);
     expect(lastCard).toContain('运行失败');
     expect(lastCard).not.toContain('思考中');
@@ -951,7 +958,6 @@ describe('runAgentBatch', () => {
     const calls: Array<{ sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
       ...agentStub(),
-      resumeCapable: true,
       run(options): AgentRun {
         calls.push({ sessionId: options.sessionId });
         return {
@@ -972,19 +978,20 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
     const fake = makeChannel();
 
     await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['new message'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -997,7 +1004,7 @@ describe('runAgentBatch', () => {
     // What was already said stays, and the reason is not hidden.
     expect(fake.messages).toEqual(['working…', expect.stringContaining('运行失败')]);
     expect(fake.messages[1]).toContain('upstream provider failed mid-task');
-    expect(sessions.resumeFor('chat-a', '/tmp/project')).toBe('session-1');
+    expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBe('session-1');
   });
 
   it('runs in the project of the group, whatever the default directory is', async () => {
@@ -1013,6 +1020,7 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
@@ -1023,8 +1031,8 @@ describe('runAgentBatch', () => {
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['work on the feature'],
-      adapter,
-      sessions: new SessionStore(':memory:', 'test'),
+      agent: agentOf(adapter),
+      sessions: new SessionStore(':memory:'),
       workspaces,
       activeRuns: new ActiveRuns(),
       channel: makeChannel().channel,
@@ -1048,17 +1056,18 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
 
     await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['what did I just say?'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -1078,7 +1087,7 @@ describe('runAgentBatch', () => {
   });
 
   it('gives concurrent runs in one scope fresh sessions and tracks both', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const requestedSessions: Array<string | undefined> = [];
@@ -1101,6 +1110,7 @@ describe('runAgentBatch', () => {
             })(),
             stop: vi.fn().mockResolvedValue(undefined),
             waitForExit: async () => true,
+            steer: async () => undefined,
           };
         },
       };
@@ -1112,7 +1122,7 @@ describe('runAgentBatch', () => {
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['task one'],
-      adapter: makeAdapter('run-a'),
+      agent: agentOf(makeAdapter('run-a')),
       sessions,
       workspaces,
       activeRuns,
@@ -1126,7 +1136,7 @@ describe('runAgentBatch', () => {
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['task two'],
-      adapter: makeAdapter('run-b'),
+      agent: agentOf(makeAdapter('run-b')),
       sessions,
       workspaces,
       activeRuns,
@@ -1145,7 +1155,7 @@ describe('runAgentBatch', () => {
   });
 
   it('waits for a free slot instead of refusing the message', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const run = vi.fn().mockReturnValue({
@@ -1155,6 +1165,7 @@ describe('runAgentBatch', () => {
       })(),
       stop: vi.fn(),
       waitForExit: async () => true,
+      steer: async () => undefined,
     });
     const adapter = {
       ...agentStub(),
@@ -1167,7 +1178,7 @@ describe('runAgentBatch', () => {
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['waiting'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces,
       activeRuns,
@@ -1184,7 +1195,7 @@ describe('runAgentBatch', () => {
   });
 
   it('does not write a run into a conversation the user cleared meanwhile', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const adapter = {
       ...agentStub(),
       run: () => ({
@@ -1197,10 +1208,11 @@ describe('runAgentBatch', () => {
         })(),
         stop: vi.fn(),
         waitForExit: async () => true,
+        steer: async () => undefined,
       }),
     } as unknown as AgentAdapter;
     await runAgentBatch({
-      scope: 'chat-a', chatId: 'chat-a', messages: ['old question'], adapter, sessions,
+      scope: 'chat-a', chatId: 'chat-a', messages: ['old question'], agent: agentOf(adapter), sessions,
       workspaces: new WorkspaceStore(':memory:'), activeRuns: new ActiveRuns(),
       channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
     });
@@ -1209,7 +1221,7 @@ describe('runAgentBatch', () => {
   });
 
   it('injects role persona/rules into the prompt and keeps the model route', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     let prompt = '';
@@ -1225,6 +1237,7 @@ describe('runAgentBatch', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
@@ -1234,7 +1247,7 @@ describe('runAgentBatch', () => {
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['do it'],
-      adapter,
+      agent: agentOf(adapter),
       sessions,
       workspaces,
       activeRuns,
@@ -1291,11 +1304,12 @@ describe('what a card says about its run', () => {
         })(),
         stop: vi.fn(),
         waitForExit: async () => true,
+        steer: async () => undefined,
       }),
     } as unknown as AgentAdapter;
     await runAgentBatch({
-      scope: 'chat-a', chatId: 'chat-a', messages: ['清理支付模块'], adapter, questions,
-      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'), activeRuns: new ActiveRuns(),
+      scope: 'chat-a', chatId: 'chat-a', messages: ['清理支付模块'], agent: agentOf(adapter), questions,
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'), activeRuns: new ActiveRuns(),
       channel, defaultWorkspace: '/work/shop',
     });
     const card = cards.find((content) => content.includes('question-submit'));
@@ -1321,8 +1335,8 @@ describe('what a turn the agent starts by itself is about', () => {
       }),
     } as unknown as AgentAdapter;
     const input = {
-      scope: 'chat-a', chatId: 'chat-a', messages: ['修登录页'], adapter, activeRuns,
-      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
+      scope: 'chat-a', chatId: 'chat-a', messages: ['修登录页'], agent: agentOf(adapter), activeRuns,
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       channel: makeChannel().channel, defaultWorkspace: '/w',
     };
     await runAgentBatch(input);
@@ -1501,6 +1515,7 @@ describe('interim text bubbles', () => {
           })(),
           stop: vi.fn().mockResolvedValue(undefined),
           waitForExit: async () => true,
+          steer: async () => undefined,
         };
       },
     };
@@ -1515,8 +1530,8 @@ describe('interim text bubbles', () => {
       scope,
       chatId: scope,
       messages: ['do the work'],
-      adapter: makeGenAdapter(events),
-      sessions: new SessionStore(':memory:', 'test'),
+      agent: agentOf(makeGenAdapter(events)),
+      sessions: new SessionStore(':memory:'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       channel,

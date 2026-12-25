@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { AGENTS } from '../adapters/index.js';
 
 export type LarkTenant = 'feishu' | 'lark';
 import { isPermissionPolicy, type PermissionPolicy } from '../bot/permission-policy-store.js';
@@ -11,12 +12,8 @@ export interface RuntimeEnv {
   appId: string | undefined;
   appSecret: string | undefined;
   workspace: string | undefined;
-  /** Which coding agent does the work. */
-  agent: string;
-  /** Its executable, when it is not on PATH under its usual name. */
-  agentCommand: string | undefined;
-  /** `provider/model` used where nothing was chosen in chat. */
-  model: string | undefined;
+  /** Executables of agents that are not on PATH under their usual name, by the id of the agent. */
+  agentCommands: Readonly<Record<string, string>>;
   runTimeoutMs: number;
   stopGraceMs: number;
   /** Also answer allowlisted users who do not mention the bot in groups that belong to no project. */
@@ -55,7 +52,6 @@ export interface RuntimeEnv {
 
 const DEFAULTS = {
   tenant: 'feishu' as const,
-  agent: 'opencode',
   runTimeoutMs: 300_000,
   stopGraceMs: 5_000,
   botHandoffMax: 6,
@@ -146,6 +142,14 @@ function parseIntAtLeast(
   return parsed;
 }
 
+/** `LARK_BOT_<AGENT>_COMMAND`, such as `LARK_BOT_OPENCODE_COMMAND`. */
+function agentCommands(source: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(AGENTS.flatMap(({ id }) => {
+    const command = nonEmpty(source[`LARK_BOT_${id.toUpperCase()}_COMMAND`]);
+    return command === undefined ? [] : [[id, command]];
+  }));
+}
+
 export function loadRuntimeEnv(
   source: NodeJS.ProcessEnv = process.env,
 ): RuntimeEnv {
@@ -159,9 +163,7 @@ export function loadRuntimeEnv(
     appId: nonEmpty(source.LARK_BOT_APP_ID),
     appSecret: nonEmpty(source.LARK_BOT_APP_SECRET),
     workspace: workspace ? resolve(workspace) : undefined,
-    agent: nonEmpty(source.LARK_BOT_AGENT) ?? DEFAULTS.agent,
-    agentCommand: nonEmpty(source.LARK_BOT_AGENT_COMMAND),
-    model: nonEmpty(source.LARK_BOT_MODEL),
+    agentCommands: agentCommands(source),
     runTimeoutMs: parseNonNegativeInt(
       source.LARK_BOT_RUN_TIMEOUT_MS,
       DEFAULTS.runTimeoutMs,

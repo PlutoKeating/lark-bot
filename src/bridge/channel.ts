@@ -6,13 +6,12 @@ import { ProjectOverview } from './project-overview.js';
 import { startTask, type NewTask, type TaskStarterDeps } from './start-task.js';
 import { taskReminder } from '../card/task-context.js';
 import { type LarkChannel, type NormalizedMessage } from '@larksuite/channel';
-import type { AgentAdapter } from '../adapters/types.js';
+import type { AgentHub } from '../agents/hub.js';
 import type { ActiveRuns } from '../bot/active-runs.js';
 import { ChannelHealthMonitor, type ChannelHealth } from './channel-health.js';
 import type { ApprovalRegistry } from '../bot/approvals.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { ConcurrencyStore } from '../bot/concurrency-store.js';
-import type { ModelStore } from '../bot/model-store.js';
 import type { PendingQueue } from '../bot/pending-queue.js';
 import type { QuestionRegistry } from '../bot/questions.js';
 import type { RetentionStore } from '../bot/retention-store.js';
@@ -35,7 +34,6 @@ import {
 import { handleProviderCardAction } from '../commands/providers.js';
 import { extractQuestionAnswer } from '../card/question-card.js';
 import type { AccessManager } from '../config/access-manager.js';
-import type { ModelDirectory } from '../agents/models.js';
 import { isEventFresh } from '../config/security.js';
 import { log } from '../core/logger.js';
 import { bilingualMarkdown } from '../card/i18n.js';
@@ -85,7 +83,7 @@ export interface StartChannelDeps {
   appId: string;
   appSecret: string;
   tenant: 'feishu' | 'lark';
-  adapter: AgentAdapter;
+  agents: AgentHub;
   sessions: SessionStore;
   workspaces: WorkspaceStore;
   activeRuns: ActiveRuns;
@@ -134,14 +132,10 @@ export interface StartChannelDeps {
     line: string,
     options: { create: boolean },
   ) => Promise<NativeCommandResult | undefined>;
-  models: ModelStore;
   wizardStore: WizardStore;
-  modelDirectory: ModelDirectory;
   defaultWorkspace: string;
   /** What applies in a scope when no model was chosen there; undefined leaves it to the agent. */
   resolveDefaultModel: (scope: string) => Promise<string | undefined>;
-  setDefaultModel: (model: string) => Promise<void>;
-  chosenDefaultModel: () => string | undefined;
   accessDefaultDeny?: boolean;
   eventFreshnessMs?: number;
   /** Also listen without a mention in groups that belong to no project, to allowlisted people. */
@@ -350,9 +344,9 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       ...(deps.replyPolicies ? { replyPolicies: deps.replyPolicies } : {}),
       ...(deps.executionModes ? { executionModes: deps.executionModes } : {}),
       ...(deps.languagePolicies ? { languagePolicies: deps.languagePolicies } : {}),
-      models: deps.models,
+      agents: deps.agents,
+      agent: deps.agents.forScope(scope),
       wizardStore: deps.wizardStore,
-      modelDirectory: deps.modelDirectory,
       channel: commandChannel,
       defaultWorkspace: deps.defaultWorkspace,
       ...(deps.jobs
@@ -370,9 +364,6 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         ? { createDiagnosticBundle: deps.createDiagnosticBundle }
         : {}),
       resolveDefaultModel: () => deps.resolveDefaultModel(scope),
-      setDefaultModel: deps.setDefaultModel,
-      chosenDefaultModel: deps.chosenDefaultModel,
-      ...(deps.adapter.services ? { services: deps.adapter.services } : {}),
       ...(deps.channelUpdates ? { channelUpdates: deps.channelUpdates } : {}),
       ...(deps.restarts ? { restarts: deps.restarts } : {}),
       ...(deps.nativeCommand
@@ -727,8 +718,8 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
             questions: deps.questions,
             ...(deps.permissions ? { permissions: deps.permissions } : {}),
             ...(deps.jobs ? { jobs: deps.jobs } : {}),
-            models: deps.models,
-            modelDirectory: deps.modelDirectory,
+            agents: deps.agents,
+            agent: deps.agents.forScope(scope),
             resolveDefaultModel: () => deps.resolveDefaultModel(scope),
             defaultWorkspace: deps.defaultWorkspace,
           });

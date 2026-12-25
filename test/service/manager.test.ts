@@ -200,14 +200,14 @@ describe('ServiceManager', () => {
     const root = await installedHome();
     const paths = resolveAppPaths(root);
     await mkdir(paths.serviceDir, { recursive: true });
-    await writeFile(paths.serviceEnvFile('default'), 'LARK_BOT_AGENT="opencode"\nLARK_BOT_MODEL="saved-model"\n');
+    await writeFile(paths.serviceEnvFile('default'), 'LARK_BOT_OPENCODE_COMMAND="/opt/opencode"\nLARK_BOT_REPLY_LANG="zh"\n');
     try {
       await new ServiceManager({
         paths, env: { LARK_BOT_TENANT: 'lark' }, controller: new FakeController(),
       }).install();
       const envFile = await readFile(paths.serviceEnvFile('default'), 'utf8');
-      expect(envFile).toContain('LARK_BOT_AGENT="opencode"');
-      expect(envFile).toContain('LARK_BOT_MODEL="saved-model"');
+      expect(envFile).toContain('LARK_BOT_OPENCODE_COMMAND="/opt/opencode"');
+      expect(envFile).toContain('LARK_BOT_REPLY_LANG="zh"');
       expect(envFile).toContain('LARK_BOT_TENANT="lark"');
     } finally {
       await rm(root, { recursive: true, force: true });

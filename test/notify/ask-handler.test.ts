@@ -9,8 +9,8 @@ import { channelStubs } from '../fixtures/channel.js';
 
 describe('buildAskHandler', () => {
   it('routes a session to its chat, sends a question card and returns the answer', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', 'oc_thread', 'topic', 'om_anchor');
     const questions = new QuestionRegistry();
@@ -45,7 +45,7 @@ describe('buildAskHandler', () => {
   });
 
   it('rejects unknown sessions', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const directory = new ScopeDirectory(':memory:');
     const handler = buildAskHandler({
       sessions, tasks: new RunningTasks(new ActiveRuns(), sessions),
@@ -59,8 +59,8 @@ describe('buildAskHandler', () => {
   });
 
   it('settles pending questions when the card cannot be sent', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', undefined);
     const questions = new QuestionRegistry();
@@ -78,8 +78,8 @@ describe('buildAskHandler', () => {
   });
 
   it('cancels the exact pending question when its callback disconnects', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/project');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', undefined);
     const questions = new QuestionRegistry();
@@ -104,8 +104,8 @@ describe('buildAskHandler', () => {
   });
 
   it('does not cancel another session question when one card send fails', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-b', '/tmp/project');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-b', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', undefined);
     const questions = new QuestionRegistry();

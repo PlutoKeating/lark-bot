@@ -7,9 +7,7 @@ describe('loadRuntimeEnv', () => {
 
     expect(env.home.endsWith('.lark-bot')).toBe(true);
     expect(env.tenant).toBe('feishu');
-    expect(env.agent).toBe('opencode');
-    expect(env.agentCommand).toBeUndefined();
-    expect(env.model).toBeUndefined();
+    expect(env.agentCommands).toEqual({});
     expect(env.runTimeoutMs).toBe(300_000);
     expect(env.stopGraceMs).toBe(5_000);
     expect(env.groupNoAt).toBe(false);
@@ -30,18 +28,17 @@ describe('loadRuntimeEnv', () => {
     );
   });
 
-  it('parses the agent, the model and the tenant', () => {
+  it('parses the executables of agents and the tenant', () => {
     const env = loadRuntimeEnv({
       LARK_BOT_TENANT: 'lark',
-      LARK_BOT_AGENT: 'opencode',
-      LARK_BOT_AGENT_COMMAND: '/opt/opencode',
-      LARK_BOT_MODEL: 'vendor/model-a',
+      LARK_BOT_OPENCODE_COMMAND: '/opt/opencode',
+      LARK_BOT_UNKNOWN_COMMAND: '/opt/unknown',
       LARK_BOT_RUN_TIMEOUT_MS: '120000',
       LARK_BOT_STOP_GRACE_MS: '2000',
     });
 
     expect(env.tenant).toBe('lark');
-    expect(env).toMatchObject({ agent: 'opencode', agentCommand: '/opt/opencode', model: 'vendor/model-a' });
+    expect(env).toMatchObject({ agentCommands: { opencode: '/opt/opencode' } });
     expect(env.runTimeoutMs).toBe(120_000);
     expect(env.stopGraceMs).toBe(2_000);
   });

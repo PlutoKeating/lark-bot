@@ -18,7 +18,7 @@ export async function handleCompact(_args: string, ctx: CommandContext): Promise
   if (ctx.activeRuns.countWorkspace(ctx.scope, cwd) > 0) {
     return say(ctx, ['任务还在进行，结束后再发 `/compact`。', 'A task is running. Send `/compact` when it has ended.']);
   }
-  if (ctx.sessions.resumeFor(ctx.scope, cwd) === undefined) return say(ctx, NOTHING_TO_COMPACT);
+  if (ctx.sessions.resumeFor(ctx.scope, cwd, ctx.agent.id) === undefined) return say(ctx, NOTHING_TO_COMPACT);
   await say(ctx, ['正在压缩上下文，好了告诉你。', 'Compacting the context; you will hear back when it is done.']);
   const result = await ctx.nativeCommand?.('/compact', { create: false });
   if (result) await say(ctx, compactText(result));
@@ -42,7 +42,7 @@ export async function handleGoal(args: string, ctx: CommandContext): Promise<voi
   const cwd = ctx.workspaces.cwdFor(ctx.scope) ?? ctx.defaultWorkspace;
   const input = args.trim();
   const creates = input !== '' && !/^(?:(?:clear|pause|resume)$|edit(?:\s|$))/iu.test(input);
-  if (!creates && ctx.sessions.resumeFor(ctx.scope, cwd) === undefined) return say(ctx, GOAL_USAGE);
+  if (!creates && ctx.sessions.resumeFor(ctx.scope, cwd, ctx.agent.id) === undefined) return say(ctx, GOAL_USAGE);
   const result = await ctx.nativeCommand?.(`/goal ${input}`.trim(), { create: creates });
   if (result?.kind === 'error') await say(ctx, [`⚠️ ${result.text}`, `⚠️ ${result.text}`]);
 }

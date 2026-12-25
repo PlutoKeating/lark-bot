@@ -6,12 +6,13 @@ import { tryHandleCommand, type CommandContext } from './index.js';
 /** Everything the agent needs to choose a change: what is set now, what can be chosen, and how. */
 export async function describeSettings(ctx: CommandContext): Promise<string> {
   const settings = await consoleSettings(ctx);
-  const providers = await ctx.modelDirectory.providers();
+  const providers = await ctx.agent.directory.providers();
   const models = providers.flatMap(({ id, models: offered }) => offered.map((model) => `${id}/${model.id}`));
   const { permission } = settings;
   return [
     '[This conversation]',
-    `model: ${settings.model}${ctx.models.get(ctx.scope) === undefined ? ' (default)' : ' (set for this conversation)'}`,
+    `agent: ${ctx.agent.id}`,
+    `model: ${settings.model}${ctx.agent.models.get(ctx.scope) === undefined ? ' (default)' : ' (set for this conversation)'}`,
     `permission: ${permission.current}${permission.inherits ? ' (from the global default)' : ''}`,
     `effort (/mode): ${settings.executionMode}`,
     `role: ${settings.role ?? 'none'}`,
@@ -25,11 +26,13 @@ export async function describeSettings(ctx: CommandContext): Promise<string> {
     '',
     '[Global]',
     `permission: ${permission.global}`,
-    `default model: ${await ctx.resolveDefaultModel() ?? 'chosen by the agent'}`,
+    `default agent: ${ctx.agents.default().id}`,
+    `default model of ${ctx.agent.id}: ${await ctx.resolveDefaultModel() ?? 'chosen by the agent'}`,
     `notice language: ${settings.language}`,
     '',
     '[Choices]',
-    `models: ${models.join(', ') || 'none'}`,
+    `agents: ${ctx.agents.all.map(({ id }) => id).join(', ')}`,
+    `models of ${ctx.agent.id}: ${models.join(', ') || 'none'}`,
     `roles: ${settings.roles.map(({ id }) => id).join(', ') || 'none'}`,
     `projects: ${settings.projects.map(({ name, cwd }) => `${name}=${cwd}`).join(', ') || 'none'}`,
     '',

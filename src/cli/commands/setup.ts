@@ -1,3 +1,4 @@
+import type { AgentDefinition } from '../../adapters/types.js';
 import { loadRuntimeEnv } from '../../config/env.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
 import { ConfigStore } from '../../config/profile-store.js';
@@ -5,6 +6,7 @@ import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
 import { installApp, ownPackageSpec } from '../../upgrade/app-install.js';
 import type { StartOptions } from '../../cli.js';
+import { findAgents } from './doctor.js';
 import { ensureBotProfile, mergeStartEnv } from './run.js';
 
 export interface SetupDeps {
@@ -12,6 +14,7 @@ export interface SetupDeps {
   output?: (text: string) => void;
   install?: typeof installApp;
   ensureProfile?: typeof ensureBotProfile;
+  agents?: readonly AgentDefinition[];
   service?: { install(): Promise<ServiceStatus> };
 }
 
@@ -39,5 +42,11 @@ export async function runSetup(options: StartOptions = {}, deps: SetupDeps = {})
   if (status.state !== 'running') {
     throw new Error(`后台服务没有启动（${status.detail}）。查看日志：npx lark-bot@latest service logs --profile ${profileName}`);
   }
-  output(`\n✅ 机器人已在后台运行，电脑重启后会自己启动。\n在飞书里给它发 /provider 添加模型服务商（已经在电脑上登录过就不用），然后直接说话；发「菜单」看全部功能。\n`);
+  const agents = await findAgents(env, paths, deps.agents);
+  const installed = agents.filter(({ ok }) => ok).map(({ name }) => name);
+  output(`\n✅ 机器人已在后台运行，电脑重启后会自己启动。\n`);
+  output(installed.length > 0
+    ? `这台电脑上找到的 agent：${installed.join('、')}。\n`
+    : `⚠️ 这台电脑上还没有 agent，先装一个：\n${agents.map(({ name, homepage }) => `  ${name}  ${homepage}\n`).join('')}`);
+  output(`在飞书里给它发 /provider 添加模型服务商（已经在电脑上登录过就不用），然后直接说话；发「菜单」看全部功能。\n`);
 }

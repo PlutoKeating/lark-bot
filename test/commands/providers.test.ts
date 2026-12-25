@@ -1,10 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import type { AgentService, AgentServices } from '../../src/adapters/types.js';
-import { ModelStore } from '../../src/bot/model-store.js';
 import { WizardStore } from '../../src/bot/wizard-store.js';
 import type { ModelWizardContext } from '../../src/commands/model-wizard.js';
 import { handleProviderCardAction } from '../../src/commands/providers.js';
-import { modelsOf } from '../fixtures/agent.js';
+import { agentOf, agentStub } from '../fixtures/agent.js';
 
 const SERVICES: AgentService[] = [
   { id: 'alpha', name: 'Alpha', connected: true, fields: [] },
@@ -20,16 +19,17 @@ function setup({ sender = 'ou_admin', chosen }: { sender?: string; chosen?: stri
     connect: vi.fn<AgentServices['connect']>(async () => ({ ok: true })),
     disconnect: vi.fn(async () => {}),
   };
-  const setDefaultModel = vi.fn(async (_model: string) => {});
+  const agent = agentOf(agentStub({ services }));
+  if (chosen) void agent.models.setDefault(chosen);
   const ctx = {
     scope: 'chat', chatId: 'chat', senderId: sender, cardMessageId: 'om_card',
     channel: { sendCard: show, updateCard: show, sendMarkdown: show },
-    modelDirectory: modelsOf(), accessManager: { isAdmin: (id: string) => id === 'ou_admin' },
-    models: new ModelStore(), wizards: new WizardStore(),
-    resolveDefaultModel: async () => undefined, setDefaultModel, chosenDefaultModel: () => chosen, services,
+    agent, accessManager: { isAdmin: (id: string) => id === 'ou_admin' },
+    wizards: new WizardStore(),
+    resolveDefaultModel: async () => undefined,
   } as unknown as ModelWizardContext;
   const act = (value: Record<string, unknown>, form?: Record<string, unknown>) => handleProviderCardAction(value, form, ctx);
-  return { act, shown, services, setDefaultModel, last: () => shown.at(-1)! };
+  return { act, shown, services, agent, last: () => shown.at(-1)! };
 }
 
 it('goes straight to the key for an exact name and lets people choose between several matches', async () => {
@@ -45,11 +45,11 @@ it('goes straight to the key for an exact name and lets people choose between se
 });
 
 it('passes the key and extra fields to the agent and makes the first provider the default', async () => {
-  const { act, last, services, setDefaultModel, shown } = setup();
+  const { act, last, services, agent, shown } = setup();
   await act({ action: 'save', id: 'moon' }, { key: ' k-secret ', field_account: '12' });
   expect(services.connect).toHaveBeenCalledWith('moon', 'k-secret', { account: '12' });
   await act({ action: 'save', id: 'alpha' }, { key: 'k-secret' });
-  expect(setDefaultModel.mock.calls).toEqual([['alpha/fast']]);
+  expect(agent.models.default()).toBe('alpha/fast');
   expect(last()).toContain('默认用 Fast');
   expect(shown.join()).not.toContain('k-secret');
 });
@@ -57,10 +57,10 @@ it('passes the key and extra fields to the agent and makes the first provider th
 it('keeps a default that works and replaces one that no longer exists', async () => {
   const kept = setup({ chosen: 'gateway/model-a' });
   await kept.act({ action: 'save', id: 'alpha' }, { key: 'k' });
-  expect(kept.setDefaultModel).not.toHaveBeenCalled();
+  expect(kept.agent.models.default()).toBe('gateway/model-a');
   const gone = setup({ chosen: 'gone/model' });
   await gone.act({ action: 'save', id: 'alpha' }, { key: 'k' });
-  expect(gone.setDefaultModel).toHaveBeenCalledWith('alpha/fast');
+  expect(gone.agent.models.default()).toBe('alpha/fast');
 });
 
 it('asks again after a refused key and never repeats the key in an error', async () => {

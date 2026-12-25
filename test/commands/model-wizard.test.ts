@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentProvider } from '../../src/adapters/types.js';
-import { ModelStore } from '../../src/bot/model-store.js';
 import { WizardStore } from '../../src/bot/wizard-store.js';
 import type { AccessManager } from '../../src/config/access-manager.js';
 import type { CommandChannel } from '../../src/commands/index.js';
@@ -11,7 +10,7 @@ import {
   showModelCard,
   type ModelWizardContext,
 } from '../../src/commands/model-wizard.js';
-import { modelsOf } from '../fixtures/agent.js';
+import { agentOf, agentStub } from '../fixtures/agent.js';
 
 interface CardCapture {
   cards: object[];
@@ -52,12 +51,10 @@ function setup(providers?: AgentProvider[]): { ctx: ModelWizardContext; channel:
     chatId: 'chat-a',
     senderId: 'ou_admin',
     channel,
-    modelDirectory: modelsOf(providers),
     accessManager: adminAccess(),
-    models: new ModelStore(),
+    agent: agentOf(agentStub(providers ? { listProviders: async () => providers } : {})),
     wizards: new WizardStore(),
     resolveDefaultModel: async () => 'alpha/fast',
-    setDefaultModel: vi.fn(async () => {}), chosenDefaultModel: () => undefined,
   };
   return { ctx, channel };
 }
@@ -136,7 +133,7 @@ describe('model cards', () => {
 
     await beginModelWizard(ctx, 'model-default');
     await handleWizardCardAction(choose(lastCard(channel), 1), undefined, { ...ctx, senderId: 'ou_bystander' });
-    expect(ctx.setDefaultModel).not.toHaveBeenCalled();
+    expect(ctx.agent.models.default()).toBeUndefined();
   });
 
   it('stays in the topic it was started in', async () => {
@@ -188,7 +185,7 @@ describe('model cards', () => {
     ctx.senderId = 'ou_bystander';
     await beginModelWizard(ctx, 'model-find');
     await handleWizardCardAction(choose(lastCard(channel), 1), undefined, ctx);
-    expect(ctx.models.get('chat-a')).toBe('alpha/strong');
+    expect(ctx.agent.models.get('chat-a')).toBe('alpha/strong');
     expect(channel.markdowns.join('\n')).toContain('已切换到 Strong');
   });
 
@@ -208,7 +205,7 @@ describe('model cards', () => {
     const { ctx, channel } = setup();
     await handleWizardCardAction({ flow: 'model-find', step: 1, choose: 'alpha/strong' }, undefined, ctx);
     expect(channel.markdowns.join('\n')).toContain('已过期');
-    expect(ctx.models.get('chat-a')).toBeUndefined();
+    expect(ctx.agent.models.get('chat-a')).toBeUndefined();
   });
 
   it('sends the result as a message when the tapped card cannot be updated', async () => {
@@ -225,8 +222,8 @@ describe('model cards', () => {
     const { ctx, channel } = setup();
     await handleModelCardAction('model-default', ctx);
     await handleWizardCardAction(choose(lastCard(channel), 1), undefined, ctx);
-    expect(ctx.setDefaultModel).toHaveBeenCalledWith('alpha/strong');
-    expect(ctx.models.get('chat-a')).toBeUndefined();
+    expect(ctx.agent.models.default()).toBe('alpha/strong');
+    expect(ctx.agent.models.get('chat-a')).toBeUndefined();
     expect(channel.markdowns.join('\n')).toContain('默认模型已设为');
   });
 
@@ -243,13 +240,13 @@ describe('model cards', () => {
 
   it('warns only when the model in use cannot be used', async () => {
     const { ctx, channel } = setup();
-    ctx.models.set(ctx.scope, 'gone/model');
+    ctx.agent.models.set(ctx.scope, 'gone/model');
     await showModelCard(ctx);
     expect(text(lastCard(channel))).toContain('当前模型用不了');
-    ctx.models.set(ctx.scope, 'gateway/model-a');
+    ctx.agent.models.set(ctx.scope, 'gateway/model-a');
     await showModelCard(ctx);
     expect(text(lastCard(channel))).not.toContain('⚠️');
-    ctx.models.clear(ctx.scope);
+    ctx.agent.models.clear(ctx.scope);
     ctx.resolveDefaultModel = async () => undefined;
     await showModelCard(ctx);
     expect(text(lastCard(channel))).not.toContain('⚠️');
@@ -272,18 +269,18 @@ describe('model cards', () => {
     await handleModelCardAction('model-find', ctx);
     await handleWizardCardAction(wizardValue(lastCard(channel)), { answer: 'NAME-399' }, ctx);
     await handleWizardCardAction(choose(lastCard(channel), 0), undefined, ctx);
-    expect(ctx.models.get(ctx.scope)).toBe('openrouter/some-vendor/a-rather-long-model-name-399');
+    expect(ctx.agent.models.get(ctx.scope)).toBe('openrouter/some-vendor/a-rather-long-model-name-399');
   });
 
   it('applies and resets a model directly from the card', async () => {
     const { ctx, channel } = setup();
     await handleModelCardAction('model-use-direct', ctx, 'alpha/strong');
-    expect(ctx.models.get('chat-a')).toBe('alpha/strong');
+    expect(ctx.agent.models.get('chat-a')).toBe('alpha/strong');
     expect(channel.markdowns.join('\n')).toContain('下一条消息生效');
 
     ctx.resolveDefaultModel = async () => 'gateway/model-a';
     await handleModelCardAction('model-reset', ctx);
-    expect(ctx.models.get('chat-a')).toBeUndefined();
+    expect(ctx.agent.models.get('chat-a')).toBeUndefined();
     expect(channel.markdowns.join('\n')).toContain('已恢复默认模型 Model A');
   });
 
