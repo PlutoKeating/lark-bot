@@ -353,6 +353,8 @@ export interface AgentAdapter {
   refreshPermissions(): Promise<void>;
 
   // Models
+  /** What is set up in the agent: providers, models and keys. */
+  readonly providers?: ProviderManager;
   /** Providers and models the agent can use right now, the newest model of each first. */
   listProviders(): Promise<AgentProvider[]>;
   /** The model the agent uses when none was chosen. */
@@ -367,6 +369,9 @@ export interface AgentAdapter {
    * `fresh` opens a new session under the given id; turns the command starts arrive through `onFollowUp`.
    */
   nativeCommand?(options: AgentRunOptions & { sessionId: string }, line: string, fresh: boolean): Promise<NativeCommandResult>;
+
+  /** Keep the goal of a session from starting its next round, also while nothing runs. True when one was in progress. */
+  pauseGoals?(sessionId: string): Promise<boolean>;
 
   /** Ends the agent. Tasks that were running report nothing more, so that they can be continued. */
   dispose(): Promise<void>;
