@@ -1355,6 +1355,61 @@ describe('what a turn the agent starts by itself is about', () => {
   });
 });
 
+describe('an approval in a turn the agent starts by itself', () => {
+  it('belongs to that turn, and is over when the turn is', async () => {
+    const approvals = new ApprovalRegistry();
+    const activeRuns = new ActiveRuns();
+    const sent: unknown[] = [];
+    let ask: AgentRunOptions['onApprovalRequest'];
+    const runOf = (runId: string, steps: () => AsyncGenerator<unknown>) => ({
+      runId, events: steps(), stop: vi.fn(), waitForExit: async () => true,
+    });
+    const adapter = {
+      ...agentStub(),
+      run: (options: AgentRunOptions) => {
+        ask = options.onApprovalRequest;
+        return runOf(options.runId, async function* () {
+          yield { type: 'system', sessionId: 's1', cwd: '/w', model: 'm' };
+          yield { type: 'done', sessionId: 's1', terminationReason: 'normal' };
+        });
+      },
+    } as unknown as AgentAdapter;
+    const channel = makeChannel().channel;
+    const input = {
+      scope: 'chat-a', chatId: 'chat-a', messages: ['修登录页'], agent: agentOf(adapter), activeRuns, approvals, replyTo: 'om_1',
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'), defaultWorkspace: '/w',
+      channel: { ...channel, sendCard: vi.fn(async (_chat: string, _card: object, options?: unknown) => { sent.push(options); return 'om_card'; }) },
+    };
+    await runAgentBatch(input);
+    let decision: ReturnType<NonNullable<typeof ask>> | undefined;
+    await presentFollowUp({ ...input, messages: [] }, {
+      run: runOf('follow-up', async function* () {
+        decision = ask!({ id: 'call', sessionId: 's1', toolName: 'bash', reason: undefined, options: [] });
+        await vi.waitFor(() => expect(sent).not.toHaveLength(0));
+        expect(approvals.pendingCount('chat-a', 'follow-up')).toBe(1);
+        yield { type: 'done', sessionId: 's1', terminationReason: 'normal' };
+      }) as unknown as AgentRun,
+      sessionId: 's1', workspaceCwd: '/w',
+    });
+    await expect(decision).resolves.toMatchObject({ outcome: 'cancelled' });
+    expect(approvals.pendingCount('chat-a')).toBe(0);
+    // Outside a topic the card stands on its own.
+    expect(sent.at(-1)).not.toHaveProperty('replyTo');
+  });
+
+  it('is withdrawn when the agent no longer waits', async () => {
+    const approvals = new ApprovalRegistry();
+    const controller = new AbortController();
+    const decision = approvalHandlerFor({
+      approvals, channel: { ...channelStubs(), sendCard: vi.fn().mockResolvedValue('om_card') },
+      chatId: 'chat-a', scope: 'chat-a', task: () => ({ cwd: '/w' }),
+    })({ id: 'call', sessionId: 's', toolName: 'bash', reason: undefined, options: [], signal: controller.signal });
+    controller.abort();
+    await expect(decision).resolves.toMatchObject({ outcome: 'cancelled' });
+    expect(approvals.pendingCount('chat-a')).toBe(0);
+  });
+});
+
 describe('approvalHandlerFor', () => {
   it('holds high-risk actions until a plan was approved, for one action or for the rest of the turn', async () => {
     const plans = new PlanApprovalRegistry();
@@ -1460,14 +1515,14 @@ describe('approvalHandlerFor', () => {
     });
     const first = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
-      approvals, channel: { ...channelStubs(), sendCard }, chatId: 'chat-a', scope: 'chat-a', ownerSessionId: 'run-a',
+      approvals, channel: { ...channelStubs(), sendCard }, chatId: 'chat-a', scope: 'chat-a', ownerOf: () => 'run-a',
     })({
       id: 'same-call', sessionId: 's-a', toolName: 'bash', reason: 'A',
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
     });
     const second = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
-      approvals, channel: { ...channelStubs(), sendCard }, chatId: 'chat-a', scope: 'chat-a', ownerSessionId: 'run-b',
+      approvals, channel: { ...channelStubs(), sendCard }, chatId: 'chat-a', scope: 'chat-a', ownerOf: () => 'run-b',
     })({
       id: 'same-call', sessionId: 's-b', toolName: 'bash', reason: 'B',
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],

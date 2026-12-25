@@ -80,7 +80,8 @@
 
 - 修改文件、运行脚本等较大或高风险动作，agent 先发完整计划，再等你批准。「开始做」放行随后一次高风险调用，「开始做，这轮不再问」放行本轮剩余调用。未批准时，写入、删除和非只读命令被拒绝。
 - 计划获批后，`ask` 策略下每个高风险调用仍弹「允许 / 拒绝」卡。拒绝不会终止任务，agent 会改用其他做法。
-- `date`、`id`、`pwd`、`uname`、`whoami` 与仓库内只读 Git 命令无需计划和审批；读取文件内容的命令、枚举路径、串联、重定向和未知参数都按高风险处理。
+- `date`、`id`、`pwd`、`uname`、`whoami` 与仓库内只读 Git 命令无需计划和审批；读取文件内容的命令、枚举路径、串联、重定向和引号、通配符和未知参数都按高风险处理。
+- 你自己接入的 MCP 工具不需要计划，每次调用单独弹「允许 / 拒绝」卡；名字里带写入、删除、执行等字样的仍按高风险处理。
 - 可信环境可设 `LARK_BOT_PLAN_GATE=off`，只关闭计划确认，逐操作审批仍生效。
 
 - 加 `global` 改所有没有单独设置的会话，`default` 让当前会话重新跟随全局。改动对运行中的任务立即生效。
@@ -120,8 +121,19 @@ agent 通过机器人的工具发消息到别的会话、问你问题、请你�
 ## 7. 角色、通知与归档
 
 - `/role save <id> <名称> --persona <文案> [--model <模型>] [--tools <工具>] [--rules <规则>]` 定义角色，`/role set <id>` 用在当前会话。
-- `/notifications on` 让做完、出错、等审批时提醒你；`sinks=<渠道>` 同时推送到其他 IM。
-- `/channels add --qr <wechat|qq>` 扫码添加通知渠道；也可以手动添加 `telegram`、`wecom`、`wechat`、`qq`。这些渠道只推送。
+- `/notifications on [current|scope|chatId] [events=completed,failed,approval,urgent] [mentions=self,ou_x|none] [sinks=渠道1,渠道2] [remind=10]` 让做完、出错、等审批时提醒你。不写参数时事件全选、@ 你自己、审批等 10 分钟提醒一次。普通成员只能用当前会话，管理员可以选其他会话。`show` 查看，`off` 关闭。
+- `/channels add --qr <wechat|qq> [--id <id>] [--label <名称>]` 扫码添加通知渠道，扫码超时后改为手动填写。
+- `/channels add <telegram|wecom|wechat|qq> <名称> [--id <id>] --destination <目标> --secret <密钥>` 手动添加：
+
+  | 渠道 | `--destination` | `--secret` |
+  | --- | --- | --- |
+  | `telegram` | chat_id 或 `@handle` | Bot token |
+  | `wecom` | 群机器人 webhook key | 同一个 key |
+  | `wechat` | `<to_user_id>\|<context_token>` | iLink Bot token |
+  | `qq` | 目标群 openid | `<app_id>:<client_secret>` |
+
+- `/channels accept <类型> <id> <名称> <目标> <密钥>` 在扫码超时后补录；`/channels list`、`show`、`enable`、`disable`、`remove` 管理。凭据存在 `notification-channels.json`（0600），聊天里只显示打码值。这些渠道只推送。
+- `/replies set merge=5 batch=3 interval=10 dedupe=60` 合并最终回答：5 秒内做完的合成一条，每条最多 3 个任务，两条至少隔 10 秒；60 秒内同一人在同一项目重复发的任务会提示并跳过。范围：merge 0–300，batch 1–20，interval 与 dedupe 0–3600。
 - 每个会话保留最近 40 条对话，更早的自动归档为 Markdown 与 JSONL。`/archive` 立即导出并发到聊天。
 
 ## 8. 多个机器人
@@ -155,7 +167,7 @@ npx lark-bot@latest bot remove reviewer
 
 ## 10. 环境变量
 
-运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*`、`PATH` 和 `HOME` 存进后台服务的环境快照。agent 需要的变量也一起存：OpenCode 的配置位置、配置文件里用 `{env:…}` 引用的变量，以及以 `_API_KEY` 结尾的变量。换了 key 之后重新运行 `service install`。
+运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*`、`PATH` 和 `HOME` 存进后台服务的环境快照。agent 需要的变量也一起存：OpenCode 的配置位置、配置文件里用 `{env:…}` 引用的变量，以及以 `_API_KEY` 结尾的变量。换了 key 之后重新运行 `service install`。应用的 App ID 和 App Secret 只存在 `~/.lark-bot` 的配置文件里。
 
 完整清单与默认值见 [`.env.example`](../.env.example)。
 

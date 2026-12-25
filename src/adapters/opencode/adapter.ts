@@ -25,7 +25,7 @@ import type {
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
 import { OpenCodeConfigFile } from './config-file.js';
 import { OpenCodeProviders, type ModelInfo } from './providers.js';
-import { startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
+import { MCP_SERVER, startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
 interface Rule {
@@ -649,13 +649,13 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   private async askPermission(session: Session, data: Record<string, unknown>): Promise<void> {
     const id = String(data.id);
-    await this.ask(id, async () => {
+    await this.ask(id, async (signal) => {
       const source = data.source as { id: string } | undefined;
       const metadata = data.metadata as { input?: unknown } | undefined;
       const toolName = String(data.action);
       const resources = data.resources as string[];
       const toolInput = metadata?.input ?? resources.join('\n');
-      const risk = toolRisk({ name: toolName, arguments: toolInput });
+      const risk = toolRisk({ name: toolName, arguments: toolInput, external: await this.isExternal(toolName, session) });
       const decision = session.options.bypassPermissions?.() === true ? { outcome: 'allowed-once' as const } : await session.options.onApprovalRequest?.({
         id,
         ...(source === undefined ? {} : { callId: source.id }),
@@ -663,7 +663,8 @@ export class OpenCodeAdapter implements AgentAdapter {
         toolName,
         reason: typeof data.message === 'string' ? data.message : undefined,
         toolInput,
-        ...(risk === 'low' && session.wantsQuestion(toolName, resources) ? {} : { risk }),
+        ...(risk === undefined || (risk === 'low' && session.wantsQuestion(toolName, resources)) ? {} : { risk }),
+        signal,
         options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
           { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
@@ -674,6 +675,12 @@ export class OpenCodeAdapter implements AgentAdapter {
         ...(decision?.denial === undefined ? {} : { message: policyDenialText(decision.denial) }),
       });
     });
+  }
+
+  /** OpenCode names the tools of an MCP server after the server. */
+  private async isExternal(toolName: string, session: Session): Promise<boolean> {
+    const servers = await this.api<Array<{ name: string }>>('GET', `/api/mcp?${locationQuery(session.options.cwd!)}`);
+    return servers.some(({ name }) => name !== MCP_SERVER && toolName.startsWith(`${name.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')}_`));
   }
 
   private async askForm(session: Session, form: Form): Promise<void> {

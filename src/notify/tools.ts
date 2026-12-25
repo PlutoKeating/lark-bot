@@ -29,8 +29,9 @@ export function resolveNotifyDestination(
   },
   sessions: { scopeForSession(sessionId: string): string | undefined },
 ): NotifyDestination | undefined {
-  if (scope !== undefined) return directory.resolve(scope);
-  if (chatId !== undefined) return directory.resolveChat(chatId);
+  // Models also fill in optional arguments with an empty text.
+  if (scope) return directory.resolve(scope);
+  if (chatId) return directory.resolveChat(chatId);
   const own = sessions.scopeForSession(sessionId);
   return own === undefined ? undefined : directory.resolve(own);
 }

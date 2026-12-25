@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OpenCodeAdapter } from '../../src/adapters/opencode/adapter.js';
 import { safeMode } from '../../src/adapters/opencode/safe-mode.js';
 import { OpenCodeClient } from '../../src/adapters/opencode/client.js';
+import { ToolServer } from '../../src/notify/tool-server.js';
 import type { AgentRunOptions } from '../../src/adapters/types.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
 import { useOpenCodeHome } from '../fixtures/opencode-home.js';
@@ -121,6 +122,46 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     await providers.setDefaultModel('fake/fake');
     expect(await providers.removeProvider(id)).toBe(true);
     await vi.waitFor(async () => expect((await providers.listProviders()).map((provider) => provider.id)).not.toContain(id), 15_000);
+  }, 60_000);
+
+  it('asks a person about the tools of an MCP server somebody connected', async () => {
+    const tools = new ToolServer({
+      instructions: '', sessionOf: () => 's',
+      tools: [{ name: 'create_issue', description: 'x', inputSchema: { type: 'object', properties: {} }, run: async () => ({ ok: true, text: 'created' }) }],
+    });
+    await tools.start();
+    await mkdir(join(root, 'mcp'));
+    await writeFile(join(root, 'mcp', 'opencode.json'), JSON.stringify({
+      mcp: { servers: { 'git.hub': { type: 'remote', url: tools.url, headers: { Authorization: `Bearer ${tools.token}` } } } },
+    }));
+    const onApprovalRequest = vi.fn(async () => ({ outcome: 'allowed-once' as const }));
+    const events = await collect(adapter.run(options('CALL git_hub_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
+    expect(JSON.stringify(events)).toContain('created');
+    expect(onApprovalRequest).toHaveBeenCalledOnce();
+    expect(onApprovalRequest).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'git_hub_create_issue' }));
+    expect(onApprovalRequest).not.toHaveBeenCalledWith(expect.objectContaining({ risk: expect.anything() }));
+    await tools.stop();
+  }, 60_000);
+
+  it('pauses a goal with a stop and goes on with it when asked', async () => {
+    const followUps = vi.fn();
+    adapter.onFollowUp(followUps);
+    const sessionId = sessionOf(await collect(adapter.run(options('hello'))))!;
+    const command = (line: string) => adapter.nativeCommand({ ...options(''), sessionId }, line, true);
+    expect(await command('/goal SLOW')).toMatchObject({ kind: 'success' });
+    await vi.waitFor(() => expect(followUps).toHaveBeenCalledTimes(1), 10_000);
+    const { run } = followUps.mock.calls[0]![0];
+    const ended = collect(run);
+    await run.stop();
+    await ended;
+    await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+    expect(followUps).toHaveBeenCalledTimes(1);
+    expect(await command('/goal resume')).toMatchObject({ kind: 'success' });
+    await vi.waitFor(() => expect(followUps).toHaveBeenCalledTimes(2), 10_000);
+    const again = followUps.mock.calls[1]![0].run;
+    const over = collect(again);
+    await again.stop();
+    await over;
   }, 60_000);
 
   it('keeps to what the configuration of the user forbids, unless everything is bypassed', async () => {

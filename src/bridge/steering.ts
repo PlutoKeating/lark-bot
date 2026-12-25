@@ -12,6 +12,8 @@ export interface SteeringDeps {
   jobs: Pick<JobLedger, 'finish'>;
   policies: Pick<ReplyPolicyStore, 'get'>;
   reactions: MessageReactions;
+  /** The agent the next message of a conversation goes to. */
+  agentOf(scope: string): string;
   /** Turn a chat message into model input, downloading its attachments. */
   prepare(message: QueuedMessage): Promise<{ text: string; images: string[] }>;
 }
@@ -74,6 +76,8 @@ export class Steering {
   private async steer(scope: string, message: QueuedMessage): Promise<boolean> {
     const run = this.deps.activeRuns.listWorkspace(scope, message.workspaceCwd).at(-1);
     if (!run?.steer) return false;
+    // Somebody chose another agent meanwhile; it takes over when this task is done.
+    if (run.agent !== undefined && run.agent !== this.deps.agentOf(scope)) return false;
     let prepared: { text: string; images: string[] };
     try {
       prepared = await this.deps.prepare(message);

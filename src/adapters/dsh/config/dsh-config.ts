@@ -616,6 +616,10 @@ export class DshProviderManager implements ProviderManager {
     return id === DEEPSEEK_PROVIDER ? this.removeDeepseekProvider() : this.removePiAiProvider(id);
   }
 
+  removesKey(id: string): boolean {
+    return id === DEEPSEEK_PROVIDER;
+  }
+
   addModel(provider: string, model: ModelEntry): Promise<void> {
     return provider === DEEPSEEK_PROVIDER ? this.addDeepseekModel(model) : this.addPiAiModel(provider, model);
   }

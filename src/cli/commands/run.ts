@@ -453,13 +453,16 @@ export async function startBridgeEngine(
   const defaultModelFor = async (scope: string): Promise<string | undefined> => {
     const { providers, models } = agents.forScope(scope);
     const ofRole = roleStore.roleForScope(scope)?.model;
-    // A role can be used with every agent, but its model may only exist for some.
-    if (ofRole && await providers.resolveModelRoute(ofRole).catch(() => undefined)) return ofRole;
+    // A role can be used with every agent, but the provider of its model may only exist for some.
+    if (ofRole && await providers.routeOf(ofRole).catch(() => undefined)) return ofRole;
     const chosen = models.default();
     if (chosen) return chosen;
     const route = await providers.defaultModelSelection().catch(() => undefined);
     return route && routeText(route);
   };
+
+  /** Conversations that know the model of their role is not in use. */
+  const toldOfRole = new Set<string>();
 
   /** Who works on a scope and with which model; undefined after telling the user why nobody can. */
   const resolveAgent = async (
@@ -479,6 +482,14 @@ export async function startBridgeEngine(
       );
     }
     const model = agent.models.get(scope) ?? await defaultModelFor(scope);
+    const ofRole = roleStore.roleForScope(scope)?.model;
+    if (ofRole && ofRole !== model && agent.models.get(scope) === undefined && !toldOfRole.has(`${scope} ${agent.id} ${ofRole}`)) {
+      toldOfRole.add(`${scope} ${agent.id} ${ofRole}`);
+      await explain(
+        `ℹ️ 角色指定的模型 \`${ofRole}\` 在 ${agent.name} 里没有，这里改用${model ? ` \`${model}\`` : '它的默认模型'}。`,
+        `ℹ️ ${agent.name} does not have the model \`${ofRole}\` of this role, so ${model ? `\`${model}\`` : 'its default model'} is used here.`,
+      );
+    }
     if (!model) return { agent };
     let route: AgentModelRoute | undefined;
     try {
@@ -503,7 +514,7 @@ export async function startBridgeEngine(
   const runInputFor = (
     scope: string,
     agent: Agent,
-    target: { chatId: string; messageId?: string; chatMode?: string; chatType?: string; workspaceCwd: string },
+    target: { chatId: string; messageId?: string; threadId?: string | undefined; chatMode?: string; chatType?: string; workspaceCwd: string },
   ): RunFlowInput => {
     if (!streaming) throw new Error('bridge channel is not ready');
     const role = roleStore.roleForScope(scope);
@@ -532,6 +543,7 @@ export async function startBridgeEngine(
       chatBubbles,
       defaultWorkspace,
       ...(target.messageId ? { replyTo: target.messageId } : {}),
+      ...(target.threadId ? { threadId: target.threadId } : {}),
       quoteOnce: chatMode === 'p2p',
       deliverFinalReply: (replyScope, chatId, markdown, options) =>
         replyDispatcher.deliver(replyScope, chatId, markdown, options),
@@ -669,6 +681,7 @@ export async function startBridgeEngine(
     policies: replyPolicies,
     reactions,
     prepare: prepareMessage,
+    agentOf: (scope) => agents.forScope(scope).id,
   });
   agents.onFollowUp((agent, followUp) => {
     const scope = sessions.scopeForSession(followUp.sessionId);

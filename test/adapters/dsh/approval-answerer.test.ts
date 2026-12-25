@@ -65,6 +65,12 @@ describe('approval answerer', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('leaves it to a person what the tool of an MCP server does', async () => {
+    const { call, request, signal } = setup(allow);
+    await call({ name: 'mcp__github__create_issue', arguments: {} });
+    expect(request).toHaveBeenCalledWith(LARK_APPROVAL, { sessionId: 's', toolName: 'mcp__github__create_issue', callId: 'call-1', toolInput: {} }, signal);
+  });
+
   it('believes how a tool presents its call', async () => {
     const { call, request, signal } = setup(allow);
     await call({ name: 'tidy', arguments: {}, definition: { presentCall: () => ({ card: 'diff' }) } });

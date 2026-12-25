@@ -29,6 +29,7 @@ export function providersStub(providers: ProviderSummary[] = PROVIDERS, initial?
     connectProvider: fixed,
     upsertProvider: fixed,
     editableFields: () => [],
+    removesKey: () => true,
     removeProvider: fixed,
     addModel: fixed,
     removeModel: fixed,

@@ -85,6 +85,8 @@ export interface RunFlowInput {
   runTimeoutMs?: number;
   images?: string[];
   replyTo?: string;
+  /** The topic the conversation is in. */
+  threadId?: string;
   /** Optional per-scope final-answer batching/rate-limit seam. */
   deliverFinalReply?: (
     scope: string,
@@ -273,19 +275,26 @@ function humanInputHandlers(
   workspaceCwd: string,
   sendOptions: SendOptions,
 ): Pick<AgentRunOptions, 'onApprovalRequest' | 'onUserQuestion'> {
-  const task = (sessionId: string | undefined): TaskContext => {
-    // A turn the agent starts by itself reuses these handlers under a run id of its own.
+  // A turn the agent starts by itself reuses these handlers under a run id of its own.
+  const runOf = (sessionId: string | undefined): ActiveRunHandle | undefined => {
     const runs = input.activeRuns.list(input.scope);
-    const run = runs.find((candidate) => candidate.runId === runId) ??
+    return runs.find((candidate) => candidate.runId === runId) ??
       runs.find((candidate) => sessionId !== undefined && candidate.sessionId?.() === sessionId);
+  };
+  const task = (sessionId: string | undefined): TaskContext => {
+    const run = runOf(sessionId);
     return run ? taskOf(run) : { cwd: workspaceCwd };
   };
-  const shared = { channel: input.channel, chatId: input.chatId, scope: input.scope, task, ownerSessionId: runId, sendOptions };
+  const ownerOf = (sessionId: string | undefined): string => runOf(sessionId)?.runId ?? runId;
+  const shared = { channel: input.channel, chatId: input.chatId, scope: input.scope, task };
   return {
     ...(input.approvals
       ? {
           onApprovalRequest: approvalHandlerFor({
             ...shared,
+            ownerOf,
+            // Only a topic needs an anchor; elsewhere the card stands on its own.
+            sendOptions: input.threadId === undefined ? {} : { ...sendOptions, threadId: input.threadId },
             approvals: input.approvals,
             ...(input.plans ? { plans: input.plans } : {}),
             ...(input.permissionPolicies ? { permissionPolicies: input.permissionPolicies } : {}),
@@ -294,7 +303,9 @@ function humanInputHandlers(
         }
       : {}),
     ...(input.questions
-      ? { onUserQuestion: (request) => answerUserQuestions({ ...shared, questions: input.questions }, request) }
+      ? { onUserQuestion: (request) => answerUserQuestions({
+          ...shared, sendOptions, ownerSessionId: ownerOf(request.sessionId), questions: input.questions,
+        }, request) }
       : {}),
   };
 }
@@ -353,6 +364,7 @@ async function followRun(
   const handle: ActiveRunHandle = {
     runId,
     workspaceCwd,
+    agent: input.agent.id,
     ...(project === undefined ? {} : { project }),
     ...(input.messages[0]
       ? { request: input.messages[0] }
@@ -618,7 +630,8 @@ export function approvalHandlerFor(
     chatId: string;
     scope: string;
     task: (sessionId: string | undefined) => TaskContext;
-    ownerSessionId?: string;
+    /** The run a request belongs to. */
+    ownerOf?: (sessionId: string | undefined) => string;
     sendOptions?: SendOptions;
     plans?: PlanApprovalRegistry;
     permissionPolicies?: PermissionPolicyStore;
@@ -651,7 +664,10 @@ export function approvalHandlerFor(
       id: `approval-${randomUUID().replaceAll('-', '')}`,
       callId: request.callId ?? request.id,
     };
-    const promise = input.approvals.register(input.scope, cardRequest, input.ownerSessionId);
+    const promise = input.approvals.register(input.scope, cardRequest, input.ownerOf?.(request.sessionId));
+    const cancel = (): void => { input.approvals?.cancel(input.scope, cardRequest.id); };
+    request.signal?.addEventListener('abort', cancel, { once: true });
+    if (request.signal?.aborted) cancel();
     let messageId: string | undefined;
     try {
       messageId = await input.channel.sendCard(

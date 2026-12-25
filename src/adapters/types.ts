@@ -82,6 +82,8 @@ export interface ProviderManager {
   /** The fields of `upsertProvider` that this provider has. */
   editableFields(provider: string): ReadonlyArray<'baseURL' | 'displayName' | 'api' | 'credentialRef' | 'models'>;
   removeProvider(id: string): Promise<boolean>;
+  /** Whether removing this provider deletes its key as well. */
+  removesKey(id: string): boolean;
   addModel(provider: string, model: ModelEntry): Promise<void>;
   removeModel(provider: string, model: string): Promise<boolean>;
 
@@ -163,10 +165,13 @@ export interface ApprovalRequest {
   guarded?: boolean;
   /**
    * `low` changes nothing and runs without asking, unless the conversation denies all tools. `high` waits
-   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`).
+   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`). Without it a person
+   * is asked about this one call.
    */
   risk?: 'low' | 'high';
   options: readonly ApprovalOption[];
+  /** Aborted when the agent no longer waits for the answer. */
+  signal?: AbortSignal;
 }
 
 /** Why something may not run, and what would change that; the agent reads it. */

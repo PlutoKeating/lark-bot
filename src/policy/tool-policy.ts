@@ -6,6 +6,8 @@ export interface PlanPolicyExecution {
   agent?: object;
   /** How the agent itself presents the call, where it says so. */
   definition?: { presentCall?(args: unknown): unknown };
+  /** Offered by an MCP server people connected. Its name does not tell whether the call changes something. */
+  external?: boolean;
 }
 
 const READ_ONLY_SHELL_TOOLS = new Set(['bash', 'shell']);
@@ -15,6 +17,8 @@ const READ_ONLY_COMMANDS = new Set([
 const READ_ONLY_GIT_SUBCOMMANDS = new Set([
   'diff', 'ls-files', 'ls-tree', 'log', 'merge-base', 'rev-parse', 'show', 'status',
 ]);
+/** The shell would turn these into other words than the ones checked here. */
+const SHELL_REWRITING_SYNTAX = /['"\\$*?{}[\]]/u;
 const SHELL_CONTROL_SYNTAX = /[\n\r;&|<>`]|\$\(|\$\{/u;
 
 export function policyDenialText(denial: PolicyDenial): string {
@@ -50,7 +54,7 @@ export function toolApprovalDenial(toolName: string): PolicyDenial {
 export function renderToolPolicyPersona(): string[] {
   return [
     `The bridge policy treats one uncomposed shell call as read-only only when its executable is one of: ${[...READ_ONLY_COMMANDS].join(', ')}; read-only git subcommands are ${[...READ_ONLY_GIT_SUBCOMMANDS].join(', ')} plus listing branch/remote forms.`,
-    'Read-only calls must not use chaining, redirects, command substitution, background execution, escalation, or mutating flags; run qualifying inspections directly.',
+    'Read-only calls must not use quotes, wildcards, chaining, redirects, command substitution, background execution, escalation, or mutating flags; run qualifying inspections directly.',
     'Before modifying files, installing packages, running scripts, pushing, deleting, or taking another substantial or high-risk action, use lark_request_plan_approval and wait for approval.',
     'The plan-gate confirms the intended plan; /permission separately controls per-tool approval and leaves the plan-gate and the agent’s own file-sandbox in place, except in its bypass mode, where every check is off and calls simply run.',
     'Policy refusals use [policy-denial layer=...] with a reason and to-change instruction. Errors beginning [sandbox: ...] are file-sandbox refusals. Report the named layer and exact error; never invent a different restriction.',
@@ -77,9 +81,13 @@ export function isHighRiskTool(execution: PlanPolicyExecution): boolean {
     .test(normalized);
 }
 
-/** The risk a tool call carries by itself; what the user's own configuration asks about goes to a person all the same. */
-export function toolRisk(execution: PlanPolicyExecution): 'low' | 'high' {
-  return isHighRiskTool(execution) ? 'high' : 'low';
+/**
+ * The risk a tool call carries by itself; what the user's own configuration asks about goes to a person all the same.
+ * Undefined where only a person can tell: they are asked about the call, without a plan.
+ */
+export function toolRisk(execution: PlanPolicyExecution): 'low' | 'high' | undefined {
+  if (isHighRiskTool(execution)) return 'high';
+  return execution.external ? undefined : 'low';
 }
 
 function isSimpleReadOnlyShellCommand(rawArguments: unknown): boolean {
@@ -95,7 +103,7 @@ function isSimpleReadOnlyShellCommand(rawArguments: unknown): boolean {
   ) return false;
   const executable = executablePath.split('/').at(-1);
   if (!executable) return false;
-  if (executable === 'git') return isReadOnlyGitCommand(words.slice(1));
+  if (executable === 'git') return !SHELL_REWRITING_SYNTAX.test(command) && isReadOnlyGitCommand(words.slice(1));
   if (!READ_ONLY_COMMANDS.has(executable)) return false;
   if (executable === 'date') {
     return words.slice(1).every((word) =>
@@ -141,8 +149,8 @@ function isReadOnlyGitCommand(words: readonly string[]): boolean {
   }
   if (!subcommand || !READ_ONLY_GIT_SUBCOMMANDS.has(subcommand)) return false;
   return !words.slice(index + 1).some((word) =>
-    word === '-o' || word === '--output' || word.startsWith('--output=') ||
-    word === '--ext-diff' || word === '--textconv' || word === '--no-index' ||
+    // Git also accepts the beginning of a long option.
+    word === '-o' || ['--ou', '--ext', '--textc', '--no-i'].some((option) => word.startsWith(option)) ||
     word.startsWith('/') || word.startsWith('~') || /(^|\/)\.\.(\/|$)/u.test(word)
   );
 }

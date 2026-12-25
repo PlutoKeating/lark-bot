@@ -27,6 +27,19 @@ describe('the risk of a tool call', () => {
     ]) expect(bash({ command }), command).toBe('high');
   });
 
+  it('is high for a git command the shell or git itself would read differently', () => {
+    for (const command of [
+      "git log -1 --format=%x41 '--output=/tmp/x'", 'git log "--output=x"', 'git log --out\\put=x', 'git log {--output=x,}',
+      'git diff --outpu=x', 'git diff $X', 'git log --ext', 'git diff --no-ind a b',
+    ]) expect(bash({ command }), command).toBe('high');
+    expect(bash({ command: 'git log --oneline --no-merges' })).toBe('low');
+  });
+
+  it('leaves the tools of an MCP server to a person, without a plan', () => {
+    expect(toolRisk({ name: 'github_create_issue', arguments: {}, external: true })).toBeUndefined();
+    expect(toolRisk({ name: 'files_delete_file', arguments: {}, external: true })).toBe('high');
+  });
+
   it('is high for file-content readers and external path discovery', () => {
     for (const command of [
       'cat /proc/self/environ', 'cat ~/.lark-bot/config.json', 'grep -r password ~', 'find / -name id_rsa', 'tail -c 100000 ~/.bash_history',

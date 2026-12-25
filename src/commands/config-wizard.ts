@@ -380,11 +380,11 @@ const FLOWS: Record<ConfigWizardFlowId, WizardFlow> = {
       },
     ],
     summary: (ctx, data) =>
-      Promise.resolve(`将删除 provider：\`${asString(data.provider)}\`\n\n⚠️ 会立即修改 ${ctx.agent.name} 的配置，请确认。`),
+      Promise.resolve(`将删除 provider：\`${asString(data.provider)}\`\n\n⚠️ 会立即修改 ${ctx.agent.name} 的配置${ctx.agent.providers.removesKey(asString(data.provider)!) ? '，并移除对应密钥' : ''}，请确认。`),
     execute: async (ctx, data) => {
       const id = asString(data.provider)!;
       return await ctx.agent.providers.removeProvider(id)
-        ? `已删除 provider：\`${id}\``
+        ? `已删除 provider：\`${id}\`${ctx.agent.providers.removesKey(id) ? '（含对应密钥）' : ''}`
         : `未找到 provider：\`${id}\``;
     },
   },

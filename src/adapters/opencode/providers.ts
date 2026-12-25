@@ -241,6 +241,10 @@ export class OpenCodeProviders implements ProviderManager {
     return await this.removeCredential(id) || written;
   }
 
+  removesKey(): boolean {
+    return true;
+  }
+
   async addModel(provider: string, model: ModelEntry): Promise<void> {
     if (!(await this.listProviders()).some(({ id, managed }) => id === provider && managed)) {
       throw new Error(`provider ${provider} 不存在，请先用 /provider add 创建`);

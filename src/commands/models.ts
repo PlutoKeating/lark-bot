@@ -256,7 +256,7 @@ export async function handleProvider(args: string, ctx: CommandContext): Promise
   if (sub === 'remove' && id) {
     if (!(await requireAdmin(ctx))) return;
     const removed = await ctx.agent.providers.removeProvider(id);
-    await reply(ctx, removed ? `已删除 provider：\`${id}\`（${ctx.agent.name} 的配置已更新）。` : `未找到 provider：\`${id}\`。`, removed ? `Removed provider \`${id}\`; the configuration of ${ctx.agent.name} was updated.` : `Provider not found: \`${id}\`.`);
+    await reply(ctx, removed ? `已删除 provider：\`${id}\`（${ctx.agent.name} 的配置已更新${ctx.agent.providers.removesKey(id) ? '，对应密钥也已删除' : ''}）。` : `未找到 provider：\`${id}\`。`, removed ? `Removed provider \`${id}\`; the configuration of ${ctx.agent.name} was updated${ctx.agent.providers.removesKey(id) ? ' and its key was deleted' : ''}.` : `Provider not found: \`${id}\`.`);
     return;
   }
 

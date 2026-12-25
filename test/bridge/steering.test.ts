@@ -19,7 +19,7 @@ function setup(mode: BusyMode = 'steer', outcome: 'inserted' | 'dropped' = 'inse
   const steering = new Steering({
     activeRuns, pending: { push } as never, jobs: { finish } as never,
     policies: { get: () => ({ whileBusy: mode }) } as never, reactions: { set } as never,
-    prepare,
+    prepare, agentOf: () => 'chosen',
   });
   const start = (workspaceCwd = '/a'): void => { activeRuns.set('s', { runId: 'r', workspaceCwd, steer, stop }); };
   return { activeRuns, push, finish, set, steer, stop, steering, start, prepare };
@@ -32,6 +32,13 @@ describe('Steering', () => {
     t.activeRuns.set('s', { runId: 'r', workspaceCwd: '/a', steer: t.steer, stop: t.stop, speakers });
     await t.steering.accept('s', { ...message('m'), senderId: 'guest' });
     expect([...speakers]).toEqual(['admin', 'guest']);
+  });
+
+  it('leaves a message for the agent that was chosen during the task', async () => {
+    const t = setup();
+    t.activeRuns.set('s', { runId: 'r', workspaceCwd: '/a', agent: 'before', steer: t.steer, stop: t.stop });
+    expect(await t.steering.accept('s', message('m'))).toBe(false);
+    expect(t.steer).not.toHaveBeenCalled();
   });
 
   it('inserts a message into the running task and finishes its job once the agent confirms', async () => {
