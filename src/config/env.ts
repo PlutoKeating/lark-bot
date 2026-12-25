@@ -1,5 +1,7 @@
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { AGENTS } from '../adapters/index.js';
+import { parseCardDensity, type CardDensity } from '../card/density.js';
 
 export type LarkTenant = 'feishu' | 'lark';
 import { isPermissionPolicy, type PermissionPolicy } from '../bot/permission-policy-store.js';
@@ -11,12 +13,8 @@ export interface RuntimeEnv {
   appId: string | undefined;
   appSecret: string | undefined;
   workspace: string | undefined;
-  /** Which coding agent does the work. */
-  agent: string;
-  /** Its executable, when it is not on PATH under its usual name. */
-  agentCommand: string | undefined;
-  /** `provider/model` used where nothing was chosen in chat. */
-  model: string | undefined;
+  /** Executables of agents that are not on PATH under their usual name, by the id of the agent. */
+  agentCommands: Readonly<Record<string, string>>;
   runTimeoutMs: number;
   stopGraceMs: number;
   /** Also answer allowlisted users who do not mention the bot in groups that belong to no project. */
@@ -27,6 +25,8 @@ export interface RuntimeEnv {
   scopeConcurrency: number;
   /** Default proactive notification policy for scopes without an override. */
   notificationDefault: NotificationDefault;
+  /** Whether high-risk actions wait for an approved plan (LARK_BOT_PLAN_GATE=off turns it off). */
+  planGate: boolean;
   /** Permission policy for conversations without their own setting. */
   permissionDefault: PermissionPolicy;
   /** Live messages kept per scope + workspace before overflow is archived (default 40). */
@@ -37,6 +37,25 @@ export interface RuntimeEnv {
   archiveMaxAgeDays: number;
   accessDefaultDeny: boolean;
   eventFreshnessMs: number;
+  /** Bridge engine heartbeat interval (guardian liveness signal), default 5000. */
+  heartbeatMs: number;
+  /** Guardian disabled switch (LARK_BOT_GUARDIAN_DISABLED=1 keeps it stopped). */
+  guardianDisabled: boolean;
+  /** Profile of the bot the guardian watches / relaunches (default `default`). */
+  guardianProfile: string;
+  /** Guardian watchdog poll interval, default 2000. */
+  guardianPollMs: number;
+  /** Heartbeat staleness threshold before takeover, default 15000. */
+  guardianStaleMs: number;
+  /**
+   * When the bot's process is alive but its heartbeat has been stale for
+   * longer than this, treat the engine as dead and take over (default 120000).
+   */
+  guardianEngineDeadMs: number;
+  /** A safe-mode task that stays silent this long is stopped, default 10 minutes. */
+  guardianSafeTimeoutMs: number;
+  /** Card density of safe-mode tasks, default `detailed`. */
+  guardianCardDensity: CardDensity;
   /** Push a Feishu update notification when a newer version is found (LARK_BOT_UPGRADE_NOTIFY=1; default off, log-only). */
   upgradeNotify: boolean;
   /** Chat to receive update notifications (LARK_BOT_UPGRADE_NOTIFY_CHAT); required for `upgradeNotify`. */
@@ -55,7 +74,6 @@ export interface RuntimeEnv {
 
 const DEFAULTS = {
   tenant: 'feishu' as const,
-  agent: 'opencode',
   runTimeoutMs: 300_000,
   stopGraceMs: 5_000,
   botHandoffMax: 6,
@@ -64,6 +82,12 @@ const DEFAULTS = {
   archiveMax: 50,
   archiveMaxAgeDays: 90,
   eventFreshnessMs: 600_000,
+  heartbeatMs: 5_000,
+  guardianProfile: 'default',
+  guardianPollMs: 2_000,
+  guardianStaleMs: 15_000,
+  guardianEngineDeadMs: 120_000,
+  guardianSafeTimeoutMs: 10 * 60_000,
   upgradeNotify: false,
   upgradeCheckIntervalMs: 6 * 60 * 60_000,
   channelPingTimeoutSec: 30,
@@ -146,6 +170,14 @@ function parseIntAtLeast(
   return parsed;
 }
 
+/** `LARK_BOT_<AGENT>_COMMAND`, such as `LARK_BOT_OPENCODE_COMMAND`. */
+function agentCommands(source: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(AGENTS.flatMap(({ id }) => {
+    const command = nonEmpty(source[`LARK_BOT_${id.toUpperCase()}_COMMAND`]);
+    return command === undefined ? [] : [[id, command]];
+  }));
+}
+
 export function loadRuntimeEnv(
   source: NodeJS.ProcessEnv = process.env,
 ): RuntimeEnv {
@@ -159,9 +191,7 @@ export function loadRuntimeEnv(
     appId: nonEmpty(source.LARK_BOT_APP_ID),
     appSecret: nonEmpty(source.LARK_BOT_APP_SECRET),
     workspace: workspace ? resolve(workspace) : undefined,
-    agent: nonEmpty(source.LARK_BOT_AGENT) ?? DEFAULTS.agent,
-    agentCommand: nonEmpty(source.LARK_BOT_AGENT_COMMAND),
-    model: nonEmpty(source.LARK_BOT_MODEL),
+    agentCommands: agentCommands(source),
     runTimeoutMs: parseNonNegativeInt(
       source.LARK_BOT_RUN_TIMEOUT_MS,
       DEFAULTS.runTimeoutMs,
@@ -185,6 +215,7 @@ export function loadRuntimeEnv(
       'LARK_BOT_SCOPE_CONCURRENCY',
     ),
     notificationDefault: parseNotificationDefault(source.LARK_BOT_NOTIFICATION_DEFAULT),
+    planGate: source.LARK_BOT_PLAN_GATE?.trim().toLowerCase() !== 'off',
     permissionDefault: parsePermissionDefault(source.LARK_BOT_PERMISSION_DEFAULT),
     retentionMsgs: parseNonNegativeInt(
       source.LARK_BOT_RETENTION_MSGS,
@@ -207,6 +238,34 @@ export function loadRuntimeEnv(
       DEFAULTS.eventFreshnessMs,
       'LARK_BOT_EVENT_FRESHNESS_MS',
     ),
+    heartbeatMs: parsePositiveInt(
+      source.LARK_BOT_HEARTBEAT_MS,
+      DEFAULTS.heartbeatMs,
+      'LARK_BOT_HEARTBEAT_MS',
+    ),
+    guardianDisabled: parseBoolean(source.LARK_BOT_GUARDIAN_DISABLED, false),
+    guardianProfile: nonEmpty(source.LARK_BOT_GUARDIAN_PROFILE) ?? DEFAULTS.guardianProfile,
+    guardianPollMs: parsePositiveInt(
+      source.LARK_BOT_GUARDIAN_POLL_MS,
+      DEFAULTS.guardianPollMs,
+      'LARK_BOT_GUARDIAN_POLL_MS',
+    ),
+    guardianStaleMs: parsePositiveInt(
+      source.LARK_BOT_GUARDIAN_STALE_MS,
+      DEFAULTS.guardianStaleMs,
+      'LARK_BOT_GUARDIAN_STALE_MS',
+    ),
+    guardianEngineDeadMs: parsePositiveInt(
+      source.LARK_BOT_GUARDIAN_ENGINE_DEAD_MS,
+      DEFAULTS.guardianEngineDeadMs,
+      'LARK_BOT_GUARDIAN_ENGINE_DEAD_MS',
+    ),
+    guardianSafeTimeoutMs: parsePositiveInt(
+      source.LARK_BOT_GUARDIAN_SAFE_TIMEOUT_MS,
+      DEFAULTS.guardianSafeTimeoutMs,
+      'LARK_BOT_GUARDIAN_SAFE_TIMEOUT_MS',
+    ),
+    guardianCardDensity: parseCardDensity(source.LARK_BOT_GUARDIAN_CARD_DENSITY) ?? 'detailed',
     upgradeNotify: parseBoolean(source.LARK_BOT_UPGRADE_NOTIFY, false),
     upgradeNotifyChat: nonEmpty(source.LARK_BOT_UPGRADE_NOTIFY_CHAT),
     upgradeCheckIntervalMs: parseNonNegativeInt(

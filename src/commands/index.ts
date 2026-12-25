@@ -16,6 +16,7 @@ import type { ConcurrencyStore } from '../bot/concurrency-store.js';
 import type { QuestionRegistry } from '../bot/questions.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { RetentionStore } from '../bot/retention-store.js';
+import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import type { RoleStore } from '../bot/role-store.js';
 import type { IsolationStore, ScopeIsolationMode } from '../bot/isolation-store.js';
 import type { AccessManager } from '../config/access-manager.js';
@@ -31,13 +32,20 @@ import {
 } from '../card/status-card.js';
 import { parseCardDensity, type CardDensity } from '../card/density.js';
 import { questionHandlerFor } from '../bridge/run-flow.js';
-import type { ModelStore } from '../bot/model-store.js';
 import type { WizardStore } from '../bot/wizard-store.js';
-import { routeText, type ModelDirectory } from '../agents/models.js';
-import { handleModel } from './models.js';
-import { handleProvider } from './providers.js';
-import type { ModelWizardContext } from './model-wizard.js';
-import type { AgentServices } from '../adapters/types.js';
+import type { Agent, AgentHub } from '../agents/hub.js';
+import type { ProviderManager } from '../adapters/types.js';
+import { routeText } from '../agents/models.js';
+import { handleAgent } from './agents.js';
+import {
+  handleKey,
+  handleModel,
+  handleProvider,
+} from './models.js';
+import {
+  showConfigHub,
+  type ConfigWizardContext,
+} from './config-wizard.js';
 import { handleArchive, handleRetention } from './archive.js';
 import { handleRole } from './roles.js';
 import { handleNotify } from './notify.js';
@@ -52,6 +60,7 @@ import {
   upgradeCheckEnabled,
 } from '../upgrade/update-check.js';
 import { reachableScopes } from '../bridge/scope-isolation.js';
+import { log } from '../core/logger.js';
 import { bilingualMarkdown } from '../card/i18n.js';
 import type { JobLedger, JobRecord } from '../bot/job-ledger.js';
 import { redactSecrets, truncateUtf8Safe } from '../config/security.js';
@@ -63,6 +72,7 @@ import type { ExecutionMode, ExecutionModeStore } from '../bot/execution-mode-st
 import { renderExecutionModeCard } from '../card/execution-mode-card.js';
 import { renderUpdateCard, updateProgressText } from '../card/update-card.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
+import type { SecretPlace, SecretTargetType } from '../secret/registry.js';
 import { handleMenu } from './console.js';
 import { handleOpen } from './open.js';
 import type { ProjectActivities } from '../bot/project-activity.js';
@@ -130,6 +140,7 @@ export interface CommandContext {
   archiveMaxAgeDays: number;
   approvals: ApprovalRegistry | undefined;
   questions: QuestionRegistry | undefined;
+  plans?: PlanApprovalRegistry;
   densityStore: DensityStore | undefined;
   permissions?: PermissionControl;
   notificationPreferences?: NotificationPreferenceStore;
@@ -138,15 +149,13 @@ export interface CommandContext {
   notificationSinks?: OutboundSinkRegistry;
   replyPolicies?: ReplyPolicyStore;
   executionModes?: ExecutionModeStore;
-  models: ModelStore;
   wizardStore: WizardStore;
-  modelDirectory: ModelDirectory;
+  agents: AgentHub;
+  /** The agent this conversation works with. */
+  agent: Agent;
   defaultRunTimeoutMs: number;
   /** What applies here when no model was chosen; undefined leaves it to the agent. */
   resolveDefaultModel: () => Promise<string | undefined>;
-  setDefaultModel: (model: string) => Promise<void>;
-  chosenDefaultModel: () => string | undefined;
-  services?: AgentServices;
   senderId: string | undefined;
   accessManager: AccessManager;
   /** Verify current-chat owner/manager membership through Feishu/Lark. */
@@ -158,8 +167,15 @@ export interface CommandContext {
   createDiagnosticBundle?: (request: DiagnosticRequestSnapshot) => Promise<DiagnosticFile>;
   diagnosticTimeoutMs?: { generate: number; upload: number };
   languagePolicies?: Pick<LanguagePolicyStore, 'get' | 'set' | 'reset'>;
+  secretService?: {
+    request(input: { scope: string; chatId: string; threadId?: string; agent: string; ownerId: string; target: SecretTargetType; reference: string; purpose: string }): Promise<{ saved: Promise<boolean> }>;
+    configured(place: SecretPlace): Promise<boolean>;
+    remove(place: SecretPlace): Promise<boolean>;
+  };
   channelUpdates?: Pick<ChannelUpdate, 'check'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start'>;
+  /** Pause the goals of these scopes, also between two of their turns. */
+  pauseGoals?: (scopes: readonly string[]) => Promise<number>;
   /**
    * Run one of the agent's own slash commands in this conversation's session. Undefined when the
    * user already heard why it cannot run.
@@ -239,9 +255,10 @@ export type StatusContext = Pick<
   | 'isolationMode'
   | 'approvals'
   | 'questions'
+  | 'plans'
   | 'permissions'
-  | 'models'
-  | 'modelDirectory'
+  | 'agent'
+  | 'agents'
   | 'resolveDefaultModel'
   | 'defaultWorkspace'
   | 'jobs'
@@ -250,7 +267,7 @@ export type StatusContext = Pick<
 /** Which session the conversation is in and what is going on there. */
 function conversationStateFor(ctx: StatusContext) {
   const cwd = ctx.workspaces.cwdFor(ctx.scope) ?? ctx.defaultWorkspace;
-  const sessionId = ctx.sessions.resumeFor(ctx.scope, cwd);
+  const sessionId = ctx.sessions.resumeFor(ctx.scope, cwd, ctx.agent.id);
   const activeRunIds = ctx.activeRuns.listWorkspace(ctx.scope, cwd).map((run) => run.runId);
   const owners = new Set([...(sessionId ? [sessionId] : []), `workspace:${cwd}`, ...activeRunIds]);
   const waiting = (registry: { pendingCount(scope: string, sessionId?: string): number } | undefined): number =>
@@ -262,20 +279,21 @@ function conversationStateFor(ctx: StatusContext) {
     pending: {
       approvals: waiting(ctx.approvals),
       questions: waiting(ctx.questions),
+      plans: waiting(ctx.plans),
     },
     ...(ctx.jobs ? { jobs: ctx.jobs.counts(ctx.scope, cwd) } : {}),
   };
 }
 
 async function effectiveModel(ctx: StatusContext): Promise<string | undefined> {
-  return ctx.models.get(ctx.scope) ?? await ctx.resolveDefaultModel();
+  return ctx.agent.models.get(ctx.scope) ?? await ctx.resolveDefaultModel();
 }
 
 export async function statusCardInputFor(ctx: StatusContext): Promise<StatusCardInput> {
   const { cwd, sessionId, activeRunIds, pending, jobs } = conversationStateFor(ctx);
   const [branch, model] = await Promise.all([
     currentBranch(cwd),
-    effectiveModel(ctx).then((selection) => describeModel(ctx.modelDirectory, selection)),
+    effectiveModel(ctx).then((selection) => describeModel(ctx.agent.providers, selection)),
   ]);
   const metrics = ctx.sessions.metricsFor(ctx.scope, cwd, { sessionId, model: model.identity });
   const used = metrics?.contextUsedTokens;
@@ -286,6 +304,7 @@ export async function statusCardInputFor(ctx: StatusContext): Promise<StatusCard
     isolation: ctx.chatMode === 'p2p' ? 'p2p' : (ctx.isolationMode ?? 'topic'),
     directory: homeRelative(cwd),
     ...(branch ? { branch } : {}),
+    ...(ctx.agents.several ? { agent: ctx.agent.name } : {}),
     ...(model.provider ? { provider: model.provider } : {}),
     model: model.name,
     running: activeRunIds.length,
@@ -320,13 +339,12 @@ interface ModelDescription {
   name: string;
 }
 
-async function describeModel(directory: ModelDirectory, selection: string | undefined): Promise<ModelDescription> {
+async function describeModel(providers: ProviderManager, selection: string | undefined): Promise<ModelDescription> {
   if (selection === undefined) return { identity: '', name: '-' };
   // The status has more to show than the model, so it does not depend on the agent answering.
-  const route = await directory.resolve(selection).catch(() => undefined);
+  const route = await providers.routeOf(selection).catch(() => undefined);
   if (!route) return { identity: selection, name: selection };
-  const { provider, model } = await directory.names(route);
-  return { identity: routeText(route), provider, name: model };
+  return { identity: routeText(route), provider: providers.providerName(route.provider), name: route.model };
 }
 
 async function handleStatus(_args: string, ctx: CommandContext): Promise<void> {
@@ -636,8 +654,17 @@ async function handleStop(_args: string, ctx: CommandContext): Promise<void> {
     ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
     ...(ctx.senderId ? { senderId: ctx.senderId } : {}),
   });
+  // Side by side: an agent that no longer answers must not keep the tasks from being stopped.
+  const pausing = ctx.pauseGoals?.(scopes).catch((error: unknown) => {
+    log.warn('goal', 'pause-failed', { reason: error instanceof Error ? error.message : String(error) });
+    return 0;
+  });
   let stopped = 0;
   for (const scope of scopes) stopped += await ctx.activeRuns.interrupt(scope);
+  if (await pausing) {
+    await reply(ctx, '已停止，目标已暂停。发 `/goal resume` 继续。', 'Stopped, and the goal is paused. Send `/goal resume` to continue.');
+    return;
+  }
   await reply(
     ctx,
     stopped > 0
@@ -725,8 +752,8 @@ const PERMISSION_LABELS: Record<PermissionPolicy, { zh: string; en: string; effe
   },
   allow: {
     zh: '自动放行工具', en: 'auto-allow tools',
-    effectZh: '工具审批自动通过；agent 自己的文件沙箱仍然有效。',
-    effectEn: 'Tool approvals pass automatically; the agent’s own file sandbox still applies.',
+    effectZh: '工具审批自动通过；计划确认和 agent 自己的文件沙箱仍然有效。',
+    effectEn: 'Tool approvals pass automatically; plan approval and the agent’s own file sandbox still apply.',
   },
   deny: {
     zh: '直接拒绝', en: 'always deny',
@@ -734,8 +761,8 @@ const PERMISSION_LABELS: Record<PermissionPolicy, { zh: string; en: string; effe
   },
   bypass: {
     zh: '全部放行', en: 'bypass all permissions',
-    effectZh: '⚠️ 所有命令直接执行：不发工具审批、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
-    effectEn: '⚠️ Every command runs directly: no tool approval, no file sandbox. Anyone who can message the bot can make it run anything on this host.',
+    effectZh: '⚠️ 所有命令直接执行：不发计划确认、不发工具审批、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
+    effectEn: '⚠️ Every command runs directly: no plan approval, no tool approval, no file sandbox. Anyone who can message the bot can make it run anything on this host.',
   },
 };
 
@@ -883,7 +910,7 @@ async function handleAsk(args: string, ctx: CommandContext): Promise<void> {
     channel: ctx.channel,
     chatId: ctx.chatId,
     scope: ctx.scope,
-    ownerSessionId: ctx.sessions.resumeFor(ctx.scope, cwd) ?? `workspace:${cwd}`,
+    ownerSessionId: ctx.sessions.resumeFor(ctx.scope, cwd, ctx.agent.id) ?? `workspace:${cwd}`,
     sendOptions: {
       replyTo: ctx.messageId,
       ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
@@ -910,8 +937,8 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
 
   // `/invite list` 为只读，保持开放；其余均为白名单写操作，仅管理员可执行
   // （首个扫码绑定的 operator 自动成为管理员）。未鉴权时 `/invite admin <自己的
-  // open_id>` 即可自我提权并解锁 /notify、/permission，因此写操作必须
-  // 与其他特权命令使用同一守卫。
+  // open_id>` 即可自我提权并解锁 /key set、/provider、/notify，因此写操作必须
+  // 与其他特权命令（/role、/notify、/model、/provider、/key）使用同一守卫。
   if (kind !== 'list' && !(await requireAdmin(ctx))) return;
 
   if (kind === 'list') {
@@ -988,23 +1015,57 @@ async function requireAdmin(ctx: CommandContext): Promise<boolean> {
   return true;
 }
 
-/** What the model card works with. */
-export function wizardContext(ctx: CommandContext): ModelWizardContext {
+/** Build the interactive config-wizard context from a command context. */
+export function wizardContext(ctx: CommandContext): ConfigWizardContext {
   return {
     scope: ctx.scope,
     chatId: ctx.chatId,
     ...(ctx.threadId ? { thread: { threadId: ctx.threadId, replyTo: ctx.messageId } } : {}),
     senderId: ctx.senderId ?? '',
     channel: ctx.channel,
-    modelDirectory: ctx.modelDirectory,
+    agent: ctx.agent,
     accessManager: ctx.accessManager,
-    models: ctx.models,
     wizards: ctx.wizardStore,
     resolveDefaultModel: ctx.resolveDefaultModel,
-    setDefaultModel: ctx.setDefaultModel,
-    chosenDefaultModel: ctx.chosenDefaultModel,
-    ...(ctx.services ? { services: ctx.services } : {}),
+    ...(ctx.secretService && ctx.senderId
+      ? { requestSecret: (reference: string) => ctx.secretService!.request({
+          scope: ctx.scope, chatId: ctx.chatId, ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
+          agent: ctx.agent.id, ownerId: ctx.senderId!, target: 'credential', reference, purpose: '',
+        }) }
+      : {}),
   };
+}
+
+/** `/providers` and bare `/provider` open the interactive management hub. */
+async function handleConfigHub(_args: string, ctx: CommandContext): Promise<void> {
+  await showConfigHub(wizardContext(ctx));
+}
+
+/** Bare `/provider` opens the hub; subcommands keep the text interface. */
+async function handleProviderDispatch(args: string, ctx: CommandContext): Promise<void> {
+  if (!args.trim()) {
+    await handleConfigHub(args, ctx);
+    return;
+  }
+  await handleProvider(args, ctx);
+}
+
+/** Bare `/model` opens the hub; subcommands keep the text interface. */
+async function handleModelDispatch(args: string, ctx: CommandContext): Promise<void> {
+  if (!args.trim()) {
+    await handleConfigHub(args, ctx);
+    return;
+  }
+  await handleModel(args, ctx);
+}
+
+/** Bare `/key` opens the hub; subcommands keep the text interface. */
+async function handleKeyDispatch(args: string, ctx: CommandContext): Promise<void> {
+  if (!args.trim()) {
+    await handleConfigHub(args, ctx);
+    return;
+  }
+  await handleKey(args, ctx);
 }
 
 async function handleHelp(_args: string, ctx: CommandContext): Promise<void> {
@@ -1037,6 +1098,41 @@ async function handleLanguage(args: string, ctx: CommandContext): Promise<void> 
   await handleLanguage('show', ctx);
 }
 
+function parseSecretTarget(value: string | undefined): SecretTargetType | undefined {
+  return value === 'credential' || value === 'app-secret' ? value : undefined;
+}
+
+async function handleSecret(args: string, ctx: CommandContext): Promise<void> {
+  if (!ctx.secretService) {
+    await reply(ctx, '当前运行时未启用安全密钥采集。', 'Secure secret collection is unavailable in this runtime.');
+    return;
+  }
+  const [action, targetRaw, referenceRaw, ...purposeParts] = args.trim().split(/\s+/);
+  const target = parseSecretTarget(targetRaw);
+  const reference = referenceRaw?.trim();
+  if (!target || !reference || !['status', 'set', 'remove'].includes(action ?? '')) {
+    await reply(ctx, '用法：`/secret status|set|remove <credential|app-secret> <引用>`', 'Usage: `/secret status|set|remove <credential|app-secret> <reference>`');
+    return;
+  }
+  if (action !== 'status' && !(await requireAdmin(ctx))) return;
+  if (action === 'status') {
+    const configured = await ctx.secretService.configured({ target, reference, agent: ctx.agent.id });
+    await reply(ctx, `${target} \`${reference}\`：${configured ? '已配置' : '未配置'}`, `${target} \`${reference}\`: ${configured ? 'configured' : 'not configured'}`);
+    return;
+  }
+  if (action === 'remove') {
+    const removed = await ctx.secretService.remove({ target, reference, agent: ctx.agent.id });
+    await reply(ctx, removed ? '✅ 密钥已删除。' : '该引用未配置密钥。', removed ? '✅ Secret removed.' : 'No secret is configured for that reference.');
+    return;
+  }
+  if (!ctx.senderId) {
+    await reply(ctx, '无法识别操作者，不能打开安全表单。', 'The operator cannot be identified, so the secure form cannot be opened.');
+    return;
+  }
+  await ctx.secretService.request({ scope: ctx.scope, chatId: ctx.chatId, ...(ctx.threadId ? { threadId: ctx.threadId } : {}), agent: ctx.agent.id, ownerId: ctx.senderId, target, reference, purpose: purposeParts.join(' ') || 'Configure a protected value' });
+  await reply(ctx, '已发送仅限你提交的安全表单；请勿在普通消息中粘贴密钥。', 'A secure owner-only form was sent. Do not paste the secret into ordinary chat.');
+}
+
 const handlers: Record<string, Handler> = {
   '/new': handleNew,
   '/reset': handleNew,
@@ -1067,10 +1163,13 @@ const handlers: Record<string, Handler> = {
   '/density': handleDensity,
   '/mode': handleExecutionMode,
   '/effort': handleEffortAlias,
-  '/config': handleModel,
-  '/model': handleModel,
-  '/provider': handleProvider,
-  '/key': handleProvider,
+  '/config': handleConfigHub,
+  '/agent': handleAgent,
+  '/model': handleModelDispatch,
+  '/providers': handleConfigHub,
+  '/provider': handleProviderDispatch,
+  '/key': handleKeyDispatch,
+  '/secret': handleSecret,
   '/language': handleLanguage,
   '/ask': handleAsk,
   '/invite': handleInvite,

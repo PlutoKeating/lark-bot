@@ -4,7 +4,7 @@ title: 关于我们
 description: lark-bot 是 PlutoKeating 以个人身份开发和维护的开源小工具。
 ---
 
-lark-bot 是 PlutoKeating 以个人身份开发、维护和运营的开源小工具。它把你电脑上的 coding agent 接进飞书和 Lark，让你在聊天里指挥它写代码。目前支持 OpenCode 2 和基于它的 Ultra Code。
+lark-bot 是 PlutoKeating 以个人身份开发、维护和运营的开源小工具。它把飞书和 Lark 变成 agent 的界面：agent 在你的电脑上干活，你在聊天里指挥。目标是接上所有 coding agent 和 working agent，目前支持 [Ultra Code、OpenCode 2 和 DeepSeek Harness](/guide/agents)。
 
 ## 它是什么
 
@@ -16,7 +16,7 @@ lark-bot 是 PlutoKeating 以个人身份开发、维护和运营的开源小工
 
 ## 与其他产品的关系
 
-本项目是独立的第三方工具，与 OpenCode、飞书、Lark 及其所属公司没有隶属或合作关系。相关名称和商标归各自权利人所有。
+本项目是独立的第三方工具，与 OpenCode、DeepSeek、飞书、Lark 及其所属公司没有隶属或合作关系。相关名称和商标归各自权利人所有。
 
 ## 官方渠道
 

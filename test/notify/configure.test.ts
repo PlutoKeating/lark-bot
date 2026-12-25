@@ -3,7 +3,6 @@ import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
 import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
-import { ModelStore } from '../../src/bot/model-store.js';
 import { PermissionControl } from '../../src/bot/permission-control.js';
 import { PermissionPolicyStore, type PermissionPolicy } from '../../src/bot/permission-policy-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
@@ -14,15 +13,16 @@ import type { CommandContext } from '../../src/commands/index.js';
 import { buildConfigureHandler } from '../../src/notify/configure-handler.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
-import { modelsOf } from '../fixtures/agent.js';
+import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
+import { agentStub, hubOf, providersStub, withAgent } from '../fixtures/agent.js';
 import { channelStubs } from '../fixtures/channel.js';
 
 const SCOPE = 'chat-a';
 const SESSION = 'session-1';
 
 async function setup(policy: PermissionPolicy) {
-  const sessions = new SessionStore(':memory:', 'test');
-  sessions.set(SCOPE, SESSION, '/tmp/project');
+  const sessions = new SessionStore(':memory:');
+  sessions.set(SCOPE, 'test', SESSION, '/tmp/project');
   const scopeDirectory = new ScopeDirectory(':memory:');
   scopeDirectory.register(SCOPE, SCOPE, undefined, 'p2p', 'msg-1');
   const activeRuns = new ActiveRuns();
@@ -31,10 +31,13 @@ async function setup(policy: PermissionPolicy) {
   const store = new PermissionPolicyStore(':memory:');
   await store.set(SCOPE, policy);
   const permissions = new PermissionControl({
-    store, activeRuns, approvals, adapter: {},
+    store, activeRuns, approvals, plans: new PlanApprovalRegistry(), agents: hubOf(),
   });
   const channel = channelStubs();
-  const models = new ModelStore();
+  const working = withAgent(agentStub({
+    providers: providersStub([{ id: 'p', displayName: 'P', managed: true, models: [{ id: 'standard' }, { id: 'large' }] }]),
+  }));
+  const { models } = working.agent;
   const executionModes = new ExecutionModeStore(':memory:');
   const applyModel = vi.fn(async (): Promise<string | undefined> => undefined);
   const senders: Array<string | undefined> = [];
@@ -46,7 +49,7 @@ async function setup(policy: PermissionPolicy) {
       senders.push(senderId);
       return {
         scope, senderId, chatId: SCOPE, messageId: 'msg-1', threadId: undefined, chatMode: 'p2p',
-        sessions, workspaces, activeRuns, scopeDirectory, approvals, permissions, models, executionModes, channel,
+        sessions, workspaces, activeRuns, scopeDirectory, approvals, permissions, ...working, executionModes, channel,
         runPolicies: new RunPolicyStore(),
         concurrencyStore: new ConcurrencyStore(),
         roleStore: new RoleStore(':memory:'),
@@ -55,7 +58,6 @@ async function setup(policy: PermissionPolicy) {
         resolveDefaultModel: async () => 'p/standard',
         defaultWorkspace: '/tmp/project',
         accessManager: { isAdmin: (id: string | undefined) => id === 'admin' },
-        modelDirectory: modelsOf([{ id: 'p', name: 'P', models: [{ id: 'standard', name: 'Standard' }, { id: 'large', name: 'Large' }] }]),
       } as unknown as CommandContext;
     },
   });
@@ -195,7 +197,7 @@ describe('lark_configure', () => {
     const t = await setup('ask');
     const { result } = await t.configure();
     expect(result).toContain('permission: ask');
-    expect(result).toContain('models: p/standard, p/large');
+    expect(result).toContain('models of test: p/standard, p/large');
     expect(result).toContain('/mode | /effort');
     expect(result).not.toContain('/stop');
   });

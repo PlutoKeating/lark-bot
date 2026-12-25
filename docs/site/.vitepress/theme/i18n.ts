@@ -18,14 +18,14 @@ const zh = {
     menu: '全部文档',
     outline: '本页内容',
     groups: [
-      { title: '开始', items: [['quickstart', '快速开始'], ['features', '日常使用'], ['commands', '命令速览']] },
+      { title: '开始', items: [['quickstart', '快速开始'], ['agents', '支持的 agent'], ['features', '日常使用'], ['commands', '命令速览']] },
       { title: '设置', items: [['security', '安全与权限'], ['notification-sinks', '转发通知到其他应用']] },
       { title: '帮助', items: [['troubleshooting', '排障与常见问题']] },
     ],
   },
   hero: {
-    title: '在飞书里写代码',
-    lead: 'lark-bot 把你电脑上的 coding agent 接进飞书和 Lark。发条消息它就开工，过程看得见，随时能插话。',
+    title: '所有 agent，都在飞书里用',
+    lead: 'agent 在你的电脑上干活，飞书和 Lark 就是它的界面。发条消息它就开工，过程看得见，随时能插话。',
     start: '快速开始',
     source: '查看源代码',
     meta: '开源免费 · 在你自己的电脑上运行 · 没有后端服务',
@@ -42,6 +42,15 @@ const zh = {
     cardTwo: { title: '✅ 4 步 · 38s', steps: [['edit', 'src/styles/form.css'], ['edit', 'src/components/button.css'], ['shell', 'pnpm test'], ['shell', 'git diff --stat']] },
     last: '改好了。表单在小屏上会占满宽度，按钮高度从 36px 调到 44px，测试全部通过。',
     note: '示意对话，内容因任务和模型而异。',
+  },
+  agents: {
+    title: '一个机器人，接所有 agent',
+    lead: '我们要让每个 coding agent 和 working agent 都退到后台，你只用飞书。现在接好了两个，其余陆续接入。换 agent，用法不变。',
+    cells: [
+      { title: 'Ultra Code · 已支持', text: '基于 OpenCode 的 coding agent。直接用 OpenCode 2 也一样。', href: '/guide/agents' },
+      { title: 'DeepSeek Harness · 已支持', text: 'DeepSeek 官方的 coding agent，命令是 dsh。', href: '/guide/agents' },
+      { title: '更多 agent · 计划中', text: '目标是所有 coding agent，以及处理文档和日常事务的 working agent。接口公开，你也可以来接。', href: '/guide/agents' },
+    ] satisfies Cell[],
   },
   highlights: {
     title: '像和同事聊天一样',
@@ -70,7 +79,7 @@ const zh = {
       { title: '代码公开', text: '以 AGPL-3.0 许可证开源。每一行都能查看、修改和自己构建。', href: '/about' },
     ] satisfies Cell[],
   },
-  close: { title: '一条命令，扫码就用', note: '需要 Node.js 24 和 OpenCode 2 或 Ultra Code。终端会显示二维码，用飞书扫一扫。', copy: '复制', copied: '已复制', docs: '查看安装步骤' },
+  close: { title: '一条命令，扫码就用', note: '需要 Node.js 24 和一个已支持的 agent。终端会显示二维码，用飞书扫一扫。', copy: '复制', copied: '已复制', docs: '查看安装步骤' },
 };
 
 const en: typeof zh = {
@@ -85,14 +94,14 @@ const en: typeof zh = {
     menu: 'All docs',
     outline: 'On this page',
     groups: [
-      { title: 'Start', items: [['quickstart', 'Quick start'], ['features', 'Everyday use'], ['commands', 'Commands']] },
+      { title: 'Start', items: [['quickstart', 'Quick start'], ['agents', 'Supported agents'], ['features', 'Everyday use'], ['commands', 'Commands']] },
       { title: 'Set up', items: [['security', 'Security and permissions'], ['notification-sinks', 'Forward notifications']] },
       { title: 'Help', items: [['troubleshooting', 'Troubleshooting']] },
     ],
   },
   hero: {
-    title: 'Code from your chat',
-    lead: 'lark-bot connects the coding agent on your computer to Feishu and Lark. Send a message and it gets to work. Follow along, and step in whenever you like.',
+    title: 'Every agent, in your chat',
+    lead: 'The agent works on your computer. Feishu and Lark are its interface. Send a message and it gets to work. Follow along, and step in whenever you like.',
     start: 'Get started',
     source: 'View the source',
     meta: 'Free and open source · Runs on your computer · No backend service',
@@ -109,6 +118,15 @@ const en: typeof zh = {
     cardTwo: { title: '✅ 4 steps · 38s', steps: [['edit', 'src/styles/form.css'], ['edit', 'src/components/button.css'], ['shell', 'pnpm test'], ['shell', 'git diff --stat']] },
     last: 'Done. The form now fills small screens, buttons grew from 36px to 44px, and all tests pass.',
     note: 'An illustration. Results depend on the task and model.',
+  },
+  agents: {
+    title: 'One bot for every agent',
+    lead: 'We want every coding agent and working agent to run in the background, with your chat as the only place you need. Two work today and more are on the way. Switch agents and nothing changes for you.',
+    cells: [
+      { title: 'Ultra Code · supported', text: 'A coding agent built on OpenCode. Plain OpenCode 2 works just as well.', href: '/guide/agents' },
+      { title: 'DeepSeek Harness · supported', text: 'The coding agent from DeepSeek. Its command is dsh.', href: '/guide/agents' },
+      { title: 'More agents · planned', text: 'The goal is every coding agent, and working agents for documents and daily chores. The interface is public, so you can add one too.', href: '/guide/agents' },
+    ],
   },
   highlights: {
     title: 'Like chatting with a colleague',
@@ -137,7 +155,7 @@ const en: typeof zh = {
       { title: 'Open code', text: 'Licensed under AGPL-3.0. Read it, change it, and build it yourself.', href: '/about' },
     ],
   },
-  close: { title: 'One command and a QR code', note: 'You need Node.js 24 and OpenCode 2 or Ultra Code. The terminal shows a QR code to scan with Feishu or Lark.', copy: 'Copy', copied: 'Copied', docs: 'See installation steps' },
+  close: { title: 'One command and a QR code', note: 'You need Node.js 24 and a supported agent. The terminal shows a QR code to scan with Feishu or Lark.', copy: 'Copy', copied: 'Copied', docs: 'See installation steps' },
 };
 
 export function useText(): ComputedRef<typeof zh> {

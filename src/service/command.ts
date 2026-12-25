@@ -42,10 +42,16 @@ export function launchdLabelFor(profile: string): string {
 }
 
 /** CLI entry and arguments the OS runs for a background service. */
-export function serviceCliArgs(spec: ServiceSpec): string[] {
-  return [spec.cliJsPath, 'start', '--profile', spec.profile, '--env-file', spec.envFile];
+export function serviceCliArgs(
+  spec: ServiceSpec,
+  entry: 'start' | 'service-supervise' = 'start',
+): string[] {
+  return [spec.cliJsPath, entry, '--profile', spec.profile, '--env-file', spec.envFile];
 }
 
-export function posixServiceCommand(spec: ServiceSpec): string[] {
-  return [...nodeLaunchCommand(spec.nodePath, spec.env.PATH), ...serviceCliArgs(spec)];
+export function posixServiceCommand(
+  spec: ServiceSpec,
+  entry?: 'start' | 'service-supervise',
+): string[] {
+  return [...nodeLaunchCommand(spec.nodePath, spec.env.PATH), ...serviceCliArgs(spec, entry)];
 }

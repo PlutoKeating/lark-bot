@@ -1,17 +1,20 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { log } from '../../core/logger.js';
-import { EventChannel } from '../event-channel.js';
+import { writeFileAtomic } from '../../platform/atomic-write.js';
+import { RunActivity } from '../kit/activity.js';
+import { agentEnvironment, commandAvailability } from '../kit/command.js';
+import { errorMessage } from '../kit/errors.js';
+import { publicModelCatalog } from '../kit/model-catalog.js';
+import { policyDenialText, toolRisk } from '../../policy/tool-policy.js';
 import type {
   AgentAdapter,
+  AgentAdapterOptions,
   AgentAvailability,
   AgentEvent,
   AgentModelRoute,
-  AgentProvider,
   AgentRun,
   AgentRunOptions,
   FollowUpRun,
@@ -20,19 +23,10 @@ import type {
   SteerReceipt,
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
-import { OpenCodeServices } from './services.js';
-import { FREE_ACTIONS, startServer, type McpEndpoint, type OpenCodeServer } from './server.js';
+import { OpenCodeConfigFile } from './config-file.js';
+import { OpenCodeProviders, type ModelInfo } from './providers.js';
+import { MCP_SERVER, startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
-
-export interface OpenCodeAdapterOptions {
-  /** The `opencode` executable; found on PATH by default. */
-  command?: string;
-  /** Directory for questions that belong to no project, such as which models there are. */
-  stateDir: string;
-  stopGraceMs?: number;
-  /** Read when the server starts, once the bridge's tool endpoint is up. */
-  mcp?: () => McpEndpoint | undefined;
-}
 
 interface Rule {
   action: string;
@@ -40,17 +34,12 @@ interface Rule {
   effect: 'allow' | 'deny' | 'ask';
 }
 
-/** The last matching rule decides. */
-const ASK_FIRST: readonly Rule[] = [
-  { action: '*', resource: '*', effect: 'ask' },
-  ...FREE_ACTIONS.map((action): Rule => ({ action, resource: '*', effect: 'allow' })),
-];
+/** Every call comes to the bridge, which answers at once where nobody needs to be asked. */
+const ASK_ALWAYS: Rule = { action: '*', resource: '*', effect: 'ask' };
 
-/** What a configuration allows may be used, but whether to ask first is decided in the chat. */
-function withoutApproval(rule: Rule): readonly Rule[] {
-  if (rule.effect !== 'allow' || FREE_ACTIONS.includes(rule.action)) return [rule];
-  if (rule.action === '*') return ASK_FIRST.map((first) => ({ ...first, resource: rule.resource }));
-  return [{ ...rule, effect: 'ask' }];
+function matches(pattern: string, value: string): boolean {
+  const source = pattern.replaceAll(/[.+^${}()|[\]\\]/gu, '\\$&').replaceAll('*', '.*').replaceAll('?', '.');
+  return new RegExp(`^${source}$`, 'su').test(value);
 }
 
 /** Whoever sets this wants no limits at all, the agent's own included. */
@@ -73,17 +62,6 @@ interface SessionInfo {
   model?: { id: string; providerID: string };
 }
 
-interface ModelInfo {
-  id: string;
-  name: string;
-  providerID: string;
-  enabled: boolean;
-  status: string;
-  capabilities: { tools: boolean };
-  limit: { context: number };
-  time: { released: number };
-}
-
 interface Tokens {
   input: number;
   output: number;
@@ -96,10 +74,6 @@ interface StoredMessage {
   error?: { message: string };
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function locationQuery(cwd: string): string {
   return `location[directory]=${encodeURIComponent(cwd)}`;
 }
@@ -108,21 +82,9 @@ function attachments(images: readonly string[] | undefined): { files?: Array<{ u
   return images?.length ? { files: images.map((path) => ({ uri: pathToFileURL(path).href, name: basename(path) })) } : {};
 }
 
-interface PendingSteer {
-  text: string;
-  settle(outcome: 'inserted' | 'dropped'): void;
-}
-
 /** One contiguous busy interval of a session and its subagents, shown to the user as one run. */
-class Activity {
-  readonly events = new EventChannel<AgentEvent>();
-  readonly settled: Promise<void>;
-  stopRequested = false;
-  /** Resolves once the prompt reached the server; steering and stopping wait for it. */
-  started: Promise<unknown> = Promise.resolve();
+class Activity extends RunActivity {
   private readonly translator = new EventTranslator();
-  private readonly steers = new Map<string, PendingSteer>();
-  private readonly delivered = new Set<string>();
   /** Until the prompt is delivered, the session may still be finishing something older. */
   private awaiting: string | undefined;
   /** Whether the session itself works; its subagents may go on after its turn. */
@@ -132,16 +94,9 @@ class Activity {
   /** A subagent ended during this turn, so its result may still wake the session. */
   private resultDue = false;
   private wake: NodeJS.Timeout | undefined;
-  private ended = false;
-  private resolveSettled!: () => void;
 
   constructor(readonly session: Session, readonly prompted: boolean) {
-    this.settled = new Promise((resolve) => { this.resolveSettled = resolve; });
-    this.events.push({ type: 'system', sessionId: session.id, cwd: session.options.cwd, model: session.model?.model });
-  }
-
-  get active(): boolean {
-    return !this.ended;
+    super({ sessionId: session.id, cwd: session.options.cwd, model: session.model?.model });
   }
 
   /** The prompt now waits in the session's inbox under this id. */
@@ -182,7 +137,7 @@ class Activity {
 
   /** Learn what happened while no events arrived. `end` is how the session's turn ended, if it is idle. */
   catchUp(waiting: ReadonlySet<string>, subagents: readonly string[], end: OpenCodeEvent | undefined, said: string): void {
-    for (const id of [this.awaiting, ...this.steers.keys()]) if (id !== undefined && !waiting.has(id)) this.deliver(id);
+    for (const id of [this.awaiting, ...this.pendingSteers]) if (id !== undefined && !waiting.has(id)) this.deliver(id);
     for (const id of subagents) this.subagentStarted(id);
     for (const id of this.working) if (!subagents.includes(id)) this.subagentEnded(id);
     if (end === undefined) this.inTurn = true;
@@ -192,27 +147,8 @@ class Activity {
     }
   }
 
-  addSteer(inboxId: string, text: string): SteerReceipt {
-    let settle!: PendingSteer['settle'];
-    const settled = new Promise<'inserted' | 'dropped'>((resolve) => { settle = resolve; });
-    if (this.delivered.has(inboxId)) {
-      this.events.push({ type: 'steered', text });
-      settle('inserted');
-    } else if (this.ended) {
-      void this.session.withdraw(inboxId).then(settle);
-    } else {
-      this.steers.set(inboxId, { text, settle });
-    }
-    return { settled };
-  }
-
-  complete(terminationReason: 'normal' | 'interrupted'): void {
-    this.end({ type: 'done', sessionId: this.session.id, terminationReason });
-  }
-
-  fail(message: string, resumeRejected = false): void {
-    if (this.stopRequested) return this.complete('interrupted');
-    this.end({ type: 'error', message, terminationReason: 'failed', ...(resumeRejected ? { resumeRejected: true } : {}) });
+  protected withdraw(inboxId: string): Promise<'inserted' | 'dropped'> {
+    return this.session.withdraw(inboxId);
   }
 
   private awaitWake(): void {
@@ -232,25 +168,14 @@ class Activity {
     else this.complete('normal');
   }
 
-  private deliver(inboxId: string): void {
-    this.delivered.add(inboxId);
+  override deliver(inboxId: string): void {
     if (this.awaiting === inboxId) this.awaiting = undefined;
-    const steer = this.steers.get(inboxId);
-    if (steer === undefined) return;
-    this.steers.delete(inboxId);
-    this.events.push({ type: 'steered', text: steer.text });
-    steer.settle('inserted');
+    super.deliver(inboxId);
   }
 
-  private end(event: AgentEvent): void {
-    if (this.ended) return;
-    this.ended = true;
+  protected override end(event: AgentEvent): void {
     clearTimeout(this.wake);
-    this.events.push(event);
-    this.events.close();
-    for (const [inboxId, steer] of this.steers) void this.session.withdraw(inboxId).then(steer.settle);
-    this.steers.clear();
-    this.resolveSettled();
+    super.end(event);
   }
 }
 
@@ -291,7 +216,7 @@ class Session {
     const agent = agents.find(({ id }) => id === info.agent) ?? agents[0];
     const rules = agent?.permissions ?? [];
     const first = rules.findIndex(({ effect }) => effect !== 'allow');
-    this.restrictions = first < 0 ? [] : rules.slice(first).flatMap(withoutApproval);
+    this.restrictions = first < 0 ? [] : rules.slice(first);
     await this.adopt(this.id);
     this.model = info.model && { provider: info.model.providerID, model: info.model.id };
   }
@@ -315,7 +240,17 @@ class Session {
   }
 
   rules(): readonly Rule[] {
-    return this.options.bypassPermissions?.() === true ? ASK_NEVER : [...ASK_FIRST, ...this.restrictions];
+    return this.options.bypassPermissions?.() === true ? ASK_NEVER : [
+      ASK_ALWAYS,
+      // What a configuration allows may be used, but whether to ask first is decided in the chat.
+      ...this.restrictions.map((rule): Rule => rule.effect === 'allow' ? { ...rule, effect: 'ask' } : rule),
+    ];
+  }
+
+  /** Whether the user's own configuration wants to be asked about this. The last matching rule decides. */
+  wantsQuestion(action: string, resources: readonly string[]): boolean {
+    return resources.some((resource) => this.restrictions.findLast((rule) =>
+      matches(rule.action, action) && matches(rule.resource, resource))?.effect === 'ask');
   }
 
   async applyPermissions(): Promise<void> {
@@ -354,12 +289,6 @@ class Session {
   }
 }
 
-/** The agent has no use for the settings of the bot, and its commands could print them. */
-function agentEnvironment(): Record<string, string> {
-  return Object.fromEntries(Object.entries(process.env)
-    .filter((entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith('LARK_BOT_')));
-}
-
 interface Connection {
   server: OpenCodeServer;
   client: OpenCodeClient;
@@ -367,12 +296,10 @@ interface Connection {
 
 /** OpenCode V2, and what is built on it such as Ultra Code: one `opencode serve` for every project. */
 export class OpenCodeAdapter implements AgentAdapter {
-  readonly id = 'opencode';
-  readonly displayName = 'OpenCode';
-  readonly resumeCapable = true;
-  readonly services: OpenCodeServices;
+  readonly providers: OpenCodeProviders;
 
   private readonly command: string;
+  /** For the commands of a session, whatever the server itself was started with. */
   private readonly environment = agentEnvironment();
   private readonly sessions = new Map<string, Session>();
   private readonly parents = new Map<string, string>();
@@ -387,14 +314,18 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly closing = new AbortController();
   private connection: Promise<Connection> | undefined;
 
-  constructor(private readonly options: OpenCodeAdapterOptions) {
+  constructor(
+    private readonly options: AgentAdapterOptions,
+    private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
+  ) {
     this.command = options.command ?? 'opencode';
-    this.services = new OpenCodeServices({
+    this.providers = new OpenCodeProviders({
       request: this.api,
-      location: () => this.location(options.stateDir),
-      providers: () => this.listProviders(),
+      config: new OpenCodeConfigFile(this.environment),
+      catalog: publicModelCatalog(),
       directory: options.stateDir,
-      keyInUse: () => this.next(({ type }) => type === 'credential.switched'),
+      location: () => this.location(options.stateDir),
+      models: async () => this.models(await this.location(options.stateDir)),
       turnEnded: async (sessionId) => {
         const event = await this.next(({ type, data }) => data.sessionID === sessionId && EXECUTION_ENDS.has(type));
         if (event === undefined) return { type: 'lost', message: SERVER_LOST };
@@ -412,45 +343,13 @@ export class OpenCodeAdapter implements AgentAdapter {
     return typeof session === 'string' ? this.rootSessionId(session) : undefined;
   }
 
-  async isAvailable(): Promise<boolean> {
-    return (await this.checkAvailability()).ok;
-  }
-
-  async checkAvailability(): Promise<AgentAvailability> {
-    try {
-      const { stdout } = await promisify(execFile)(this.command, ['--version'], { timeout: 15_000 });
-      return { ok: true, error: undefined, version: stdout.trim() };
-    } catch (error) {
-      return { ok: false, error: errorMessage(error), version: undefined };
-    }
-  }
-
-  async listProviders(): Promise<AgentProvider[]> {
-    const where = await this.location(this.options.stateDir);
-    const [providers, models] = await Promise.all([
-      this.api<Array<{ id: string; name: string }>>('GET', `/api/provider?${where}`),
-      this.models(where),
-    ]);
-    return providers.map(({ id, name }) => ({
-      id,
-      name,
-      models: models
-        // Without tools a model cannot work on code.
-        .filter((model) => model.providerID === id && model.enabled && model.capabilities.tools && model.status !== 'deprecated')
-        .sort((a, b) => b.time.released - a.time.released)
-        .map((model) => ({ id: model.id, name: model.name })),
-    })).filter(({ models: offered }) => offered.length > 0);
-  }
-
-  async defaultModel(): Promise<AgentModelRoute | undefined> {
-    const where = await this.location(this.options.stateDir);
-    const model = await this.api<{ id: string; providerID: string } | null>('GET', `/api/model/default?${where}`);
-    return model ? { provider: model.providerID, model: model.id } : undefined;
+  checkAvailability(): Promise<AgentAvailability> {
+    return commandAvailability(this.command);
   }
 
   run(options: AgentRunOptions): AgentRun {
     // Two prompts can race for one persisted session; the second gets its own.
-    const resumed = options.sessionId !== undefined && this.canResume({ sessionId: options.sessionId })
+    const resumed = options.sessionId !== undefined && this.canResume(options.sessionId)
       ? options.sessionId
       : undefined;
     const session = this.sessionFor(resumed ?? this.newSessionId(), options);
@@ -461,17 +360,16 @@ export class OpenCodeAdapter implements AgentAdapter {
     return this.handleFor(options.runId, activity);
   }
 
-  canResume({ sessionId }: { sessionId: string }): boolean {
+  canResume(sessionId: string): boolean {
     return this.sessions.get(sessionId)?.activity === undefined;
   }
 
-  onFollowUp(listener: (followUp: FollowUpRun) => void): () => void {
+  onFollowUp(listener: (followUp: FollowUpRun) => void): void {
     this.followUpListeners.add(listener);
-    return () => this.followUpListeners.delete(listener);
   }
 
   /** The conversation a subagent works for; a conversation's own id otherwise. */
-  rootSessionId(sessionId: string): string {
+  private rootSessionId(sessionId: string): string {
     const parent = this.parents.get(sessionId);
     return parent === undefined ? sessionId : this.rootSessionId(parent);
   }
@@ -501,7 +399,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     if (name === 'compact') return this.compact(session);
     const commands = await this.api<Array<{ name: string }>>('GET', `/api/command?${locationQuery(options.cwd!)}`);
     if (!commands.some((command) => command.name === name)) {
-      return { kind: 'error', text: `${this.displayName} has no /${name} command` };
+      return { kind: 'error', text: `OpenCode has no /${name} command` };
     }
     await this.api('POST', `${session.path}/command`, { name, text });
     return { kind: 'success', text: '' };
@@ -556,13 +454,10 @@ export class OpenCodeAdapter implements AgentAdapter {
   }
 
   private handleFor(runId: string, activity: Activity): AgentRun {
-    return {
-      runId,
-      events: activity.events,
+    return activity.handle(runId, {
       steer: (input) => this.steer(activity, input),
       stop: () => this.stop(activity),
-      waitForExit: (timeoutMs) => settledWithin(activity, timeoutMs),
-    };
+    });
   }
 
   private async steer(activity: Activity, input: SteerInput): Promise<SteerReceipt | undefined> {
@@ -577,7 +472,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     await activity.started;
     if (!activity.active) return;
     await Promise.all([activity.session.id, ...activity.working].map((id) => activity.session.interrupt(id)));
-    if (!await settledWithin(activity, this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS)) activity.complete('interrupted');
+    if (!await activity.settledWithin(this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS)) activity.complete('interrupted');
   }
 
   private connect(): Promise<Connection> {
@@ -591,7 +486,12 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async launch(): Promise<Connection> {
     this.closing.signal.throwIfAborted();
     await mkdir(this.options.stateDir, { recursive: true });
-    const server = await startServer({ command: this.command, env: this.environment, mcp: this.options.mcp?.() });
+    const mcp = this.options.mcp?.();
+    const authorizationFile = join(this.options.stateDir, 'mcp-authorization');
+    if (mcp) await writeFileAtomic(authorizationFile, `Bearer ${mcp.token}`, { mode: 0o600 });
+    const server = await startServer({
+      command: this.command, ...this.launchWith, mcp: mcp && { url: mcp.url, authorizationFile },
+    });
     const client = new OpenCodeClient(server.url, server.password);
     const ended = new AbortController();
     void server.exited.then(() => {
@@ -669,7 +569,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     await Promise.all([id, ...await this.subagentsOf(client, id)].map((session) => this.setEnvironment(session)));
   }
 
-  /** Commands of the agent do not get to see the password of its server. Subagents do not inherit this. */
+  /** An OpenCode started by a command must not take over the configuration of this one. Subagents do not inherit this. */
   private setEnvironment(id: string): Promise<void> {
     return this.api('PUT', `/api/session/${id}/environment`, { variables: this.environment });
   }
@@ -749,25 +649,38 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   private async askPermission(session: Session, data: Record<string, unknown>): Promise<void> {
     const id = String(data.id);
-    await this.ask(id, async () => {
+    await this.ask(id, async (signal) => {
       const source = data.source as { id: string } | undefined;
       const metadata = data.metadata as { input?: unknown } | undefined;
-      const outcome = session.options.bypassPermissions?.() === true ? 'allowed-once' : await session.options.onApprovalRequest?.({
+      const toolName = String(data.action);
+      const resources = data.resources as string[];
+      const toolInput = metadata?.input ?? resources.join('\n');
+      const risk = toolRisk({ name: toolName, arguments: toolInput, external: await this.isExternal(toolName, session) });
+      const decision = session.options.bypassPermissions?.() === true ? { outcome: 'allowed-once' as const } : await session.options.onApprovalRequest?.({
         id,
         ...(source === undefined ? {} : { callId: source.id }),
         sessionId: session.id,
-        toolName: String(data.action),
+        toolName,
         reason: typeof data.message === 'string' ? data.message : undefined,
-        toolInput: metadata?.input ?? (data.resources as string[]).join('\n'),
+        toolInput,
+        ...(risk === undefined || (risk === 'low' && session.wantsQuestion(toolName, resources)) ? {} : { risk }),
+        signal,
         options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
           { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
         ],
       });
       await this.api('POST', `/api/session/${String(data.sessionID)}/permission/${id}/reply`, {
-        decision: outcome === 'allowed-once' ? 'once' : 'reject',
+        decision: decision?.outcome === 'allowed-once' ? 'once' : 'reject',
+        ...(decision?.denial === undefined ? {} : { message: policyDenialText(decision.denial) }),
       });
     });
+  }
+
+  /** OpenCode names the tools of an MCP server after the server. */
+  private async isExternal(toolName: string, session: Session): Promise<boolean> {
+    const servers = await this.api<Array<{ name: string }>>('GET', `/api/mcp?${locationQuery(session.options.cwd!)}`);
+    return servers.some(({ name }) => name !== MCP_SERVER && toolName.startsWith(`${name.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')}_`));
   }
 
   private async askForm(session: Session, form: Form): Promise<void> {
@@ -854,14 +767,4 @@ export class OpenCodeAdapter implements AgentAdapter {
     }
     return where;
   }
-}
-
-function settledWithin(activity: Activity, timeoutMs: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), timeoutMs);
-    void activity.settled.then(() => {
-      clearTimeout(timer);
-      resolve(true);
-    });
-  });
 }

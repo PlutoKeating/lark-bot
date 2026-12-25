@@ -1,18 +1,20 @@
 import { mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { AgentAdapter } from '../../adapters/types.js';
+import type { AgentDefinition, AgentModelRoute } from '../../adapters/types.js';
 import type { LarkChannel } from '@larksuite/channel';
 import type { RuntimeEnv } from '../../config/env.js';
-import { buildAgentAdapter } from '../../adapters/index.js';
+import { AGENTS } from '../../adapters/index.js';
+import { AgentChoices } from '../../agents/choices.js';
+import { AgentHub, type Agent } from '../../agents/hub.js';
 import { ActiveRuns, type ActiveRunHandle } from '../../bot/active-runs.js';
 import { RunningTasks, taskOf } from '../../bot/running-tasks.js';
 import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
 import { DensityStore } from '../../bot/density-store.js';
-import { ModelStore } from '../../bot/model-store.js';
 import { WizardStore } from '../../bot/wizard-store.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
+import { PlanApprovalRegistry } from '../../bot/plan-approvals.js';
 import { QuestionRegistry } from '../../bot/questions.js';
 import { RetentionStore } from '../../bot/retention-store.js';
 import { RoleStore } from '../../bot/role-store.js';
@@ -40,6 +42,8 @@ import { AGENT_GUIDANCE } from '../../notify/agent-guidance.js';
 import { ToolServer } from '../../notify/tool-server.js';
 import { bridgeTools, resolveNotifyDestination, type ToolHandlers } from '../../notify/tools.js';
 import { buildAskHandler } from '../../notify/ask-handler.js';
+import { buildPlanHandler } from '../../notify/plan-handler.js';
+import { buildSecretHandler } from '../../notify/secret-handler.js';
 import { buildFileHandler } from '../../notify/file-handler.js';
 import { NotificationDispatcher } from '../../notify/notification-dispatcher.js';
 import { NotificationChannelStore, OutboundSinkRegistry } from '../../notify/sinks/index.js';
@@ -49,7 +53,7 @@ import { resolveAppPaths } from '../../config/app-paths.js';
 import { AccessManager } from '../../config/access-manager.js';
 import { loadRuntimeEnv } from '../../config/env.js';
 import { ConfigStore } from '../../config/profile-store.js';
-import { ModelDirectory, routeText } from '../../agents/models.js';
+import { routeText } from '../../agents/models.js';
 import { log } from '../../core/logger.js';
 import { onboardPersonalAgent } from '../../onboard/registration.js';
 import { prepareAttachments } from '../../media/attachments.js';
@@ -74,12 +78,16 @@ import {
   createDiagnosticBundle,
   knownSecretsFromEnv,
 } from '../../diagnostics/bundle.js';
+import { SecretRequestRegistry } from '../../secret/registry.js';
+import { SecretTargetManager } from '../../secret/targets.js';
 import { appOwner } from '../../onboard/app-owner.js';
+import { startHeartbeat } from '../../guardian/heartbeat.js';
+import { GuardianUpdateHandoff } from '../../guardian/update-handoff.js';
 import { ServiceManager } from '../../service/manager.js';
 import { buildStartTaskHandler } from '../../notify/start-task-handler.js';
 import { buildConfigureHandler } from '../../notify/configure-handler.js';
 import { ChannelRestart, restartServiceDetached } from '../../service/channel-restart.js';
-import { appCli, installApp, installedVersion, installFailureHint, packageSpec } from '../../upgrade/app-install.js';
+import { appCli, updateFailureHint } from '../../upgrade/app-install.js';
 import { ChannelUpdate } from '../../upgrade/channel-update.js';
 import { readServiceEnv } from '../../service/env-snapshot.js';
 
@@ -89,7 +97,7 @@ export interface BridgeEngineStatus {
   state: 'running' | 'stopped';
   profile: string;
   home: string;
-  adapterId: string;
+  defaultAgent: string;
   startedAt: string | undefined;
   workspace: string | undefined;
 }
@@ -108,8 +116,8 @@ export interface BridgeEngineOptions {
   allowOnboarding: boolean;
   /** Injectable channel factory (tests / host integration). */
   createChannel?: Parameters<typeof startChannel>[0]['createChannel'];
-  /** Injectable adapter (tests); otherwise built from env. */
-  adapter?: AgentAdapter;
+  /** Injectable agents (tests); otherwise every known one. */
+  agents?: readonly AgentDefinition[];
 }
 
 export interface EnsureProfileOptions {
@@ -128,8 +136,6 @@ export async function ensureBotProfile(
       tenant: env.tenant,
       appId: env.appId,
       appSecret: env.appSecret,
-      // Later changes to it belong to `/model default`.
-      ...(env.model === undefined || store.getProfile(profileName) ? {} : { model: env.model }),
       stopGraceMs: env.stopGraceMs,
       runTimeoutMs: env.runTimeoutMs,
     };
@@ -149,7 +155,6 @@ export async function ensureBotProfile(
       tenant: created.tenant,
       appId: created.appId,
       appSecret: created.appSecret,
-      ...(env.model === undefined ? {} : { model: env.model }),
       stopGraceMs: env.stopGraceMs,
       runTimeoutMs: env.runTimeoutMs,
     };
@@ -209,12 +214,16 @@ export async function startBridgeEngine(
     activeProfile.workspaces.default ?? env.workspace ?? paths.profilePath(profileName, 'workspace');
   await mkdir(defaultWorkspace, { recursive: true });
 
-  const adapter: AgentAdapter = options.adapter ?? buildAgentAdapter(env, {
+  const agentChoices = new AgentChoices(paths.profilePath(profileName, 'agents.json'));
+  await agentChoices.load();
+  const agents = new AgentHub(options.agents ?? AGENTS, agentChoices, (id) => ({
+    ...(env.agentCommands[id] === undefined ? {} : { command: env.agentCommands[id] }),
+    stateDir: paths.agentDir(id),
     stopGraceMs: activeProfile.preferences.stopGraceMs ?? env.stopGraceMs,
     // Asked for when the agent starts, which is after the tool server did.
     mcp: () => ({ url: toolServer.url!, token: toolServer.token }),
-  });
-  const sessions = new SessionStore(paths.sessionsFile(profileName), adapter.id);
+  }));
+  const sessions = new SessionStore(paths.sessionsFile(profileName));
   const jobs = new JobLedger(paths.jobsFile(profileName));
   const archiver = new SessionArchive(paths.archivesDir(profileName));
   const workspaces = new WorkspaceStore(paths.workspacesFile(profileName));
@@ -239,35 +248,11 @@ export async function startBridgeEngine(
   const restartService = () =>
     restartServiceDetached(appCli(paths), profileName, paths.profilePath(profileName, 'restart.log'));
   const isService = async () => await new ServiceManager({ profile: profileName, paths }).readMetadata() !== undefined;
-  const channelUpdates = new ChannelUpdate({
-    current: runningVersion,
+  const updateHandoff = new GuardianUpdateHandoff({
     file: paths.profilePath(profileName, 'update.json'),
-    installed: isService,
-    install: async (version) => {
-      // Another bot of this computer may have installed it already.
-      if (installedVersion(paths) !== version) await installApp(paths, packageSpec(version));
-    },
-    restart: restartService,
-    report: async ({ route, targetVersion, failure }) => {
-      const hint = failure && installFailureHint(failure);
-      await liveChannel().sendMarkdown(
-        route.chatId,
-        hint
-          ? bilingualMarkdown(
-              `⚠️ lark-bot 没能更新到 \`${targetVersion}\`。${hint.zh}`,
-              `⚠️ lark-bot could not be updated to \`${targetVersion}\`. ${hint.en}`,
-            )
-          : bilingualMarkdown(
-              `✅ lark-bot 已更新到 \`${targetVersion}\`。`,
-              `✅ lark-bot was updated to \`${targetVersion}\`.`,
-            ),
-        {
-          ...(route.messageId ? { replyTo: route.messageId } : {}),
-          ...(route.threadId ? { threadId: route.threadId } : {}),
-        },
-      );
-    },
+    profile: profileName,
   });
+  const channelUpdates = new ChannelUpdate({ current: runningVersion, handoff: updateHandoff, installed: isService });
   const restarts = new ChannelRestart({
     profile: profileName,
     file: paths.profilePath(profileName, 'restart.json'),
@@ -308,17 +293,18 @@ export async function startBridgeEngine(
   const retentionStore = new RetentionStore();
   const approvals = new ApprovalRegistry();
   const questions = new QuestionRegistry();
+  const plans = new PlanApprovalRegistry(env.planGate);
   const permissions = new PermissionControl({
     store: permissionPolicies,
     activeRuns,
     approvals,
-    adapter,
+    plans,
+    agents,
   });
   const densityStore = new DensityStore();
   const chatBubbles = new ChatBubbles();
-  const models = new ModelStore();
   const wizardStore = new WizardStore();
-  const modelDirectory = new ModelDirectory(adapter);
+  const secretRequests = new SecretRequestRegistry(new SecretTargetManager({ agents, profiles: configStore, profileName }));
   const accessManager = new AccessManager(configStore, profileName);
   /** Everyone whose messages the latest turn of a session worked on, its starter first. */
   const sessionSpeakers = new Map<string, Set<string>>();
@@ -376,6 +362,28 @@ export async function startBridgeEngine(
         updateCard: async (messageId, card) => liveChannel().updateCard(messageId, card),
       },
     }),
+    plan: buildPlanHandler({
+      sessions,
+      tasks,
+      scopeDirectory,
+      plans,
+      permissionPolicies,
+      channel: {
+        sendCard: async (chatId, card, options) => liveChannel().sendCard(chatId, card, options),
+        sendMarkdown: async (chatId, markdown, options) => liveChannel().sendMarkdown(chatId, markdown, options),
+        updateCard: async (messageId, card) => liveChannel().updateCard(messageId, card),
+      },
+    }),
+    secret: buildSecretHandler({
+      sessions,
+      tasks,
+      scopes: scopeDirectory,
+      requests: secretRequests,
+      agentForSession: (sessionId) => sessions.agentForSession(sessionId),
+      actorForSession: (sessionId) => sessionSpeakers.get(sessionId)?.values().next().value,
+      isAdmin: (actor) => accessManager.isAdmin(actor),
+      sendCard: async (chatId, card, options) => liveChannel().sendCard(chatId, card, options),
+    }),
     file: buildFileHandler({
       sessions,
       scopeDirectory,
@@ -406,9 +414,12 @@ export async function startBridgeEngine(
       actorForSession,
       commandContext: (scope, senderId) => commandContextFor(scope, senderId),
       applyModel: async (scope, sessionId) => {
-        const model = models.get(scope) ?? await defaultModelFor(scope);
-        const route = model ? await modelDirectory.resolve(model) : undefined;
-        return route && await adapter.selectModel?.(sessionId, route)
+        const agent = agents.forScope(scope);
+        // The turn goes on with the agent it started with, whichever one the next message goes to.
+        if (sessions.agentForSession(sessionId) !== agent.id) return undefined;
+        const model = agent.models.get(scope) ?? await defaultModelFor(scope);
+        const route = model ? await agent.providers.resolveRuntimeModelRoute(model) : undefined;
+        return route && await agent.adapter.selectModel(sessionId, route)
           ? routeText(route)
           : undefined;
       },
@@ -418,10 +429,11 @@ export async function startBridgeEngine(
       },
     }),
   };
+  const tools = bridgeTools(toolHandlers);
   const toolServer: ToolServer = new ToolServer({
     instructions: AGENT_GUIDANCE,
-    tools: bridgeTools(toolHandlers),
-    sessionOf: (meta) => adapter.toolCallSession(meta),
+    tools,
+    sessionOf: (meta) => agents.toolCallSession(meta),
   });
 
   const reactions = new MessageReactions(() => streaming);
@@ -437,50 +449,73 @@ export async function startBridgeEngine(
     };
   };
 
-  const chosenDefaultModel = (): string | undefined => configStore.getProfile(profileName)?.preferences.model ?? env.model;
   /** The model a scope uses when none was chosen in it. */
   const defaultModelFor = async (scope: string): Promise<string | undefined> => {
-    // Read each time: `/model default` replaces the stored one.
-    const chosen = roleStore.roleForScope(scope)?.model ?? chosenDefaultModel();
+    const { providers, models } = agents.forScope(scope);
+    const ofRole = roleStore.roleForScope(scope)?.model;
+    // A role can be used with every agent, but the provider of its model may only exist for some.
+    // A bare name has to be listed: an agent may otherwise try any name with its default provider.
+    if (ofRole && await (ofRole.includes('/') ? providers.routeOf(ofRole) : providers.resolveModelRoute(ofRole)).catch(() => undefined)) return ofRole;
+    const chosen = models.default();
     if (chosen) return chosen;
-    const route = await modelDirectory.defaultRoute().catch(() => undefined);
+    const route = await providers.defaultModelSelection().catch(() => undefined);
     return route && routeText(route);
   };
 
-  /** The configured model of a scope; undefined after telling the user why there is none. */
-  const resolveModelRoute = async (
+  /** Conversations that know the model of their role is not in use. */
+  const toldOfRole = new Set<string>();
+
+  /** Who works on a scope and with which model; undefined after telling the user why nobody can. */
+  const resolveAgent = async (
     scope: string,
     first: Pick<QueuedMessage, 'chatId' | 'messageId'>,
-  ): Promise<{ provider?: string; model?: string } | undefined> => {
-    const model = models.get(scope) ?? await defaultModelFor(scope);
-    if (!model) return {};
+  ): Promise<{ agent: Agent; provider?: string; model?: string } | undefined> => {
     const explain = async (zh: string, en: string): Promise<undefined> => {
       await streaming?.sendMarkdown(first.chatId, bilingualMarkdown(zh, en), { replyTo: first.messageId });
       return undefined;
     };
-    let route: Awaited<ReturnType<ModelDirectory['resolve']>>;
+    const agent = await agents.ready(scope);
+    if (!agent) {
+      const { name, homepage } = agents.forScope(scope);
+      return explain(
+        `⚠️ 这台电脑上没有可用的 ${name}。按 ${homepage} 装好，或发 \`/agent\` 换一个，然后把消息再发一次。`,
+        `⚠️ ${name} is not available on this computer. Install it from ${homepage}, or send \`/agent\` to use another one, then send your message again.`,
+      );
+    }
+    const model = agent.models.get(scope) ?? await defaultModelFor(scope);
+    const ofRole = roleStore.roleForScope(scope)?.model;
+    if (ofRole && ofRole !== model && agent.models.get(scope) === undefined && !toldOfRole.has(`${scope} ${agent.id} ${ofRole}`)) {
+      toldOfRole.add(`${scope} ${agent.id} ${ofRole}`);
+      await explain(
+        `ℹ️ 角色指定的模型 \`${ofRole}\` 在 ${agent.name} 里没有，这里改用${model ? ` \`${model}\`` : '它的默认模型'}。`,
+        `ℹ️ ${agent.name} does not have the model \`${ofRole}\` of this role, so ${model ? `\`${model}\`` : 'its default model'} is used here.`,
+      );
+    }
+    if (!model) return { agent };
+    let route: AgentModelRoute | undefined;
     try {
-      route = await modelDirectory.resolve(model);
+      route = await agent.providers.resolveRuntimeModelRoute(model);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return explain(
-        `⚠️ ${adapter.displayName} 没能列出可用的模型：${reason}`,
-        `⚠️ ${adapter.displayName} could not list its models: ${reason}`,
+        `⚠️ 读取 ${agent.name} 的配置失败，无法确定模型 \`${model}\` 走哪个服务商：${reason}`,
+        `⚠️ Could not read the configuration of ${agent.name} to route model \`${model}\`: ${reason}`,
       );
     }
     if (!route) {
       return explain(
-        `⚠️ ${adapter.displayName} 现在用不了模型 \`${model}\`。发「菜单」打开控制台，在「模型」里换一个。`,
-        `⚠️ ${adapter.displayName} cannot use model \`${model}\` right now. Send “menu” to open the console and pick another model.`,
+        `⚠️ ${agent.name} 没有任何已配置的服务商提供模型 \`${model}\`。发「菜单」打开控制台，在「模型」里换一个。`,
+        `⚠️ No configured provider of ${agent.name} offers model \`${model}\`. Send “menu” to open the console and pick another model.`,
       );
     }
-    return route;
+    return { agent, ...route };
   };
 
   /** Everything a run needs besides its messages. */
   const runInputFor = (
     scope: string,
-    target: { chatId: string; messageId?: string; chatMode?: string; chatType?: string; workspaceCwd: string },
+    agent: Agent,
+    target: { chatId: string; messageId?: string; threadId?: string | undefined; chatMode?: string; chatType?: string; workspaceCwd: string },
   ): RunFlowInput => {
     if (!streaming) throw new Error('bridge channel is not ready');
     const role = roleStore.roleForScope(scope);
@@ -490,7 +525,7 @@ export async function startBridgeEngine(
       scope,
       chatId: target.chatId,
       messages: [],
-      adapter,
+      agent,
       sessions,
       workspaces,
       workspaceCwd: target.workspaceCwd,
@@ -503,11 +538,13 @@ export async function startBridgeEngine(
       onApprovalWaiting: (approvalScope, toolName, task) =>
         notificationDispatcher.scheduleApprovalReminder(approvalScope, toolName, task),
       questions,
+      plans,
       densityStore,
       channel: streaming,
       chatBubbles,
       defaultWorkspace,
       ...(target.messageId ? { replyTo: target.messageId } : {}),
+      ...(target.threadId ? { threadId: target.threadId } : {}),
       quoteOnce: chatMode === 'p2p',
       deliverFinalReply: (replyScope, chatId, markdown, options) =>
         replyDispatcher.deliver(replyScope, chatId, markdown, options),
@@ -520,9 +557,15 @@ export async function startBridgeEngine(
         : { stopGraceMs: activeProfile.preferences.stopGraceMs }),
       executionMode: executionModes.get(scope),
       channelContext: {
+        channel: 'lark-bot',
+        tenant: activeProfile.tenant,
         chatType: chatMode as 'p2p' | 'group' | 'topic',
         scope,
+        bridgeProfile: profileName,
+        adapter: agent.id,
+        tools: tools.map(({ name }) => `lark_${name}`),
         language: languagePolicies.get(),
+        secretCollection: 'available',
       },
     };
   };
@@ -561,14 +604,14 @@ export async function startBridgeEngine(
         const prepared = await Promise.all(selected.map(prepareMessage));
         const speakers = new Set(selected.map(({ senderId }) => senderId ?? ''));
         const collaborationPeers = await fleet.peersFor(profileName);
-        const modelRoute = await resolveModelRoute(scope, first);
-        if (modelRoute === undefined) return;
+        const worker = await resolveAgent(scope, first);
+        if (worker === undefined) return;
         const runInput: RunFlowInput = {
-          ...runInputFor(scope, { ...first, workspaceCwd: first.workspaceCwd }),
+          ...runInputFor(scope, worker.agent, { ...first, workspaceCwd: first.workspaceCwd }),
           messages: prepared.map(({ text }) => text),
           images: prepared.flatMap(({ images }) => images),
           ...(collaborationPeers.length > 0 ? { collaborationPeers } : {}),
-          ...modelRoute,
+          ...worker,
           speakers,
           handedOver: selected.every((message) => message.handedOver === true),
           onStarted: (started) => {
@@ -639,8 +682,9 @@ export async function startBridgeEngine(
     policies: replyPolicies,
     reactions,
     prepare: prepareMessage,
+    agentOf: (scope) => agents.forScope(scope).id,
   });
-  adapter.onFollowUp?.((followUp) => {
+  agents.onFollowUp((agent, followUp) => {
     const scope = sessions.scopeForSession(followUp.sessionId);
     const workspaceCwd = sessions.workspaceForSession(followUp.sessionId);
     const target = scope === undefined ? undefined : scopeDirectory.entry(scope);
@@ -652,7 +696,7 @@ export async function startBridgeEngine(
     }
     const speakers = sessionSpeakers.get(followUp.sessionId);
     void presentFollowUp({
-      ...runInputFor(scope, { ...target, workspaceCwd }),
+      ...runInputFor(scope, agent, { ...target, workspaceCwd }),
       ...(speakers ? { speakers } : {}),
       handedOver: handedOverSessions.has(followUp.sessionId),
       provider: followUp.provider,
@@ -665,7 +709,7 @@ export async function startBridgeEngine(
     appId: activeProfile.accounts.appId,
     appSecret: activeProfile.accounts.appSecret,
     tenant: activeProfile.tenant,
-    adapter,
+    agents,
     sessions,
     workspaces,
     activeRuns,
@@ -699,21 +743,12 @@ export async function startBridgeEngine(
     executionModes,
     languagePolicies,
     questions,
+    plans,
+    secretRequests,
     densityStore,
-    models,
     wizardStore,
-    modelDirectory,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
     resolveDefaultModel: defaultModelFor,
-    chosenDefaultModel,
-    setDefaultModel: async (model) => {
-      await configStore.saveProfile(profileName, {
-        tenant: activeProfile.tenant,
-        appId: activeProfile.accounts.appId,
-        appSecret: activeProfile.accounts.appSecret,
-        model,
-      });
-    },
     accessManager,
     pending,
     defaultWorkspace,
@@ -725,13 +760,14 @@ export async function startBridgeEngine(
     handoffGuard,
     channelUpdates,
     restarts,
+    pauseGoals: (scopes) => agents.pauseGoals((sessionId) => scopes.includes(sessions.scopeForSession(sessionId) ?? '')),
     nativeCommand: async (target, line, { create }) => {
-      const route = await resolveModelRoute(target.scope, target);
-      if (route === undefined) return undefined;
+      const worker = await resolveAgent(target.scope, target);
+      if (worker === undefined) return undefined;
       return runNativeCommand(
         {
-          ...runInputFor(target.scope, { ...target, workspaceCwd: workspaces.cwdFor(target.scope) ?? defaultWorkspace }),
-          ...route,
+          ...runInputFor(target.scope, worker.agent, { ...target, workspaceCwd: workspaces.cwdFor(target.scope) ?? defaultWorkspace }),
+          ...worker,
         },
         line,
         create,
@@ -757,7 +793,7 @@ export async function startBridgeEngine(
         platform: `${process.platform}/${process.arch}`,
         profile: profileName,
         tenant: activeProfile.tenant,
-        adapter: adapter.id,
+        agents: (await agents.check()).map(({ agent, ok, version }) => `${agent.id} ${ok ? version ?? 'unknown version' : 'unavailable'}`),
         config: {
           credentialsConfigured: Boolean(activeProfile.accounts.appId && activeProfile.accounts.appSecret),
           allowedUsers: activeProfile.access.allowedUsers.length,
@@ -798,7 +834,7 @@ export async function startBridgeEngine(
         error: error instanceof Error ? error.message : String(error),
       });
       void (async () => {
-        await adapter.dispose?.();
+        await agents.dispose();
         process.exit(1);
       })();
     },
@@ -810,7 +846,7 @@ export async function startBridgeEngine(
   await toolServer.start();
   const bridge = await startChannel(channelInput).catch(async (error: unknown) => {
     await toolServer.stop();
-    await adapter.dispose?.();
+    await agents.dispose();
     throw error;
   });
   streaming = chatBubbles.watch(adaptLarkChannel(bridge.channel));
@@ -822,7 +858,9 @@ export async function startBridgeEngine(
     if (owner) await accessManager.addAdmin(owner);
   }
   // The first card that lists models should not have to wait for the agent to start.
-  modelDirectory.providers().catch((error: unknown) => log.warn('models', 'listing-failed', { error }));
+  void agents.check()
+    .then((found) => found.some(({ agent, ok }) => ok && agent === agents.default()) ? agents.default().providers.listProviders() : undefined)
+    .catch((error: unknown) => log.warn('agents', 'warm-up-failed', { error }));
   commandContextFor = bridge.commandContextFor;
   if (typeof bridge.channel.getBotIdentity === 'function') {
     const identity = bridge.channel.getBotIdentity();
@@ -834,7 +872,7 @@ export async function startBridgeEngine(
     } catch (error) {
       await bridge.disconnect();
       await toolServer.stop();
-      await adapter.dispose?.();
+      await agents.dispose();
       throw error;
     }
   } else {
@@ -844,7 +882,44 @@ export async function startBridgeEngine(
     });
   }
   await recoverDurableJobs(jobRecovery, jobs, pending, streaming, sessions);
-  void channelUpdates.deliver().catch((error: unknown) => log.fail('upgrade', error, { step: 'deliver-result' }));
+  const heartbeat = startHeartbeat(
+    paths.profilePath(profileName, 'guardian', 'heartbeat.json'),
+    process.pid,
+    env.heartbeatMs,
+    () => bridge.channelHealth?.(),
+  );
+  const deliverUpdateResult = (): Promise<boolean> => updateHandoff.deliverResult(async (state) => {
+    const hint = updateFailureHint(state.errorCode ?? 'failed');
+    await liveChannel().sendMarkdown(
+      state.route.chatId,
+      state.status === 'succeeded'
+        ? bilingualMarkdown(
+            `✅ lark-bot 已更新到 \`${state.targetVersion}\`。`,
+            `✅ lark-bot was updated to \`${state.targetVersion}\`.`,
+          )
+        : bilingualMarkdown(
+            `⚠️ lark-bot 没能更新到 \`${state.targetVersion}\`。${hint.zh}`,
+            `⚠️ lark-bot could not be updated to \`${state.targetVersion}\`. ${hint.en}`,
+          ),
+      {
+        ...(state.route.messageId ? { replyTo: state.route.messageId } : {}),
+        ...(state.route.threadId ? { threadId: state.route.threadId } : {}),
+      },
+    );
+    if (state.status === 'failed') {
+      log.warn('upgrade', 'channel-update-failed', { id: state.id, targetVersion: state.targetVersion, error: state.error });
+    }
+  });
+  // Version equality only proves that replacement files were loaded. Mark the
+  // handoff successful after the channel and the heartbeat are ready so a bot
+  // that fails during startup cannot report success.
+  const settleUpdate = (): void => {
+    void updateHandoff.reconcile(runningVersion).then(deliverUpdateResult)
+      .catch((error: unknown) => log.fail('upgrade', error, { step: 'deliver-result' }));
+  };
+  settleUpdate();
+  const updateResultTimer = setInterval(settleUpdate, 2_000);
+  updateResultTimer.unref();
   void restarts.deliver(async (route) => {
     await liveChannel().sendMarkdown(
       route.chatId,
@@ -888,17 +963,19 @@ export async function startBridgeEngine(
       state: stopped ? 'stopped' : 'running',
       profile: profileName,
       home: paths.root,
-      adapterId: adapter.id,
+      defaultAgent: agents.default().id,
       startedAt,
       workspace: defaultWorkspace,
     }),
     stop: async () => {
       if (stopped) return;
       stopped = true;
+      heartbeat.stop();
+      clearInterval(updateResultTimer);
       updateNotifier.stop();
       await toolServer.stop();
       await bridge.disconnect();
-      await adapter.dispose?.();
+      await agents.dispose();
       await Promise.all([
         sessions.flush(),
         workspaces.flush(),

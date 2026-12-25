@@ -72,3 +72,10 @@ export function answerCardActions(channel: LarkChannel): AnswerCardAction {
     }
   };
 }
+
+type ToastType = 'success' | 'info' | 'error';
+
+/** Feishu shows each person the toast in the language of their client. */
+export function toast(type: ToastType, zh: string, en: string) {
+  return { toast: { type, content: zh, i18n: { zh_cn: zh, en_us: en } } };
+}

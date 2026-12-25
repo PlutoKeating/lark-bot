@@ -2,17 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { renderChannelContext, type ChannelContext } from '../../src/bridge/channel-context.js';
 
 const context: ChannelContext = {
-  chatType: 'topic', scope: 'oc_x:thread_y',
+  channel: 'lark-bot', tenant: 'feishu', chatType: 'topic', scope: 'oc_x:thread_y',
+  bridgeProfile: 'ops', adapter: 'opencode', tools: ['lark_notify', 'lark_request_secret'],
   language: { ui: 'per-viewer', plain: 'bilingual', agent: 'zh' },
+  secretCollection: 'available',
 };
 
 describe('channel context', () => {
-  it('tells where the turn comes from, how to answer and how commands work', () => {
+  it('renders stable identity and capabilities without secret-bearing fields', () => {
     const rendered = renderChannelContext(context);
-    expect(rendered).toContain('chat_type: topic');
+    expect(rendered).toContain('channel: lark-bot');
+    expect(rendered).toContain('tenant: feishu');
     expect(rendered).toContain('scope: oc_x:thread_y');
-    expect(rendered).toContain('Write the final answer in Chinese');
-    expect(rendered).toContain('slash commands such as /help');
-    expect(renderChannelContext({ ...context, language: { ...context.language, agent: 'auto' } })).toContain('Mirror the user’s current language');
+    expect(rendered).toContain('adapter: opencode');
+    expect(rendered).toContain('lark_request_secret');
+    expect(rendered).toContain('Slash commands are handled by the bridge before the agent');
+    expect(rendered).toContain('do not infer their absence from available_channel_tools');
+    expect(rendered).toContain('tell the user to run /help');
+    expect(rendered).not.toMatch(/app.?secret|api.?key|token/i);
   });
 });

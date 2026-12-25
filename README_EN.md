@@ -2,19 +2,29 @@
 
 [Website](https://lark-bot.plutokeating.beer/en/) · [中文](README.md)
 
-Turn Feishu / Lark into the interface of every coding agent: the agent runs on your own computer, and you direct it from your phone, group chats and threads.
+Turn Feishu / Lark into the interface of every agent: the agent works in the background on your own computer, and you direct it from your phone, group chats and threads.
 
-The bot is a standalone process that talks to Feishu over a long-lived connection, so it needs no public IP, domain or server. It currently drives [OpenCode](https://opencode.ai) (2.x); other agents join through the same adapter interface.
+The bot is a standalone process that talks to Feishu over a long-lived connection, so it needs no public IP, domain or server.
+
+## Supported agents
+
+| Agent | Status |
+| --- | --- |
+| [Ultra Code](https://ultracode.plutokeating.beer) / [OpenCode](https://opencode.ai) 2.x | Supported |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`) | Supported |
+| Other coding agents and working agents | Planned, one by one |
+
+One bot works with several agents at once. Send `/agent` to switch per group or thread; the chat history comes along. An agent is listed as supported only after it passes the shared contract tests; see the [adapter guide](docs/ADAPTERS.md) (Chinese) to add one.
 
 ## Install
 
-You need Node.js `^24.22.3` or `>=26.13.1`, a Feishu / Lark account, and `opencode` ([Ultra Code](https://ultracode.plutokeating.beer) is one too).
+You need Node.js `^24.22.3` or `>=26.13.1`, a Feishu / Lark account, and any supported agent from the table above.
 
 ```bash
 npx lark-bot@latest setup
 ```
 
-Scan the QR code in the terminal with the Feishu app to create the bot's app. The bot then runs in the background and comes back by itself after a crash or a reboot. Send it `/provider` in Feishu, pick a provider and paste an API key, and start talking; skip that if `opencode` on the computer is signed in already.
+Scan the QR code in the terminal with the Feishu app to create the bot's app. The bot then runs in the background and comes back by itself after a crash or a reboot. Send it `/config` in Feishu, choose “Add a provider”, pick one and paste an API key, and start talking; skip that if the agent on the computer is signed in already.
 
 See [Quick Start](docs/QUICK_START.md) (Chinese) for details.
 
@@ -26,12 +36,13 @@ See [Quick Start](docs/QUICK_START.md) (Chinese) for details.
 - **Approvals and questions**: when the agent wants to run a command, change files or needs a decision, it sends a card. Tap it, or just type.
 - **Change settings by asking**: say “use a stronger model” or “look into the login error separately”, and the agent does it.
 - **Update**: an administrator sends `/upgrade`.
+- **Repair from the chat**: when the bot does not start, a guardian process takes over Feishu; send `/safemode` and an agent without plugins helps you fix it.
 
 Send `/help` in Feishu for every command.
 
 ## Models and sign-in
 
-Send `/provider`: type the name of a provider and paste an API key into the password field of the card. The bot tries it at once and then uses the newest model of that provider by default.
+Send `/config`: choose “Add a provider” in the menu, pick one and paste an API key into the password field. The bot reads every model the provider offers now, and you pick one from the menu.
 
 The key goes straight to the agent and stays in its own credential store on your computer; lark-bot keeps no copy, logs nothing and never shows it to a model. `/model` lists what the agent can use now, switches this conversation, or sets the default.
 

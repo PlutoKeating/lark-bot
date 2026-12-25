@@ -4,7 +4,7 @@ title: About Us
 description: lark-bot is a small open source tool built and maintained by PlutoKeating as an individual.
 ---
 
-lark-bot is a small open source tool that PlutoKeating builds, maintains and runs as an individual. It connects the coding agent on your computer to Feishu and Lark, so you can direct it from your chats. It currently supports OpenCode 2 and Ultra Code, which is built on it.
+lark-bot is a small open source tool that PlutoKeating builds, maintains and runs as an individual. It turns Feishu and Lark into the interface of your agents: they work on your computer, and you direct them from your chats. The goal is to support every coding agent and working agent. Today it works with [Ultra Code, OpenCode 2 and DeepSeek Harness](/en/guide/agents).
 
 ## What it is
 
@@ -16,7 +16,7 @@ PlutoKeating maintains the project alone, with no company behind it. The source 
 
 ## Relationship to other products
 
-This is an independent third-party tool. It is not affiliated with or endorsed by OpenCode, Feishu, Lark or their parent companies. Their names and trademarks belong to their respective owners.
+This is an independent third-party tool. It is not affiliated with or endorsed by OpenCode, DeepSeek, Feishu, Lark or their parent companies. Their names and trademarks belong to their respective owners.
 
 ## Official channels
 

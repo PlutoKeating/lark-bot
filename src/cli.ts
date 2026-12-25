@@ -6,6 +6,14 @@ import { runBot } from './cli/commands/run.js';
 import { runSetup } from './cli/commands/setup.js';
 import { runUpgrade } from './cli/commands/upgrade.js';
 import { runServiceCommand } from './cli/commands/service.js';
+import {
+  installGuardianCommand,
+  runGuardian,
+  statusGuardianCommand,
+  uninstallGuardianCommand,
+} from './cli/commands/guardian.js';
+import { runSupervise } from './cli/commands/supervise.js';
+import { runGuardianUpdateWorker } from './guardian/update-handoff.js';
 import { ownPackageInfo } from './platform/own-package.js';
 import { runBotCommand, type BotCommandOptions } from './cli/commands/bot.js';
 
@@ -32,14 +40,16 @@ export function buildProgram(): Command {
 
   program
     .name('lark-bot')
-    .description('Turn Feishu / Lark into the interface of every coding agent')
+    .description('Turn Feishu / Lark into the interface of every agent')
     .version(version, '-v, --version');
 
   addBotOptions(
     program
       .command('setup')
-      .description('Create the Feishu/Lark app by QR code (or use an existing one) and run the bot in the background'),
-  ).action(async (opts: StartOptions) => {
+      .description('Create the Feishu/Lark app by QR code (or use an existing one) and run the bot in the background')
+      .option('--agent <id>', 'the agent that does the work (default: the first one installed)')
+      .option('--no-guardian', 'do not install the safety-net guardian'),
+  ).action(async (opts: StartOptions & { agent?: string; guardian?: boolean }) => {
     await runSetup(opts);
   });
 
@@ -62,10 +72,72 @@ export function buildProgram(): Command {
 
   program
     .command('upgrade')
-    .description('Install the latest version and restart the bots that run in the background')
-    .option('--check', 'only report whether a new version is available')
-    .action(async (opts: { check?: boolean }) => {
-      await runUpgrade(opts);
+    .description('One-command full upgrade: package + guardian, running-instance safe')
+    .option('--profile <name>', 'bot to check afterwards (default: default)')
+    .option('--check', 'report installed vs latest versions and running state without changing anything')
+    .option('-y, --yes', 'skip the interactive confirmation')
+    .option('--no-guardian', 'do not install / upgrade the safety-net guardian')
+    .option('--restart', 'restart the guardian service and the bots after upgrading')
+    .option('--rollback', 'reinstall the previously recorded version')
+    .option('--force', 'proceed with the running package version when npm latest is unreachable')
+    .option('--package <spec>', 'explicit name@version spec (advanced)')
+    .action(async (opts: {
+      profile?: string;
+      check?: boolean;
+      yes?: boolean;
+      guardian?: boolean;
+      restart?: boolean;
+      rollback?: boolean;
+      force?: boolean;
+      package?: string;
+    }) => {
+      await runUpgrade({
+        ...(opts.profile ? { profile: opts.profile } : {}),
+        check: opts.check === true,
+        yes: opts.yes === true,
+        guardian: opts.guardian !== false,
+        restart: opts.restart === true,
+        rollback: opts.rollback === true,
+        force: opts.force === true,
+        ...(opts.package ? { packageSpec: opts.package } : {}),
+      });
+    });
+
+  const guardian = program
+    .command('guardian')
+    .description(
+      'Safety-net guardian: a minimal process independent of the bot that keeps the Feishu rescue entrance alive',
+    );
+
+  guardian
+    .command('run')
+    .description('Run the guardian in the foreground (system service entry point)')
+    .option('--profile <name>', 'bot to watch / relaunch (default from state)')
+    .action(async (opts: { profile?: string }) => {
+      await runGuardian(opts);
+    });
+
+  guardian
+    .command('install')
+    .description('Install the guardian as a system-level resident service')
+    .option('--profile <name>', 'bot to watch / relaunch (default: default)')
+    .action(async (opts: { profile?: string }) => {
+      await installGuardianCommand(opts);
+    });
+
+  guardian
+    .command('uninstall')
+    .description('Remove the system service entry (state file is kept)')
+    .action(async () => {
+      await uninstallGuardianCommand();
+    });
+
+  guardian
+    .command('status')
+    .description('Show guardian / bot / safe-mode state')
+    .option('--profile <name>', 'bot to inspect')
+    .action(async (opts: { profile?: string }) => {
+      await statusGuardianCommand(opts);
     });
 
   const service = program
@@ -104,6 +176,7 @@ export function buildProgram(): Command {
     .option('--app-secret <secret>', 'existing Feishu/Lark app secret')
     .option('--tenant <tenant>', 'feishu or lark')
     .option('--workspace <path>', 'default workspace')
+    .option('--agent <id>', 'the agent that does the work (default: the first one installed)')
     .option('--model <route>', 'default provider/model route')
     .action(async (name: string, opts: BotCommandOptions) => {
       await runBotCommand('add', { name, ...opts });
@@ -117,6 +190,24 @@ export function buildProgram(): Command {
   bots.command('remove <name>')
     .description('Stop and remove one instance while preserving its session data')
     .action(async (name: string) => runBotCommand('remove', { name }));
+
+  program
+    .command('guardian-update-worker', { hidden: true })
+    .description('Complete an approved in-chat update outside the process of the bot')
+    .requiredOption('--state-file <path>', 'durable guardian update state')
+    .requiredOption('--request-id <id>', 'approved update request id')
+    .action(async (opts: { stateFile: string; requestId: string }) => {
+      await runGuardianUpdateWorker({ stateFile: opts.stateFile, id: opts.requestId });
+    });
+
+  program
+    .command('service-supervise', { hidden: true })
+    .description('Portable service supervisor')
+    .option('--profile <name>', 'bot profile (default: default)')
+    .requiredOption('--env-file <path>', 'private service environment snapshot')
+    .action(async (opts: { profile?: string; envFile: string }) => {
+      await runSupervise(opts);
+    });
 
   return program;
 }

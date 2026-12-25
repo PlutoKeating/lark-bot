@@ -25,7 +25,7 @@ lark-bot 是 PlutoKeating 以个人身份维护的开源小工具，运行在你
 
 ## 第三方服务
 
-本软件依赖 OpenCode 等 coding agent、飞书或 Lark，以及你选择的模型服务。这些服务由各自的提供方运营，我们无法控制它们的可用性、内容和变更。
+本软件依赖 你选用的 agent（例如 OpenCode、DeepSeek Harness）、飞书或 Lark，以及你选择的模型服务。这些服务由各自的提供方运营，我们无法控制它们的可用性、内容和变更。
 
 ## 不作担保
 

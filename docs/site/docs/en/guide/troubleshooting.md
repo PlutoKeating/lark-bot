@@ -28,6 +28,17 @@ View the log like this:
 npx lark-bot@latest service logs -n 200
 ```
 
+## The bot won’t start
+
+The guardian process installed with the bot takes over the chat after the bot goes down. An admin can send `/safemode` in Feishu or Lark to enter a safe mode without plugins, where an agent on that computer helps. From there you can:
+
+- Describe the problem and let it help you find and fix the cause.
+- Send `/safemode plugins` to see which plugins were left out.
+- Send `/safemode stop` to stop what it is working on.
+- Send `/safemode exit` to start the bot again.
+
+The guardian runs on the same computer as the bot, so it cannot respond when that computer is off or offline.
+
 ## Buttons do nothing
 
 If messages work but no button does, the app probably has card callbacks turned off. Open the app in the developer console, go to events and callbacks, add `card.action.trigger` to the callback settings, then create a version and publish it.
@@ -50,7 +61,7 @@ Make the terminal window larger so that the whole code is visible, then run it a
 
 ## The model returns an error
 
-Send `/provider` and enter the API key again. The bot tries it at once and passes on what the provider says, for example that the balance is used up. Send `/model` to switch to another model.
+Send `/config`, choose “Replace a key” and enter it again. The bot says at once when the provider refuses it. You can also switch to another model on the same card.
 
 If the error appears when you send an image, switch to a model that supports images.
 

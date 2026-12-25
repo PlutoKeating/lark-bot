@@ -15,7 +15,7 @@ export interface DiagnosticRequestSnapshot {
   model: string;
   sessionId?: string;
   activeRunIds: string[];
-  pending: { approvals: number; questions: number };
+  pending: { approvals: number; questions: number; plans: number };
   jobs?: {
     queued: number;
     running: number;
@@ -32,7 +32,8 @@ export interface DiagnosticBundleInput {
   platform: string;
   profile: string;
   tenant: 'feishu' | 'lark';
-  adapter: string;
+  /** Each agent with its version. */
+  agents: string[];
   config: {
     credentialsConfigured: boolean;
     allowedUsers: number;
@@ -91,7 +92,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
     `- platform: \`${sanitize(input.platform)}\``,
     `- bridge profile: \`${sanitize(input.profile)}\``,
     `- tenant: \`${input.tenant}\``,
-    `- adapter: \`${sanitize(input.adapter)}\``,
+    `- agents: \`${sanitize(input.agents.join(', '))}\``,
     '',
     '## Configuration summary',
     '',
@@ -107,7 +108,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
     `- model: \`${sanitize(request.model)}\``,
     `- native session: \`${sanitize(request.sessionId ?? 'none')}\``,
     `- active runs: ${request.activeRunIds.length > 0 ? request.activeRunIds.map((id) => `\`${sanitize(id)}\``).join(', ') : '`none`'}`,
-    `- pending approval/question: \`${request.pending.approvals}/${request.pending.questions}\``,
+    `- pending approval/question/plan: \`${request.pending.approvals}/${request.pending.questions}/${request.pending.plans}\``,
     ...(jobs
       ? [`- jobs queued/running/completed/failed/interrupted: \`${jobs.queued}/${jobs.running}/${jobs.completed}/${jobs.failed}/${jobs.interrupted}\``]
       : ['- durable job ledger: `unavailable`']),

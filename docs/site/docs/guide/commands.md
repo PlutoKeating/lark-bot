@@ -58,17 +58,20 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 
 `/replies` 的设置只有管理员、群主或群管理员能改。
 
-## 模型和角色
+## Agent、模型和角色
 
 | 命令 | 作用 |
 | --- | --- |
-| `/provider` | 添加模型服务商、更换 API key（管理员） |
-| `/model` | 打开模型卡片：切换、恢复默认、设默认 |
+| `/agent` | 打开卡片选择由哪个 agent 来做 |
+| `/agent use <agent>` | 换掉当前会话的 agent，聊天记录会带过去 |
+| `/agent reset` | 当前会话跟随默认 |
+| `/agent default <agent>` | 设默认 agent（管理员） |
+| `/config` | 打开模型卡片：切换模型，添加服务商、更换 API key、设默认（管理员）。`/model`、`/provider`、`/key` 打开同一张 |
 | `/model use <模型>` | 切换当前会话的模型 |
 | `/model default <模型>` | 设默认模型（管理员） |
 | `/role list\|show\|set\|clear\|save\|remove …` | 管理角色，保存和删除需要管理员 |
 
-所有人都可以用 `/model use` 换当前会话的模型。修改默认模型、服务商和密钥需要管理员。
+所有人都可以更换当前会话的 agent 和模型。修改默认 agent、默认模型、服务商和密钥需要管理员。
 
 ## 权限
 
@@ -101,6 +104,8 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 | `/doctor` | 导出去除敏感信息的诊断包（管理员） |
 | `/language …` | 设置提示语言和回答语言，修改需要管理员 |
 
+`/safemode` 只在机器人停掉、守护进程接管后有效，见[排障](/guide/troubleshooting)。
+
 ## 终端命令
 
 在运行机器人的电脑上执行，每条前面加 `npx lark-bot@latest`：
@@ -108,9 +113,10 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 | 命令 | 作用 |
 | --- | --- |
 | `setup` | 安装 |
-| `upgrade` | 更新并重启，加 `--check` 只查看有没有新版本 |
+| `upgrade` | 更新，加 `--restart` 立即重启生效，加 `--check` 只查看有没有新版本，`--rollback` 退回上一版 |
 | `doctor` | 检查安装和连接 |
 | `service install\|status\|logs\|restart\|stop\|start\|uninstall` | 管理后台服务 |
+| `guardian install\|status\|logs\|restart\|stop\|uninstall` | 管理守护进程 |
 | `bot add\|list\|status\|remove` | 管理更多机器人 |
 
 参数细节见[完整手册](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md)。

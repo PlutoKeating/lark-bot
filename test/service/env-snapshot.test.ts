@@ -18,7 +18,7 @@ describe('snapshotServiceEnv', () => {
   it('captures LARK_BOT_* variables and essential runtime keys', () => {
     const env = snapshotServiceEnv({
       LARK_BOT_AGENT: 'opencode',
-      LARK_BOT_MODEL: 'vendor/model-a',
+      LARK_BOT_RETENTION_MSGS: 'vendor/model-a',
       PATH: '/usr/local/bin:/usr/bin',
       HOME: '/home/user',
       UNRELATED: 'ignored',
@@ -26,7 +26,7 @@ describe('snapshotServiceEnv', () => {
 
     expect(env).toEqual({
       LARK_BOT_AGENT: 'opencode',
-      LARK_BOT_MODEL: 'vendor/model-a',
+      LARK_BOT_RETENTION_MSGS: 'vendor/model-a',
       PATH: `${NODE_BIN_DIR}:/usr/local/bin:/usr/bin`,
       HOME: '/home/user',
     });
@@ -35,24 +35,33 @@ describe('snapshotServiceEnv', () => {
   it('remembers the proxy of the installation for upgrades only', () => {
     const installed = snapshotServiceEnv({ https_proxy: 'http://127.0.0.1:1' });
     expect(installed).toEqual({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:1' });
-    expect(snapshotServiceEnv({}, installed)).toEqual(installed);
-    expect(snapshotServiceEnv({ HTTPS_PROXY: 'http://127.0.0.1:2' }, installed))
+    expect(snapshotServiceEnv({}, [], installed)).toEqual(installed);
+    expect(snapshotServiceEnv({ HTTPS_PROXY: 'http://127.0.0.1:2' }, [], installed))
       .toEqual({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:2' });
+  });
+
+  it('captures configured provider credential keys without broad env leakage', () => {
+    const env = snapshotServiceEnv(
+      { CUSTOM_PROVIDER_TOKEN: 'secret', UNRELATED_SECRET: 'nope' },
+      ['CUSTOM_PROVIDER_TOKEN'],
+    );
+    expect(env).toEqual({ CUSTOM_PROVIDER_TOKEN: 'secret' });
   });
 
   it('preserves existing managed values unless the current shell overrides them', () => {
     const env = snapshotServiceEnv(
-      { LARK_BOT_MODEL: 'shell-model', PATH: '/usr/bin' },
+      { LARK_BOT_RETENTION_MSGS: 'shell-model', PATH: '/usr/bin' },
+      [],
       {
         LARK_BOT_AGENT: 'opencode',
-        LARK_BOT_MODEL: 'saved-model',
+        LARK_BOT_RETENTION_MSGS: 'saved-model',
         UNRELATED_SECRET: 'do-not-retain',
       },
     );
 
     expect(env).toEqual({
       LARK_BOT_AGENT: 'opencode',
-      LARK_BOT_MODEL: 'shell-model',
+      LARK_BOT_RETENTION_MSGS: 'shell-model',
       PATH: `${NODE_BIN_DIR}:/usr/bin`,
     });
   });
@@ -132,7 +141,7 @@ describe('formatEnvFile / parseEnvFile', () => {
   it('round-trips values containing spaces, quotes and backslashes', () => {
     const env = {
       PATH: '/home/user/.local/share/pnpm:/usr/bin',
-      LARK_BOT_MODEL: 'vendor/model-a',
+      LARK_BOT_RETENTION_MSGS: 'vendor/model-a',
       LARK_BOT_WORKSPACE: 'C:\\Users\\name with spaces',
     };
     const parsed = parseEnvFile(formatEnvFile(env));
@@ -140,6 +149,6 @@ describe('formatEnvFile / parseEnvFile', () => {
   });
 
   it('rejects newlines in values', () => {
-    expect(() => formatEnvFile({ LARK_BOT_MODEL: 'a\nb' })).toThrow(/newline/);
+    expect(() => formatEnvFile({ LARK_BOT_RETENTION_MSGS: 'a\nb' })).toThrow(/newline/);
   });
 });

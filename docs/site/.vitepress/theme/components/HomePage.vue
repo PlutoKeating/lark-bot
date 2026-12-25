@@ -19,7 +19,7 @@ const t = useText();
     <p class="meta-line">{{ t.hero.meta }}</p>
     <ChatStage />
   </section>
-  <section v-for="(section, id) in { highlights: t.highlights, control: t.control, local: t.local }" :id="id" :key="id" class="section">
+  <section v-for="(section, id) in { agents: t.agents, highlights: t.highlights, control: t.control, local: t.local }" :id="id" :key="id" class="section">
     <div class="frame">
       <h2 class="title">{{ section.title }}</h2>
       <p class="section-lead">{{ section.lead }}</p>

@@ -1,5 +1,5 @@
 import type { NativeCommandResult } from '../../src/adapters/types.js';
-import { modelsOf } from '../fixtures/agent.js';
+import { withAgent } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
+import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
-import { ModelStore } from '../../src/bot/model-store.js';
 import { WizardStore } from '../../src/bot/wizard-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
@@ -107,7 +107,7 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     messageId: 'msg-1',
     threadId: undefined,
     chatMode: 'p2p',
-    sessions: new SessionStore(':memory:', 'test'),
+    sessions: new SessionStore(':memory:'),
     workspaces: new WorkspaceStore(':memory:'),
     activeRuns: new ActiveRuns(),
     runPolicies: new RunPolicyStore(),
@@ -125,11 +125,10 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     approvals: undefined,
     questions: undefined,
     densityStore: undefined,
-    models: new ModelStore(),
+    ...withAgent(),
     wizardStore: new WizardStore(),
-    modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
+    resolveDefaultModel: async () => 'alpha/fast',
     senderId: undefined,
     accessManager: new AccessManager(
       new ConfigStore(':memory:'),
@@ -146,15 +145,18 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
 describe('commands that the agent runs itself', () => {
   const sent = (ctx: CommandContext) => vi.mocked(ctx.channel.sendMarkdown).mock.calls.map(([, text]) => text).join('\n');
 
-  it('compacts the current session', async () => {
-    const nativeCommand = vi.fn(async () => ({ kind: 'success' as const, text: '' }));
+  it('compacts the current session and reports the size', async () => {
+    const nativeCommand = vi.fn(async (): Promise<NativeCommandResult> => ({ kind: 'success', text: '', compactedTokens: 3400 }));
     const ctx = makeContext({ nativeCommand });
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).not.toHaveBeenCalled();
-    ctx.sessions.set('chat-a', 's1', '/tmp/default');
+    ctx.sessions.set('chat-a', 'test', 's1', '/tmp/default');
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).toHaveBeenCalledWith('/compact', { create: false });
-    expect(sent(ctx)).toContain('已压缩上下文');
+    expect(sent(ctx)).toContain('约 3400 tokens');
+    nativeCommand.mockResolvedValueOnce({ kind: 'success', text: '', compactedTokens: 0 });
+    await tryHandleCommand('/compact', ctx);
+    expect(sent(ctx)).toContain('没有可以压缩的内容');
   });
 
   it('starts a goal without a session but needs one to change it', async () => {
@@ -169,6 +171,11 @@ describe('commands that the agent runs itself', () => {
     expect(nativeCommand).toHaveBeenCalledWith('/goal clear the lint errors', { create: true });
     await tryHandleCommand('/goal ship\nit', ctx);
     expect(nativeCommand).toHaveBeenCalledWith('/goal ship\nit', { create: true });
+    nativeCommand.mockResolvedValueOnce({
+      kind: 'success', text: '', goal: { objective: 'ship\nit', phase: 'active', rounds: 0, maxRounds: 50, armed: true },
+    });
+    await tryHandleCommand('/goal ship\nit', ctx);
+    expect(sent(ctx)).toContain('🎯 ship\nit\n进行中 · 第 0/50 轮');
     nativeCommand.mockResolvedValueOnce({ kind: 'error', text: 'no such goal' });
     await tryHandleCommand('/goal ship', ctx);
     expect(sent(ctx)).toContain('no such goal');
@@ -220,6 +227,20 @@ describe('/restart', () => {
       expect(sendCard).not.toHaveBeenCalled();
       expect(sendMarkdown).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe('/stop with a goal', () => {
+  it('pauses it between two turns, and survives an agent that fails', async () => {
+    const pauseGoals = vi.fn(async (_scopes: readonly string[]) => 1);
+    const ctx = makeContext({ pauseGoals });
+    await tryHandleCommand('/stop', ctx);
+    expect(pauseGoals.mock.calls[0]![0]).toContain('chat-a');
+    pauseGoals.mockRejectedValueOnce(new Error('gone'));
+    await tryHandleCommand('/stop', ctx);
+    const replies = vi.mocked(ctx.channel.sendMarkdown).mock.calls.map(([, text]) => text);
+    expect(replies[0]).toContain('目标已暂停');
+    expect(replies[1]).toContain('没有运行中的任务');
   });
 });
 
@@ -370,8 +391,8 @@ describe('command router', () => {
   });
 
   it('sends /status as a refreshable card with current scope metrics', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/default');
     sessions.recordUsage('chat-a', '/tmp/default', { inputTokens: 10, outputTokens: 4 });
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 32,
@@ -392,11 +413,14 @@ describe('command router', () => {
     const questions = new QuestionRegistry();
     void questions.register('chat-a', { question: 'Continue?', kind: 'text' }, 'session-1');
     const sendCard = vi.fn().mockResolvedValue('status-message');
+    const plans = new PlanApprovalRegistry();
+    void plans.register('chat-a', 'session-1');
     const ctx = makeContext({
       sessions,
       activeRuns,
       approvals,
       questions,
+      plans,
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -412,7 +436,7 @@ describe('command router', () => {
     );
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
     expect(json).toContain('上下文已用 25%');
-    expect(json).toContain('等你处理：1 个审批、1 个提问');
+    expect(json).toContain('等你处理：1 个审批、1 个提问、1 个计划');
     expect(json).not.toMatch(/run-1|session-1/u);
   });
 
@@ -429,13 +453,13 @@ describe('command router', () => {
     await tryHandleCommand('/status', ctx);
 
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(json).toContain('🤖 Gateway · Model A');
+    expect(json).toContain('🤖 Gateway · model-a');
     expect(json).not.toContain('上下文');
   });
 
   it('does not reuse a context snapshot after the effective model changes', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/default');
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 32,
       contextWindow: 128,
@@ -460,8 +484,8 @@ describe('command router', () => {
   });
 
   it('matches a bare effective model to its canonical provider route', async () => {
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', '/tmp/default');
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 48,
       contextWindow: 256,
@@ -481,7 +505,7 @@ describe('command router', () => {
     await tryHandleCommand('/status', ctx);
 
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(json).toContain('🤖 Gateway · Model A');
+    expect(json).toContain('🤖 Gateway · model-a');
     expect(json).toContain('上下文已用 19%');
   });
 
@@ -513,14 +537,14 @@ describe('command router', () => {
 
   it('/new clears only the currently selected workspace session', async () => {
     const ctx = makeContext();
-    ctx.sessions.set('chat-a', 'session-a', '/tmp/default');
-    ctx.sessions.set('chat-a', 'session-b', '/tmp/project-b');
+    ctx.sessions.set('chat-a', 'test', 'session-a', '/tmp/default');
+    ctx.sessions.set('chat-a', 'test', 'session-b', '/tmp/project-b');
     ctx.workspaces.bindProject({ chatId: 'chat-a', name: 'b', cwd: '/tmp/project-b', members: ['ou'], lastOpened: 1 });
 
     await tryHandleCommand('/new', ctx);
 
-    expect(ctx.sessions.resumeFor('chat-a', '/tmp/project-b')).toBeUndefined();
-    expect(ctx.sessions.resumeFor('chat-a', '/tmp/default')).toBe('session-a');
+    expect(ctx.sessions.resumeFor('chat-a', '/tmp/project-b', 'test')).toBeUndefined();
+    expect(ctx.sessions.resumeFor('chat-a', '/tmp/default', 'test')).toBe('session-a');
   });
 
   it('/new checks npm once and sends only a short extra reminder when an update exists', async () => {
@@ -554,8 +578,8 @@ describe('command router', () => {
   it('/status counts pending interactions only for the current workspace owners', async () => {
     const approvals = new ApprovalRegistry();
     const questions = new QuestionRegistry();
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-a', '/tmp/default');
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-a', '/tmp/default');
     const approvalA = approvals.register('chat-a', {
       id: 'approval-a', sessionId: 'session-a', toolName: 'terminal', reason: undefined, options: [],
     }, 'session-a');
@@ -565,9 +589,12 @@ describe('command router', () => {
     }, 'session-b');
     questions.register('chat-a', { kind: 'text', question: 'A?' }, 'session-a');
     questions.register('chat-a', { kind: 'text', question: 'B?' }, 'session-b');
-    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions }));
+    const plans = new PlanApprovalRegistry();
+    plans.register('chat-a', 'session-a');
+    plans.register('chat-a', 'session-b');
+    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions, plans }));
 
-    expect(input.pending).toEqual({ approvals: 1, questions: 1 });
+    expect(input.pending).toEqual({ approvals: 1, questions: 1, plans: 1 });
   });
 
   it('/status shows the directory the way a shell prompt does, with its Git branch', async () => {
@@ -592,7 +619,7 @@ describe('command router', () => {
 
   it('/ask records its answer in the workspace captured before a later switch', async () => {
     const questions = new QuestionRegistry();
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
     const sendCard = vi.fn().mockResolvedValue('question-card');
     const ctx = makeContext({
@@ -642,7 +669,7 @@ describe('command router', () => {
     const set = vi.fn((_chatId: string, next: typeof mode) => { mode = next; });
     const isolationStore = { get: () => mode, set };
     const accessManager = makeAccessManager({ admins: ['ou_owner'] });
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     sessions.recordExchange('chat-a', '/tmp/default', ['old'], 'group history');
     sessions.recordExchange('chat-a:thread-1', '/tmp/default', ['old'], 'topic history');
     const ctx = makeContext({
@@ -928,7 +955,7 @@ describe('command router', () => {
     expect(ctx.accessManager.snapshot().admins).toContain('ou_new_admin');
   });
 
-  it('answers /help with the command index including the model commands', async () => {
+  it('answers /help with the command index including the model/provider commands', async () => {
     const ctx = makeContext();
 
     const handled = await tryHandleCommand('/help', ctx);
@@ -938,6 +965,9 @@ describe('command router', () => {
       .calls[0];
     expect(call?.[0]).toBe('chat-a');
     const body = call?.[1] as string;
+    expect(body).toContain('/providers');
+    expect(body).toContain('/provider');
+    expect(body).toContain('/key');
     expect(body).toContain('/model');
     expect(body).toContain('/mode');
     expect(body).toContain('/help');

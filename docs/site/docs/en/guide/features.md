@@ -59,8 +59,10 @@ Tasks in one project share the project folder, so you see changes immediately. I
 
 ## Switch models and providers
 
-- `/provider` adds a provider or replaces an API key. Admins only.
-- `/model` switches the model of this conversation or sets the default. The next message uses it, and the context is kept.
+`/config` opens one card:
+
+- Pick a model from the menu. The next message uses it, and the context is kept.
+- The other menu adds a provider, replaces a key or sets the default model. These need an admin.
 
 ## Let the agent change settings
 

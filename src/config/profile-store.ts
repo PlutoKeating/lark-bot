@@ -15,7 +15,6 @@ export interface ProfileConfig {
     default: string | undefined;
   };
   preferences: {
-    model: string | undefined;
     stopGraceMs: number | undefined;
     runTimeoutMs: number | undefined;
   };
@@ -100,7 +99,6 @@ export class ConfigStore {
       appId: string;
       appSecret: string;
       workspace?: string;
-      model?: string;
       stopGraceMs?: number;
       runTimeoutMs?: number;
       operatorOpenId?: string;
@@ -126,7 +124,6 @@ export class ConfigStore {
           default: input.workspace ?? existing?.workspaces.default ?? undefined,
         },
         preferences: {
-          model: input.model ?? existing?.preferences.model ?? undefined,
           stopGraceMs: input.stopGraceMs ?? existing?.preferences.stopGraceMs ?? undefined,
           runTimeoutMs: input.runTimeoutMs ?? existing?.preferences.runTimeoutMs ?? undefined,
         },
