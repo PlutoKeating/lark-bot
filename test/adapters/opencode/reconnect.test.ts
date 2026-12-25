@@ -68,7 +68,7 @@ afterEach(async () => {
 });
 
 it('recovers the approval request and the answer that a broken event stream missed', async () => {
-  const onApprovalRequest = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => 'allowed-once');
+  const onApprovalRequest = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
   // `canResume` is true for an unknown id, so the run keeps the id the stand-in reports as active.
   const run = adapter.run({
     runId: 'r', runtimeKey: 'scope', prompt: 'hi', cwd: root, sessionId: 'ses_1',

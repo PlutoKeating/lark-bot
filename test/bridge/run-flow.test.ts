@@ -1363,13 +1363,13 @@ describe('approvalHandlerFor', () => {
       approvals: new ApprovalRegistry(), channel: { ...channelStubs(), sendCard, sendMarkdown }, chatId: 'chat-a', scope: 'chat-a',
       permissionPolicies: { get: () => 'allow' } as unknown as PermissionPolicyStore,
     });
-    await expect(allow(request)).resolves.toBe('allowed-once');
+    await expect(allow(request)).resolves.toMatchObject({ outcome: 'allowed-once' });
     const deny = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
       approvals: new ApprovalRegistry(), channel: { ...channelStubs(), sendCard, sendMarkdown }, chatId: 'chat-a', scope: 'chat-a',
       permissionPolicies: { get: () => 'deny' } as unknown as PermissionPolicyStore,
     });
-    await expect(deny(request)).resolves.toBe('rejected');
+    await expect(deny(request)).resolves.toMatchObject({ outcome: 'rejected' });
     expect(sendCard).not.toHaveBeenCalled();
     expect(sendMarkdown).toHaveBeenCalledWith('chat-a', expect.stringMatching(/shop[\s\S]*没有执行/u), undefined);
   });
@@ -1402,7 +1402,7 @@ describe('approvalHandlerFor', () => {
     )?.[1];
     expect(id).toBeTruthy();
     expect(approvals.resolve('chat-a', id!, 'allowed-once')).toBe(true);
-    await expect(outcome).resolves.toBe('allowed-once');
+    await expect(outcome).resolves.toMatchObject({ outcome: 'allowed-once' });
     expect(onApprovalWaiting).toHaveBeenCalledWith('chat-a', 'bash', { cwd: '/work/shop' });
     expect(cancelReminder).toHaveBeenCalledOnce();
   });
@@ -1434,8 +1434,8 @@ describe('approvalHandlerFor', () => {
     expect(ids[0]).not.toBe(ids[1]);
     approvals.resolve('chat-a', ids[0]!, 'allowed-once');
     approvals.resolve('chat-a', ids[1]!, 'rejected');
-    await expect(first).resolves.toBe('allowed-once');
-    await expect(second).resolves.toBe('rejected');
+    await expect(first).resolves.toMatchObject({ outcome: 'allowed-once' });
+    await expect(second).resolves.toMatchObject({ outcome: 'rejected' });
   });
 
   it('fails closed when no registry or card channel exists', async () => {
@@ -1454,7 +1454,7 @@ describe('approvalHandlerFor', () => {
         reason: undefined,
         options: [],
       }),
-    ).resolves.toBe('cancelled');
+    ).resolves.toMatchObject({ outcome: 'cancelled' });
   });
 });
 

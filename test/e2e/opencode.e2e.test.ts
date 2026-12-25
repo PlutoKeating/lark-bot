@@ -93,7 +93,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
   }, 40_000);
 
   it('keeps to what the configuration of the user forbids, unless everything is bypassed', async () => {
-    const ask = vi.fn(async () => 'allowed-once' as const);
+    const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
     await writeFile(join(root, 'a', 'private.key'), 'top secret');
     const order = 'CALL read {"path":"private.key"} END';
     const reads = async (extra: Partial<AgentRunOptions>): Promise<boolean> =>
@@ -114,7 +114,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     await Promise.all(names.map(async (name, index) => {
       await new Promise((resolve) => { setTimeout(resolve, 500 + index * 60); });
       await collect(adapter.run(options('CALL shell {"command":"touch ran","description":"x"} END', {
-        runtimeKey: name, cwd: join(root, name), onApprovalRequest: async () => 'allowed-once',
+        runtimeKey: name, cwd: join(root, name), onApprovalRequest: async () => ({ outcome: 'allowed-once' }),
       })));
     }));
     await starting;
@@ -132,10 +132,10 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     const { client } = await serverOf(adapter);
     await client.request('GET', `/api/model?location[directory]=${encodeURIComponent(cwd)}`);
     await new Promise((resolve) => { setTimeout(resolve, 2_000); });
-    const ask = vi.fn(async () => 'allowed-once' as const);
+    const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
     const events = await collect(adapter.run(options('CALL shell {"command":"echo x","description":"x"} END', { cwd, onApprovalRequest: ask })));
     expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
-    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls.filter(([{ risk }]) => risk === 'high')).toHaveLength(1);
   }, 20_000);
 
   it('still looks after a subagent that is continued after a restart', async () => {
@@ -145,13 +145,13 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     const [child] = await client.request<Array<{ id: string }>>('GET', `/api/session?parentID=${sessionId}`);
     await adapter.dispose();
     adapter = create();
-    const ask = vi.fn(async () => 'allowed-once' as const);
+    const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
     const seen = model.seen.length;
     const events = await collect(adapter.run(options(
       `CALL subagent {"agent":"general","description":"d","sessionID":"${child!.id}","prompt":"TASK env"} END`,
       { sessionId, onApprovalRequest: ask },
     )));
-    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls.filter(([{ risk }]) => risk === 'high')).toHaveLength(1);
     expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
     const output = model.seen.slice(seen).find((text) => text.includes('OPENCODE_SESSION_ID='));
     expect(output).toBeDefined();

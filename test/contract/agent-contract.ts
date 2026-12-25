@@ -47,7 +47,8 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
     });
     const options = (prompt: string, extra: Partial<AgentRunOptions> = {}): AgentRunOptions => ({
       runId: prompt, runtimeKey: 'scope', prompt, cwd: join(root, 'a'), sessionId: undefined,
-      ...agent.model, images: undefined, stopGraceMs: undefined, ...extra,
+      ...agent.model, images: undefined, stopGraceMs: undefined,
+      onApprovalRequest: async ({ risk }) => ({ outcome: risk === 'low' ? 'allowed-once' : 'rejected' }), ...extra,
     });
 
     beforeAll(async () => {
@@ -109,22 +110,29 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
 
     it('asks before a command and follows the answer', async () => {
       const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>()
-        .mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('rejected');
+        .mockResolvedValueOnce({ outcome: 'allowed-once' })
+        .mockResolvedValueOnce({ outcome: 'rejected', denial: { layer: 'plan-gate', reason: 'no ZEBRA plan', toChange: 'ask' } });
       const order = agent.shell('echo from-shell');
       const allowed = await collect(adapter.run(options(order, { onApprovalRequest: ask })));
-      expect(ask.mock.calls[0]![0]).toMatchObject({ toolName: agent.shellTool })
+      expect(ask.mock.calls[0]![0]).toMatchObject({ toolName: agent.shellTool, risk: 'high' });
       expect(JSON.stringify(ask.mock.calls[0]![0].toolInput)).toContain('echo from-shell');
       expect(allowed).toContainEqual({ type: 'tool_result', id: expect.any(String), output: expect.stringContaining('from-shell'), isError: false });
       const rejected = await collect(adapter.run(options(order, { onApprovalRequest: ask })));
       expect(rejected.some((event) => event.type === 'tool_result' && event.output.includes('from-shell'))).toBe(false);
       expect(ask).toHaveBeenCalledTimes(2);
+      expect(model.seen.at(-1)).toContain('no ZEBRA plan');
     }, 30_000);
 
-    it('does not ask for reading, nor for anything while permissions are bypassed', async () => {
-      const ask = vi.fn(async () => 'rejected' as const);
+    it('says that reading is harmless, obeys a refusal all the same, and does not ask while permissions are bypassed', async () => {
+      const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>()
+        .mockResolvedValueOnce({ outcome: 'allowed-once' }).mockResolvedValue({ outcome: 'rejected' });
       await writeFile(join(root, 'a', 'note.txt'), 'the note');
-      const read = await collect(adapter.run(options(agent.read(join(root, 'a', 'note.txt')), { onApprovalRequest: ask })));
-      expect(read.some((event) => event.type === 'tool_result' && event.output.includes('the note'))).toBe(true);
+      const reads = async (): Promise<boolean> => (await collect(adapter.run(options(agent.read(join(root, 'a', 'note.txt')), { onApprovalRequest: ask }))))
+        .some((event) => event.type === 'tool_result' && event.output.includes('the note'));
+      expect(await reads()).toBe(true);
+      expect(await reads()).toBe(false);
+      expect(ask.mock.calls.map(([{ risk }]) => risk)).toEqual(['low', 'low']);
+      ask.mockClear();
       await collect(adapter.run(options(agent.shell('echo x'), { onApprovalRequest: ask, bypassPermissions: () => true })));
       expect(ask).not.toHaveBeenCalled();
     }, 30_000);
@@ -174,8 +182,8 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
       expect(next.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
     }, 40_000);
 
-    it('offers the tools of the bridge without asking, for as long as a person needs', async () => {
-      const ask = vi.fn(async () => 'rejected' as const);
+    it('offers the tools of the bridge, for as long as a person needs', async () => {
+      const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
       const onCall = vi.fn(async (_args: Record<string, unknown>, _call: ToolCall) => {
         await new Promise((resolve) => { setTimeout(resolve, 1_000); });
         return 'the file arrived';
@@ -186,7 +194,7 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
       expect(model.systems.some((system) => system.includes('ZEBRA guidance'))).toBe(true);
       expect(onCall).toHaveBeenCalledWith({ path: 'note.txt' }, expect.objectContaining({ sessionId: sessionOf(events) }));
       expect(events.some((event) => event.type === 'tool_result' && event.output.includes('the file arrived'))).toBe(true);
-      expect(ask).not.toHaveBeenCalled();
+      expect(ask.mock.calls.every(([{ risk }]) => risk === 'low')).toBe(true);
     }, 30_000);
 
     it('tells a waiting tool when the user stops the turn', async () => {
@@ -203,14 +211,14 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
 
 
     it('goes on until its subagents are done and lets them ask meanwhile', async () => {
-      const ask = vi.fn(async () => {
+      const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async ({ risk }) => {
         // Longer than the turn that started the subagent.
-        await new Promise((resolve) => { setTimeout(resolve, 1_500); });
-        return 'allowed-once' as const;
+        if (risk === 'high') await new Promise((resolve) => { setTimeout(resolve, 1_500); });
+        return { outcome: 'allowed-once' };
       });
       const seen = model.seen.length;
       const events = await collect(adapter.run(options(agent.background('echo from-subagent'), { onApprovalRequest: ask })));
-      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask.mock.calls.filter(([{ risk }]) => risk === 'high')).toHaveLength(1);
       const later = model.seen.slice(seen);
       expect(later.some((text) => text.includes('from-subagent'))).toBe(true);
       expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });

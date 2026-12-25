@@ -6,6 +6,7 @@ import { log } from '../../core/logger.js';
 import { RunActivity } from '../kit/activity.js';
 import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
+import { policyDenialText, toolRisk } from '../../policy/tool-policy.js';
 import type {
   AgentAdapter,
   AgentAdapterOptions,
@@ -22,7 +23,7 @@ import type {
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
 import { OpenCodeServices } from './services.js';
-import { FREE_ACTIONS, startServer, type OpenCodeServer } from './server.js';
+import { startServer, type OpenCodeServer } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
 interface Rule {
@@ -31,17 +32,12 @@ interface Rule {
   effect: 'allow' | 'deny' | 'ask';
 }
 
-/** The last matching rule decides. */
-const ASK_FIRST: readonly Rule[] = [
-  { action: '*', resource: '*', effect: 'ask' },
-  ...FREE_ACTIONS.map((action): Rule => ({ action, resource: '*', effect: 'allow' })),
-];
+/** Every call comes to the bridge, which answers at once where nobody needs to be asked. */
+const ASK_ALWAYS: Rule = { action: '*', resource: '*', effect: 'ask' };
 
-/** What a configuration allows may be used, but whether to ask first is decided in the chat. */
-function withoutApproval(rule: Rule): readonly Rule[] {
-  if (rule.effect !== 'allow' || FREE_ACTIONS.includes(rule.action)) return [rule];
-  if (rule.action === '*') return ASK_FIRST.map((first) => ({ ...first, resource: rule.resource }));
-  return [{ ...rule, effect: 'ask' }];
+function matches(pattern: string, value: string): boolean {
+  const source = pattern.replaceAll(/[.+^${}()|[\]\\]/gu, '\\$&').replaceAll('*', '.*').replaceAll('?', '.');
+  return new RegExp(`^${source}$`, 'su').test(value);
 }
 
 /** Whoever sets this wants no limits at all, the agent's own included. */
@@ -229,7 +225,7 @@ class Session {
     const agent = agents.find(({ id }) => id === info.agent) ?? agents[0];
     const rules = agent?.permissions ?? [];
     const first = rules.findIndex(({ effect }) => effect !== 'allow');
-    this.restrictions = first < 0 ? [] : rules.slice(first).flatMap(withoutApproval);
+    this.restrictions = first < 0 ? [] : rules.slice(first);
     await this.adopt(this.id);
     this.model = info.model && { provider: info.model.providerID, model: info.model.id };
   }
@@ -253,7 +249,17 @@ class Session {
   }
 
   rules(): readonly Rule[] {
-    return this.options.bypassPermissions?.() === true ? ASK_NEVER : [...ASK_FIRST, ...this.restrictions];
+    return this.options.bypassPermissions?.() === true ? ASK_NEVER : [
+      ASK_ALWAYS,
+      // What a configuration allows may be used, but whether to ask first is decided in the chat.
+      ...this.restrictions.map((rule): Rule => rule.effect === 'allow' ? { ...rule, effect: 'ask' } : rule),
+    ];
+  }
+
+  /** Whether the user's own configuration wants to be asked about this. The last matching rule decides. */
+  wantsQuestion(action: string, resources: readonly string[]): boolean {
+    return resources.some((resource) => this.restrictions.findLast((rule) =>
+      matches(rule.action, action) && matches(rule.resource, resource))?.effect === 'ask');
   }
 
   async applyPermissions(): Promise<void> {
@@ -668,20 +674,26 @@ export class OpenCodeAdapter implements AgentAdapter {
     await this.ask(id, async () => {
       const source = data.source as { id: string } | undefined;
       const metadata = data.metadata as { input?: unknown } | undefined;
-      const outcome = session.options.bypassPermissions?.() === true ? 'allowed-once' : await session.options.onApprovalRequest?.({
+      const toolName = String(data.action);
+      const resources = data.resources as string[];
+      const toolInput = metadata?.input ?? resources.join('\n');
+      const risk = toolRisk({ name: toolName, arguments: toolInput });
+      const decision = session.options.bypassPermissions?.() === true ? { outcome: 'allowed-once' as const } : await session.options.onApprovalRequest?.({
         id,
         ...(source === undefined ? {} : { callId: source.id }),
         sessionId: session.id,
-        toolName: String(data.action),
+        toolName,
         reason: typeof data.message === 'string' ? data.message : undefined,
-        toolInput: metadata?.input ?? (data.resources as string[]).join('\n'),
+        toolInput,
+        ...(risk === 'low' && session.wantsQuestion(toolName, resources) ? {} : { risk }),
         options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
           { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
         ],
       });
       await this.api('POST', `/api/session/${String(data.sessionID)}/permission/${id}/reply`, {
-        decision: outcome === 'allowed-once' ? 'once' : 'reject',
+        decision: decision?.outcome === 'allowed-once' ? 'once' : 'reject',
+        ...(decision?.denial === undefined ? {} : { message: policyDenialText(decision.denial) }),
       });
     });
   }

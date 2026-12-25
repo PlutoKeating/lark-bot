@@ -182,6 +182,11 @@ export interface ApprovalRequest {
   toolInput?: unknown;
   /** Only a person or a full bypass may allow it; approving tools automatically does not. */
   guarded?: boolean;
+  /**
+   * `low` changes nothing and runs without asking, unless the conversation denies all tools. `high` needs an
+   * approved plan besides the answer of a person (`toolRisk` in `src/policy/`). Without it a person is asked.
+   */
+  risk?: 'low' | 'high';
   options: readonly ApprovalOption[];
 }
 
@@ -220,8 +225,11 @@ export interface AgentRunOptions {
   };
   /** Whether to run without a sandbox and any approval prompt; read again whenever the policy changes. */
   bypassPermissions?: () => boolean;
-  /** Runtime approval channel: invoked when the agent requests a one-shot permission. */
-  onApprovalRequest?: (request: ApprovalRequest) => Promise<ApprovalOutcome>;
+  /**
+   * Asked before a tool runs. The conversation's policy, the plan gate and the person decide, in this order;
+   * the agent hands the reason of a refusal to its model as it is (`policyDenialText`).
+   */
+  onApprovalRequest?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
   /** Runtime question channel ; undefined means dismissed. */
   onUserQuestion?: (request: UserQuestionRequest) => Promise<UserQuestionAnswer[] | undefined>;
 }

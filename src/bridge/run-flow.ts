@@ -34,7 +34,8 @@ import { redactSecrets, truncateUtf8Safe } from '../config/security.js';
 import type { StreamingChannel } from './types.js';
 import type { ChatBubbles } from './chat-bubbles.js';
 import { RunPresenter } from './run-presenter.js';
-import type { ApprovalOutcome, ApprovalRequest } from '../adapters/types.js';
+import { permissionPolicyDenial, toolApprovalDenial } from '../policy/tool-policy.js';
+import type { ApprovalDecision, ApprovalOutcome, ApprovalRequest } from '../adapters/types.js';
 import type { QuestionCardInput } from '../card/question-card.js';
 import type { SendOptions } from './send-options.js';
 import type { PermissionPolicyStore } from '../bot/permission-policy-store.js';
@@ -616,12 +617,12 @@ export function approvalHandlerFor(
     permissionPolicies?: PermissionPolicyStore;
     onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   },
-): (request: ApprovalRequest) => Promise<ApprovalOutcome> {
+): (request: ApprovalRequest) => Promise<ApprovalDecision> {
   return async (request) => {
     const policy = input.permissionPolicies?.get(input.scope) ?? 'ask';
-    if (policy === 'allow' || policy === 'bypass') return 'allowed-once';
+    if (policy === 'allow' || policy === 'bypass') return { outcome: 'allowed-once' };
     if (policy === 'deny') {
-      try {
+      if (request.risk !== 'low') try {
         await input.channel.sendMarkdown(
           input.chatId,
           deniedNotice(input.task(request.sessionId), request.toolName, request.toolInput),
@@ -630,9 +631,10 @@ export function approvalHandlerFor(
       } catch (error) {
         log.warn('approval-policy', 'deny-notice-failed', { scope: input.scope, error });
       }
-      return 'rejected';
+      return { outcome: 'rejected', denial: permissionPolicyDenial(input.scope, request.toolName) };
     }
-    if (!input.approvals) return 'cancelled';
+    if (request.risk === 'low') return { outcome: 'allowed-once' };
+    if (!input.approvals) return { outcome: 'cancelled' };
     const task = input.task(request.sessionId);
     const cardRequest: ApprovalRequest = {
       ...request,
@@ -658,7 +660,7 @@ export function approvalHandlerFor(
     } catch (error) {
       log.fail('approval-card', error, { scope: input.scope });
       input.approvals.cancel(input.scope, cardRequest.id);
-      return 'cancelled';
+      return { outcome: 'cancelled' };
     }
     const cancelReminder = input.onApprovalWaiting?.(input.scope, cardRequest.toolName, task);
     let outcome: ApprovalOutcome;
@@ -668,7 +670,7 @@ export function approvalHandlerFor(
       cancelReminder?.();
     }
     await settleCard(input.channel, messageId, approvalSettledText(request.toolName, request.toolInput, outcome));
-    return outcome;
+    return { outcome, ...(outcome === 'rejected' ? { denial: toolApprovalDenial(request.toolName) } : {}) };
   };
 }
 
