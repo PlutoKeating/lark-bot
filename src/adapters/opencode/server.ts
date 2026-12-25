@@ -1,15 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { type ChildProcess } from 'node:child_process';
 import spawn from 'cross-spawn';
+import type { McpEndpoint } from '../types.js';
 
 const START_TIMEOUT_MS = 60_000;
 const STOP_GRACE_MS = 5_000;
 const LISTENING = /listening on (http:\/\/\S+)/u;
-
-export interface McpEndpoint {
-  url: string;
-  token: string;
-}
 
 export interface OpenCodeServerOptions {
   command: string;

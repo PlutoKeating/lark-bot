@@ -3,7 +3,6 @@ export interface AgentModelRoute {
   model: string;
 }
 
-/** A provider the agent can use right now, with the models it offers. */
 /** A company or gateway whose models the agent can use once it has a key for it. */
 export interface AgentService {
   id: string;
@@ -27,6 +26,7 @@ export interface AgentServices {
   disconnect(id: string): Promise<void>;
 }
 
+/** A provider the agent can use right now, with the models it offers. */
 export interface AgentProvider {
   id: string;
   name: string;
@@ -99,8 +99,7 @@ export interface AgentRunOptions {
   prompt: string;
   cwd: string | undefined;
   sessionId: string | undefined;
-  /** Provider route for this run; adapters that bind a runtime route at
-   *  construction time (the SDK adapter) rebind when it differs from the default. */
+  /** Undefined together with `model` leaves the choice to the agent. */
   provider?: string;
   model: string | undefined;
   images: readonly string[] | undefined;
@@ -171,7 +170,7 @@ export interface AgentRun {
    * between tool calls. Resolves to undefined when the run can no longer take
    * it; the caller then handles the message as an ordinary new prompt.
    */
-  steer?(input: SteerInput): Promise<SteerReceipt | undefined>;
+  steer(input: SteerInput): Promise<SteerReceipt | undefined>;
   stop(): Promise<void>;
   waitForExit(timeoutMs: number): Promise<boolean>;
 }
@@ -188,50 +187,72 @@ export interface AgentAvailability {
   version: string | undefined;
 }
 
-export interface AgentAdapter {
+/** Where an agent finds the tools of the bridge: a streamable-HTTP MCP server on this computer. */
+export interface McpEndpoint {
+  url: string;
+  token: string;
+}
+
+export interface AgentAdapterOptions {
+  /** The agent's executable, when it is not on PATH under its usual name. */
+  command?: string;
+  /** Files of the adapter that belong to no project. */
+  stateDir: string;
+  /** How long a stopped turn may take to end by itself. */
+  stopGraceMs?: number;
+  /** Read when the agent starts, once the tools are being served. */
+  mcp?: () => McpEndpoint | undefined;
+}
+
+/** Everything the rest of the bot knows about an agent before using it. */
+export interface AgentDefinition {
+  /** Kept in session records and settings, so it never changes. */
   readonly id: string;
-  readonly displayName: string;
-  /**
-   * Whether `run()` natively resumes the session identified by
-   * `options.sessionId` (the SDK adapter does). The headless
-   * adapter always starts a fresh session, so the bridge replays the scope
-   * transcript into the prompt instead.
-   */
-  resumeCapable?: boolean;
-  /** Whether this live adapter instance still owns the named native session. */
-  canResume?(options: {
-    runtimeKey?: string;
-    cwd: string | undefined;
-    sessionId: string;
-    provider?: string;
-    model: string | undefined;
-  }): boolean;
+  /** What people call it. */
+  readonly name: string;
+  /** Where people learn how to install it. */
+  readonly homepage: string;
+  /** Creating an adapter starts nothing. The agent starts when it is needed for the first time. */
+  create(options: AgentAdapterOptions): AgentAdapter;
+}
+
+/**
+ * One agent, driven as a backend. The optional members are capabilities: where one is absent the bot
+ * does not offer what depends on it. `test/contract/` describes the behavior behind this interface.
+ */
+export interface AgentAdapter {
+  /** Whether the agent is installed and new enough, without starting it. */
+  checkAvailability(): Promise<AgentAvailability>;
+
+  // Conversations
+  run(options: AgentRunOptions): AgentRun;
   /** An id this agent accepts for a session that does not exist yet. */
   newSessionId(): string;
+  /** Whether `run()` can continue this session now; otherwise the chat history goes along with the prompt. */
+  canResume(sessionId: string): boolean;
   /** The conversation a call of one of the bridge's tools belongs to, from the metadata sent along with it. */
   toolCallSession(meta: Record<string, unknown>): string | undefined;
-  isAvailable(): Promise<boolean>;
-  checkAvailability(): Promise<AgentAvailability>;
-  run(options: AgentRunOptions): AgentRun;
-  /** Absent when keys cannot be set from outside the agent. */
-  readonly services?: AgentServices;
+  /** Observe turns that start without a prompt of the bridge, such as the next round of a goal. */
+  onFollowUp(listener: (followUp: FollowUpRun) => void): void;
+  /** Apply `bypassPermissions` again to every open session, running or idle. */
+  refreshPermissions(): Promise<void>;
+
+  // Models
   /** Providers and models the agent can use right now, the newest model of each first. */
   listProviders(): Promise<AgentProvider[]>;
   /** The model the agent uses when none was chosen. */
   defaultModel(): Promise<AgentModelRoute | undefined>;
-  /** Apply `bypassPermissions` again to every open session, running or idle. */
-  refreshPermissions?(): Promise<void>;
   /** Move an open session to another model from its next step on. False when it stays as it is. */
-  selectModel?(sessionId: string, route: { provider: string; model: string }): Promise<boolean>;
+  selectModel(sessionId: string, route: AgentModelRoute): Promise<boolean>;
+
+  /** Absent when keys cannot be set from outside the agent. */
+  readonly services?: AgentServices;
   /**
-   * Run one of the runtime's own slash commands without a model turn. `fresh` opens a new session
-   * under the given id; turns the command starts arrive through `onFollowUp`.
+   * Run one of the agent's own slash commands, `/compact` and `/goal` among them, without a model turn.
+   * `fresh` opens a new session under the given id; turns the command starts arrive through `onFollowUp`.
    */
   nativeCommand?(options: AgentRunOptions & { sessionId: string }, line: string, fresh: boolean): Promise<NativeCommandResult>;
-  /** Map a subagent session to the conversation it works for. */
-  rootSessionId?(sessionId: string): string;
-  /** Observe turns that start without a bridge prompt so their output is not lost. */
-  onFollowUp?(listener: (followUp: FollowUpRun) => void): () => void;
-  /** Optional teardown hook called on bridge shutdown. */
-  dispose?(): Promise<void>;
+
+  /** Ends the agent. Tasks that were running report nothing more, so that they can be continued. */
+  dispose(): Promise<void>;
 }

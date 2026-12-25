@@ -76,7 +76,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     engine = await startBridgeEngine({
       env: loadRuntimeEnv({
         LARK_BOT_HOME: join(root, 'bot'), LARK_BOT_APP_ID: 'cli_test', LARK_BOT_APP_SECRET: 'secret',
-        LARK_BOT_WORKSPACE: join(root, 'project'), LARK_BOT_AGENT_COMMAND: process.env.LARK_BOT_OPENCODE ?? 'opencode',
+        LARK_BOT_WORKSPACE: join(root, 'project'), LARK_BOT_AGENT_COMMAND: process.env.LARK_BOT_OPENCODE_COMMAND ?? 'opencode',
       }),
       profileName: 'default',
       allowOnboarding: false,

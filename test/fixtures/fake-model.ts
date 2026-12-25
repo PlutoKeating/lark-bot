@@ -18,7 +18,7 @@ export interface FakeModel {
  * An OpenAI-compatible model that follows orders in the user's text: `CALL <tool> <json> END` calls
  * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens.
  */
-export async function startFakeModel(): Promise<FakeModel> {
+export async function startFakeModel({ shellTool = 'shell' } = {}): Promise<FakeModel> {
   const seen: string[] = [];
   const keys: string[] = [];
   const systems: string[] = [];
@@ -69,7 +69,7 @@ export async function startFakeModel(): Promise<FakeModel> {
           : null;
         const call = last.role !== 'user' ? then
           : task === undefined ? /CALL (\S+) (\{.*?\}) END/su.exec(text)
-          : ['', 'shell', JSON.stringify({ command: task, description: 'task' })];
+          : ['', shellTool, JSON.stringify({ command: task, description: 'task' })];
         // A summary of the conversation has to follow the form it is asked for in.
         const template = /<template>\n(.*?)<\/template>/su.exec(text)?.[1];
         if (call) {

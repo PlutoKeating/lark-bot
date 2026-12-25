@@ -1,13 +1,14 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { log } from '../../core/logger.js';
-import { EventChannel } from '../event-channel.js';
+import { RunActivity } from '../kit/activity.js';
+import { agentEnvironment, commandAvailability } from '../kit/command.js';
+import { errorMessage } from '../kit/errors.js';
 import type {
   AgentAdapter,
+  AgentAdapterOptions,
   AgentAvailability,
   AgentEvent,
   AgentModelRoute,
@@ -21,18 +22,8 @@ import type {
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
 import { OpenCodeServices } from './services.js';
-import { FREE_ACTIONS, startServer, type McpEndpoint, type OpenCodeServer } from './server.js';
+import { FREE_ACTIONS, startServer, type OpenCodeServer } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
-
-export interface OpenCodeAdapterOptions {
-  /** The `opencode` executable; found on PATH by default. */
-  command?: string;
-  /** Directory for questions that belong to no project, such as which models there are. */
-  stateDir: string;
-  stopGraceMs?: number;
-  /** Read when the server starts, once the bridge's tool endpoint is up. */
-  mcp?: () => McpEndpoint | undefined;
-}
 
 interface Rule {
   action: string;
@@ -96,10 +87,6 @@ interface StoredMessage {
   error?: { message: string };
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function locationQuery(cwd: string): string {
   return `location[directory]=${encodeURIComponent(cwd)}`;
 }
@@ -108,21 +95,9 @@ function attachments(images: readonly string[] | undefined): { files?: Array<{ u
   return images?.length ? { files: images.map((path) => ({ uri: pathToFileURL(path).href, name: basename(path) })) } : {};
 }
 
-interface PendingSteer {
-  text: string;
-  settle(outcome: 'inserted' | 'dropped'): void;
-}
-
 /** One contiguous busy interval of a session and its subagents, shown to the user as one run. */
-class Activity {
-  readonly events = new EventChannel<AgentEvent>();
-  readonly settled: Promise<void>;
-  stopRequested = false;
-  /** Resolves once the prompt reached the server; steering and stopping wait for it. */
-  started: Promise<unknown> = Promise.resolve();
+class Activity extends RunActivity {
   private readonly translator = new EventTranslator();
-  private readonly steers = new Map<string, PendingSteer>();
-  private readonly delivered = new Set<string>();
   /** Until the prompt is delivered, the session may still be finishing something older. */
   private awaiting: string | undefined;
   /** Whether the session itself works; its subagents may go on after its turn. */
@@ -132,16 +107,9 @@ class Activity {
   /** A subagent ended during this turn, so its result may still wake the session. */
   private resultDue = false;
   private wake: NodeJS.Timeout | undefined;
-  private ended = false;
-  private resolveSettled!: () => void;
 
   constructor(readonly session: Session, readonly prompted: boolean) {
-    this.settled = new Promise((resolve) => { this.resolveSettled = resolve; });
-    this.events.push({ type: 'system', sessionId: session.id, cwd: session.options.cwd, model: session.model?.model });
-  }
-
-  get active(): boolean {
-    return !this.ended;
+    super({ sessionId: session.id, cwd: session.options.cwd, model: session.model?.model });
   }
 
   /** The prompt now waits in the session's inbox under this id. */
@@ -182,7 +150,7 @@ class Activity {
 
   /** Learn what happened while no events arrived. `end` is how the session's turn ended, if it is idle. */
   catchUp(waiting: ReadonlySet<string>, subagents: readonly string[], end: OpenCodeEvent | undefined, said: string): void {
-    for (const id of [this.awaiting, ...this.steers.keys()]) if (id !== undefined && !waiting.has(id)) this.deliver(id);
+    for (const id of [this.awaiting, ...this.pendingSteers]) if (id !== undefined && !waiting.has(id)) this.deliver(id);
     for (const id of subagents) this.subagentStarted(id);
     for (const id of this.working) if (!subagents.includes(id)) this.subagentEnded(id);
     if (end === undefined) this.inTurn = true;
@@ -192,27 +160,8 @@ class Activity {
     }
   }
 
-  addSteer(inboxId: string, text: string): SteerReceipt {
-    let settle!: PendingSteer['settle'];
-    const settled = new Promise<'inserted' | 'dropped'>((resolve) => { settle = resolve; });
-    if (this.delivered.has(inboxId)) {
-      this.events.push({ type: 'steered', text });
-      settle('inserted');
-    } else if (this.ended) {
-      void this.session.withdraw(inboxId).then(settle);
-    } else {
-      this.steers.set(inboxId, { text, settle });
-    }
-    return { settled };
-  }
-
-  complete(terminationReason: 'normal' | 'interrupted'): void {
-    this.end({ type: 'done', sessionId: this.session.id, terminationReason });
-  }
-
-  fail(message: string, resumeRejected = false): void {
-    if (this.stopRequested) return this.complete('interrupted');
-    this.end({ type: 'error', message, terminationReason: 'failed', ...(resumeRejected ? { resumeRejected: true } : {}) });
+  protected withdraw(inboxId: string): Promise<'inserted' | 'dropped'> {
+    return this.session.withdraw(inboxId);
   }
 
   private awaitWake(): void {
@@ -232,25 +181,14 @@ class Activity {
     else this.complete('normal');
   }
 
-  private deliver(inboxId: string): void {
-    this.delivered.add(inboxId);
+  override deliver(inboxId: string): void {
     if (this.awaiting === inboxId) this.awaiting = undefined;
-    const steer = this.steers.get(inboxId);
-    if (steer === undefined) return;
-    this.steers.delete(inboxId);
-    this.events.push({ type: 'steered', text: steer.text });
-    steer.settle('inserted');
+    super.deliver(inboxId);
   }
 
-  private end(event: AgentEvent): void {
-    if (this.ended) return;
-    this.ended = true;
+  protected override end(event: AgentEvent): void {
     clearTimeout(this.wake);
-    this.events.push(event);
-    this.events.close();
-    for (const [inboxId, steer] of this.steers) void this.session.withdraw(inboxId).then(steer.settle);
-    this.steers.clear();
-    this.resolveSettled();
+    super.end(event);
   }
 }
 
@@ -354,12 +292,6 @@ class Session {
   }
 }
 
-/** The agent has no use for the settings of the bot, and its commands could print them. */
-function agentEnvironment(): Record<string, string> {
-  return Object.fromEntries(Object.entries(process.env)
-    .filter((entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith('LARK_BOT_')));
-}
-
 interface Connection {
   server: OpenCodeServer;
   client: OpenCodeClient;
@@ -367,9 +299,6 @@ interface Connection {
 
 /** OpenCode V2, and what is built on it such as Ultra Code: one `opencode serve` for every project. */
 export class OpenCodeAdapter implements AgentAdapter {
-  readonly id = 'opencode';
-  readonly displayName = 'OpenCode';
-  readonly resumeCapable = true;
   readonly services: OpenCodeServices;
 
   private readonly command: string;
@@ -387,7 +316,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly closing = new AbortController();
   private connection: Promise<Connection> | undefined;
 
-  constructor(private readonly options: OpenCodeAdapterOptions) {
+  constructor(private readonly options: AgentAdapterOptions) {
     this.command = options.command ?? 'opencode';
     this.services = new OpenCodeServices({
       request: this.api,
@@ -412,17 +341,8 @@ export class OpenCodeAdapter implements AgentAdapter {
     return typeof session === 'string' ? this.rootSessionId(session) : undefined;
   }
 
-  async isAvailable(): Promise<boolean> {
-    return (await this.checkAvailability()).ok;
-  }
-
-  async checkAvailability(): Promise<AgentAvailability> {
-    try {
-      const { stdout } = await promisify(execFile)(this.command, ['--version'], { timeout: 15_000 });
-      return { ok: true, error: undefined, version: stdout.trim() };
-    } catch (error) {
-      return { ok: false, error: errorMessage(error), version: undefined };
-    }
+  checkAvailability(): Promise<AgentAvailability> {
+    return commandAvailability(this.command);
   }
 
   async listProviders(): Promise<AgentProvider[]> {
@@ -450,7 +370,7 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   run(options: AgentRunOptions): AgentRun {
     // Two prompts can race for one persisted session; the second gets its own.
-    const resumed = options.sessionId !== undefined && this.canResume({ sessionId: options.sessionId })
+    const resumed = options.sessionId !== undefined && this.canResume(options.sessionId)
       ? options.sessionId
       : undefined;
     const session = this.sessionFor(resumed ?? this.newSessionId(), options);
@@ -461,17 +381,16 @@ export class OpenCodeAdapter implements AgentAdapter {
     return this.handleFor(options.runId, activity);
   }
 
-  canResume({ sessionId }: { sessionId: string }): boolean {
+  canResume(sessionId: string): boolean {
     return this.sessions.get(sessionId)?.activity === undefined;
   }
 
-  onFollowUp(listener: (followUp: FollowUpRun) => void): () => void {
+  onFollowUp(listener: (followUp: FollowUpRun) => void): void {
     this.followUpListeners.add(listener);
-    return () => this.followUpListeners.delete(listener);
   }
 
   /** The conversation a subagent works for; a conversation's own id otherwise. */
-  rootSessionId(sessionId: string): string {
+  private rootSessionId(sessionId: string): string {
     const parent = this.parents.get(sessionId);
     return parent === undefined ? sessionId : this.rootSessionId(parent);
   }
@@ -501,7 +420,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     if (name === 'compact') return this.compact(session);
     const commands = await this.api<Array<{ name: string }>>('GET', `/api/command?${locationQuery(options.cwd!)}`);
     if (!commands.some((command) => command.name === name)) {
-      return { kind: 'error', text: `${this.displayName} has no /${name} command` };
+      return { kind: 'error', text: `OpenCode has no /${name} command` };
     }
     await this.api('POST', `${session.path}/command`, { name, text });
     return { kind: 'success', text: '' };
@@ -556,13 +475,10 @@ export class OpenCodeAdapter implements AgentAdapter {
   }
 
   private handleFor(runId: string, activity: Activity): AgentRun {
-    return {
-      runId,
-      events: activity.events,
+    return activity.handle(runId, {
       steer: (input) => this.steer(activity, input),
       stop: () => this.stop(activity),
-      waitForExit: (timeoutMs) => settledWithin(activity, timeoutMs),
-    };
+    });
   }
 
   private async steer(activity: Activity, input: SteerInput): Promise<SteerReceipt | undefined> {
@@ -577,7 +493,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     await activity.started;
     if (!activity.active) return;
     await Promise.all([activity.session.id, ...activity.working].map((id) => activity.session.interrupt(id)));
-    if (!await settledWithin(activity, this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS)) activity.complete('interrupted');
+    if (!await activity.settledWithin(this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS)) activity.complete('interrupted');
   }
 
   private connect(): Promise<Connection> {
@@ -854,14 +770,4 @@ export class OpenCodeAdapter implements AgentAdapter {
     }
     return where;
   }
-}
-
-function settledWithin(activity: Activity, timeoutMs: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), timeoutMs);
-    void activity.settled.then(() => {
-      clearTimeout(timer);
-      resolve(true);
-    });
-  });
 }
