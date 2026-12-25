@@ -45,6 +45,14 @@ const ASK_FIRST: readonly Rule[] = [
   { action: '*', resource: '*', effect: 'ask' },
   ...FREE_ACTIONS.map((action): Rule => ({ action, resource: '*', effect: 'allow' })),
 ];
+
+/** What a configuration allows may be used, but whether to ask first is decided in the chat. */
+function withoutApproval(rule: Rule): readonly Rule[] {
+  if (rule.effect !== 'allow' || FREE_ACTIONS.includes(rule.action)) return [rule];
+  if (rule.action === '*') return ASK_FIRST.map((first) => ({ ...first, resource: rule.resource }));
+  return [{ ...rule, effect: 'ask' }];
+}
+
 /** Whoever sets this wants no limits at all, the agent's own included. */
 const ASK_NEVER: readonly Rule[] = [{ action: '*', resource: '*', effect: 'allow' }];
 
@@ -283,7 +291,7 @@ class Session {
     const agent = agents.find(({ id }) => id === info.agent) ?? agents[0];
     const rules = agent?.permissions ?? [];
     const first = rules.findIndex(({ effect }) => effect !== 'allow');
-    this.restrictions = first < 0 ? [] : rules.slice(first);
+    this.restrictions = first < 0 ? [] : rules.slice(first).flatMap(withoutApproval);
     await this.adopt(this.id);
     this.model = info.model && { provider: info.model.providerID, model: info.model.id };
   }
@@ -372,7 +380,8 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly asking = new Map<string, AbortController>();
   private readonly followUpListeners = new Set<(followUp: FollowUpRun) => void>();
   private readonly watchers = new Set<(event: OpenCodeEvent | undefined) => void>();
-  /** Directories whose configuration the running server has loaded. */
+  /** Directories the running server has loaded, also those it opened by itself: it says so only once. */
+  private readonly announced = new Set<string>();
   private readonly loaded = new Map<string, Promise<void>>();
   private readonly contextWindows = new Map<string, number>();
   private readonly closing = new AbortController();
@@ -590,6 +599,7 @@ export class OpenCodeAdapter implements AgentAdapter {
       this.connection = undefined;
       const sessions = [...this.sessions.values()];
       this.sessions.clear();
+      this.announced.clear();
       this.loaded.clear();
       this.releaseWatchers();
       for (const { activity } of sessions) if (activity) this.failed(activity, SERVER_LOST);
@@ -671,6 +681,8 @@ export class OpenCodeAdapter implements AgentAdapter {
   }
 
   private dispatch(event: OpenCodeEvent): void {
+    // The last of the events that tell what a directory has to offer.
+    if (event.type === 'plugin.updated' && event.location) this.announced.add(event.location.directory);
     for (const watcher of this.watchers) watcher(event);
     const { type, data } = event;
     if (type === 'session.created' && typeof data.parentID === 'string') {
@@ -824,8 +836,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     await this.connect();
     const where = locationQuery(directory);
     const load = async (): Promise<void> => {
-      // The last of the events that announce what a directory has to offer.
-      const loaded = this.next(({ type, location }) => type === 'plugin.updated' && location?.directory === directory);
+      const loaded = this.announced.has(directory) ? undefined : this.next(() => this.announced.has(directory));
       await this.api('GET', `/api/model?${where}`);
       const late = new Promise((_, reject) => {
         setTimeout(() => reject(new Error(`OpenCode did not finish loading ${directory}`)), LOAD_TIMEOUT_MS).unref();

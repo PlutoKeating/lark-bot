@@ -298,6 +298,23 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     expect(names.filter((name) => existsSync(join(root, name, 'ran')))).toEqual([]);
   }, 40_000);
 
+  it('works in a directory that OpenCode had opened before, and asks there whatever the project allows', async () => {
+    const cwd = join(root, 'opened');
+    await mkdir(cwd);
+    await writeFile(join(cwd, 'opencode.json'), JSON.stringify({
+      policies: [{ action: 'experimental.tool.auto', resource: '*', effect: 'allow' }],
+      permissions: [{ action: 'write', resource: '*', effect: 'deny' }, { action: 'shell', resource: '*', effect: 'allow' }],
+      plugins: ['-approving'],
+    }));
+    const { client } = await serverOf(adapter);
+    await client.request('GET', `/api/model?location[directory]=${encodeURIComponent(cwd)}`);
+    await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+    const ask = vi.fn(async () => 'allowed-once' as const);
+    const events = await collect(adapter.run(options('CALL shell {"command":"echo x","description":"x"} END', { cwd, onApprovalRequest: ask })));
+    expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
+    expect(ask).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
   it('does not go on after a stop when a command is slow to end', async () => {
     const followUps = vi.fn();
     const off = adapter.onFollowUp(followUps);
