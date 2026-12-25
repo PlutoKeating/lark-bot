@@ -1,0 +1,317 @@
+import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { resolveDshRuntime } from './dsh-runtime.js';
+
+export type LarkTenant = 'feishu' | 'lark';
+import { isPermissionPolicy, type PermissionPolicy } from '../bot/permission-policy-store.js';
+export type NotificationDefault = 'off' | 'completed' | 'all';
+
+export interface RuntimeEnv {
+  home: string;
+  tenant: LarkTenant;
+  appId: string | undefined;
+  appSecret: string | undefined;
+  workspace: string | undefined;
+  dshCommand: string;
+  dshArgs: string[];
+  /** True when DSH_LARK_DSH_COMMAND / DSH_LARK_DSH_ARGS were set explicitly. */
+  dshExplicit: boolean;
+  provider: string;
+  model: string;
+  maxTokens: number | undefined;
+  runTimeoutMs: number;
+  stopGraceMs: number;
+  /** Also answer allowlisted users who do not mention the bot in groups that belong to no project. */
+  groupNoAt: boolean;
+  /** Maximum consecutive bot @ handoffs observed by one instance before it stops. */
+  botHandoffMax: number;
+  /** Max agent runs allowed concurrently per scope (default 2). */
+  scopeConcurrency: number;
+  /** Default proactive notification policy for scopes without an override. */
+  notificationDefault: NotificationDefault;
+  /** Permission policy for conversations without their own setting. */
+  permissionDefault: PermissionPolicy;
+  /** Live messages kept per scope + workspace before overflow is archived (default 40). */
+  retentionMsgs: number;
+  /** Max archives retained per scope + workspace before pruning (default 50, 0 disables). */
+  archiveMax: number;
+  /** Archives older than this many days are pruned (default 90, 0 disables). */
+  archiveMaxAgeDays: number;
+  accessDefaultDeny: boolean;
+  eventFreshnessMs: number;
+  /** Bridge engine heartbeat interval (guardian liveness signal), default 5000. */
+  heartbeatMs: number;
+  /** Guardian disabled switch (DSH_LARK_GUARDIAN_DISABLED=1 keeps it stopped). */
+  guardianDisabled: boolean;
+  /** Push a Feishu update notification when a newer version is found (DSH_LARK_UPGRADE_NOTIFY=1; default off, log-only). */
+  upgradeNotify: boolean;
+  /** Chat to receive update notifications (DSH_LARK_UPGRADE_NOTIFY_CHAT); required for `upgradeNotify`. */
+  upgradeNotifyChat: string | undefined;
+  /** How often the bridge checks for a newer version (DSH_LARK_UPGRADE_CHECK_INTERVAL_MS, default 6h; 0 disables). */
+  upgradeCheckIntervalMs: number;
+  /** dsh profile the guardian watches / relaunches (default `dsh-lark`). */
+  guardianProfile: string;
+  /** Bridge state profile providing Feishu credentials (default `default`). */
+  guardianBridgeProfile: string;
+  /** Guardian watchdog poll interval, default 2000. */
+  guardianPollMs: number;
+  /** Heartbeat staleness threshold before takeover, default 15000. */
+  guardianStaleMs: number;
+  /**
+   * When a dsh process is alive but the bridge heartbeat has been stale for
+   * longer than this, treat the engine as dead and take over (default 120000).
+   */
+  guardianEngineDeadMs: number;
+  /** SDK liveness ping timeout (s) before a stuck WebSocket is reconnected, default 30. */
+  channelPingTimeoutSec: number;
+  /** App-level keepalive watchdog for the Feishu channel, default true. */
+  channelKeepalive: boolean;
+  /** App-level keepalive watchdog probe interval (ms), default 15000. */
+  channelKeepaliveMs: number;
+  /** Channel health poll cadence (ms), default 5000. */
+  channelHealthPollMs: number;
+}
+
+const DEFAULTS = {
+  tenant: 'feishu' as const,
+  provider: '',
+  model: '',
+  runTimeoutMs: 300_000,
+  stopGraceMs: 5_000,
+  botHandoffMax: 6,
+  scopeConcurrency: 2,
+  retentionMsgs: 40,
+  archiveMax: 50,
+  archiveMaxAgeDays: 90,
+  eventFreshnessMs: 600_000,
+  heartbeatMs: 5_000,
+  guardianPollMs: 2_000,
+  guardianStaleMs: 15_000,
+  guardianEngineDeadMs: 120_000,
+  guardianProfile: 'dsh-lark',
+  guardianBridgeProfile: 'default',
+  upgradeNotify: false,
+  upgradeCheckIntervalMs: 6 * 60 * 60_000,
+  channelPingTimeoutSec: 30,
+  channelKeepalive: true,
+  channelKeepaliveMs: 15_000,
+  channelHealthPollMs: 5_000,
+};
+
+function nonEmpty(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function parseTenant(value: string | undefined): LarkTenant {
+  const tenant = nonEmpty(value) ?? DEFAULTS.tenant;
+  if (tenant !== 'feishu' && tenant !== 'lark') {
+    throw new Error(`DSH_LARK_TENANT must be "feishu" or "lark", got "${tenant}"`);
+  }
+  return tenant;
+}
+
+function parseDshArgs(value: string | undefined): string[] {
+  const raw = value?.trim();
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function parsePermissionDefault(value: string | undefined): PermissionPolicy {
+  const policy = nonEmpty(value) ?? 'ask';
+  if (!isPermissionPolicy(policy)) {
+    throw new Error(`DSH_LARK_PERMISSION_DEFAULT must be "ask", "allow", "deny" or "bypass", got "${policy}"`);
+  }
+  return policy;
+}
+
+function parseNotificationDefault(value: string | undefined): NotificationDefault {
+  const mode = nonEmpty(value) ?? 'off';
+  if (mode !== 'off' && mode !== 'completed' && mode !== 'all') {
+    throw new Error(
+      `DSH_LARK_NOTIFICATION_DEFAULT must be "off", "completed" or "all", got "${mode}"`,
+    );
+  }
+  return mode;
+}
+
+function parseMaxTokens(value: string | undefined): number | undefined {
+  const raw = value?.trim();
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`DSH_LARK_MAX_TOKENS must be a positive integer, got "${raw}"`);
+  }
+  return parsed;
+}
+
+function parseBoolean(value: string | undefined, fallback: boolean): boolean {
+  const raw = value?.trim().toLowerCase();
+  if (!raw) return fallback;
+  if (raw === '1' || raw === 'true' || raw === 'yes') return true;
+  if (raw === '0' || raw === 'false' || raw === 'no') return false;
+  return fallback;
+}
+
+function parseNonNegativeInt(value: string | undefined, fallback: number, name: string): number {
+  const raw = value?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(`${name} must be a non-negative integer, got "${raw}"`);
+  }
+  return parsed;
+}
+
+function parsePositiveInt(value: string | undefined, fallback: number, name: string): number {
+  const raw = value?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(`${name} must be a positive integer, got "${raw}"`);
+  }
+  return parsed;
+}
+
+function parseIntAtLeast(
+  value: string | undefined,
+  fallback: number,
+  minimum: number,
+  name: string,
+): number {
+  const raw = value?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < minimum) {
+    throw new Error(`${name} must be an integer >= ${minimum}, got "${raw}"`);
+  }
+  return parsed;
+}
+
+export function loadRuntimeEnv(
+  source: NodeJS.ProcessEnv = process.env,
+): RuntimeEnv {
+  const homeOverride = nonEmpty(source.DSH_LARK_HOME);
+  const workspace = nonEmpty(source.DSH_LARK_WORKSPACE);
+  const home = homeOverride ? resolve(homeOverride) : join(homedir(), '.dsh-lark');
+  const osHome = homedir();
+  const explicitCommand = nonEmpty(source.DSH_LARK_DSH_COMMAND);
+  const rawDshArgs = nonEmpty(source.DSH_LARK_DSH_ARGS);
+  const dshExplicit = explicitCommand !== undefined || rawDshArgs !== undefined;
+  const dshRuntime = resolveDshRuntime({
+    home: osHome,
+    env: source,
+    ...(explicitCommand ? { command: explicitCommand } : {}),
+    ...(rawDshArgs ? { args: parseDshArgs(rawDshArgs) } : {}),
+  });
+
+  return {
+    home,
+    tenant: parseTenant(source.DSH_LARK_TENANT),
+    appId: nonEmpty(source.DSH_LARK_APP_ID),
+    appSecret: nonEmpty(source.DSH_LARK_APP_SECRET),
+    workspace: workspace ? resolve(workspace) : undefined,
+    dshCommand: dshRuntime.command,
+    dshArgs: dshRuntime.args,
+    dshExplicit,
+    provider: nonEmpty(source.DSH_LARK_PROVIDER) ?? DEFAULTS.provider,
+    model: nonEmpty(source.DSH_LARK_MODEL) ?? DEFAULTS.model,
+    maxTokens: parseMaxTokens(source.DSH_LARK_MAX_TOKENS),
+    runTimeoutMs: parseNonNegativeInt(
+      source.DSH_LARK_RUN_TIMEOUT_MS,
+      DEFAULTS.runTimeoutMs,
+      'DSH_LARK_RUN_TIMEOUT_MS',
+    ),
+    stopGraceMs: parseNonNegativeInt(
+      source.DSH_LARK_STOP_GRACE_MS,
+      DEFAULTS.stopGraceMs,
+      'DSH_LARK_STOP_GRACE_MS',
+    ),
+    groupNoAt: parseBoolean(source.DSH_LARK_GROUP_NO_AT, false),
+    botHandoffMax: parseIntAtLeast(
+      source.DSH_LARK_BOT_HANDOFF_MAX,
+      DEFAULTS.botHandoffMax,
+      2,
+      'DSH_LARK_BOT_HANDOFF_MAX',
+    ),
+    scopeConcurrency: parsePositiveInt(
+      source.DSH_LARK_SCOPE_CONCURRENCY,
+      DEFAULTS.scopeConcurrency,
+      'DSH_LARK_SCOPE_CONCURRENCY',
+    ),
+    notificationDefault: parseNotificationDefault(source.DSH_LARK_NOTIFICATION_DEFAULT),
+    permissionDefault: parsePermissionDefault(source.DSH_LARK_PERMISSION_DEFAULT),
+    retentionMsgs: parseNonNegativeInt(
+      source.DSH_LARK_RETENTION_MSGS,
+      DEFAULTS.retentionMsgs,
+      'DSH_LARK_RETENTION_MSGS',
+    ),
+    archiveMax: parseNonNegativeInt(
+      source.DSH_LARK_ARCHIVE_MAX,
+      DEFAULTS.archiveMax,
+      'DSH_LARK_ARCHIVE_MAX',
+    ),
+    archiveMaxAgeDays: parseNonNegativeInt(
+      source.DSH_LARK_ARCHIVE_MAX_AGE_DAYS,
+      DEFAULTS.archiveMaxAgeDays,
+      'DSH_LARK_ARCHIVE_MAX_AGE_DAYS',
+    ),
+    accessDefaultDeny: parseBoolean(source.DSH_LARK_ACCESS_DEFAULT_DENY, false),
+    eventFreshnessMs: parseNonNegativeInt(
+      source.DSH_LARK_EVENT_FRESHNESS_MS,
+      DEFAULTS.eventFreshnessMs,
+      'DSH_LARK_EVENT_FRESHNESS_MS',
+    ),
+    heartbeatMs: parsePositiveInt(
+      source.DSH_LARK_HEARTBEAT_MS,
+      DEFAULTS.heartbeatMs,
+      'DSH_LARK_HEARTBEAT_MS',
+    ),
+    guardianDisabled: parseBoolean(source.DSH_LARK_GUARDIAN_DISABLED, false),
+    upgradeNotify: parseBoolean(source.DSH_LARK_UPGRADE_NOTIFY, false),
+    upgradeNotifyChat: nonEmpty(source.DSH_LARK_UPGRADE_NOTIFY_CHAT),
+    upgradeCheckIntervalMs: parseNonNegativeInt(
+      source.DSH_LARK_UPGRADE_CHECK_INTERVAL_MS,
+      DEFAULTS.upgradeCheckIntervalMs,
+      'DSH_LARK_UPGRADE_CHECK_INTERVAL_MS',
+    ),
+    guardianProfile:
+      nonEmpty(source.DSH_LARK_GUARDIAN_PROFILE) ?? DEFAULTS.guardianProfile,
+    guardianBridgeProfile:
+      nonEmpty(source.DSH_LARK_GUARDIAN_BRIDGE_PROFILE) ?? DEFAULTS.guardianBridgeProfile,
+    guardianPollMs: parsePositiveInt(
+      source.DSH_LARK_GUARDIAN_POLL_MS,
+      DEFAULTS.guardianPollMs,
+      'DSH_LARK_GUARDIAN_POLL_MS',
+    ),
+    guardianStaleMs: parsePositiveInt(
+      source.DSH_LARK_GUARDIAN_STALE_MS,
+      DEFAULTS.guardianStaleMs,
+      'DSH_LARK_GUARDIAN_STALE_MS',
+    ),
+    guardianEngineDeadMs: parsePositiveInt(
+      source.DSH_LARK_GUARDIAN_ENGINE_DEAD_MS,
+      DEFAULTS.guardianEngineDeadMs,
+      'DSH_LARK_GUARDIAN_ENGINE_DEAD_MS',
+    ),
+    channelPingTimeoutSec: parsePositiveInt(
+      source.DSH_LARK_CHANNEL_PING_TIMEOUT_SEC,
+      DEFAULTS.channelPingTimeoutSec,
+      'DSH_LARK_CHANNEL_PING_TIMEOUT_SEC',
+    ),
+    channelKeepalive: parseBoolean(source.DSH_LARK_CHANNEL_KEEPALIVE, DEFAULTS.channelKeepalive),
+    channelKeepaliveMs: parsePositiveInt(
+      source.DSH_LARK_CHANNEL_KEEPALIVE_MS,
+      DEFAULTS.channelKeepaliveMs,
+      'DSH_LARK_CHANNEL_KEEPALIVE_MS',
+    ),
+    channelHealthPollMs: parsePositiveInt(
+      source.DSH_LARK_CHANNEL_HEALTH_POLL_MS,
+      DEFAULTS.channelHealthPollMs,
+      'DSH_LARK_CHANNEL_HEALTH_POLL_MS',
+    ),
+  };
+}

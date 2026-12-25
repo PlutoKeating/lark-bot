@@ -1,0 +1,57 @@
+# ============================================================
+# Node.js / TypeScript
+# ============================================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# Build output
+dist/
+build/
+out/
+*.tsbuildinfo
+.esbuild/
+
+# Environment & secrets — never commit credentials
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# ============================================================
+# Runtime state (dsh / agent / bridge local sessions)
+# ============================================================
+.dsh/
+.state/
+.sessions/
+:memory:
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# ============================================================
+# OS / editor noise
+# ============================================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.*.tmp
+.vscode/
+.idea/
+
+# 待发布的 npm 安装包（publish-dual-packages.mjs --pack-dir 的输出）
+release-artifacts/
