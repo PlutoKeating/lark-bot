@@ -27,7 +27,7 @@ export async function writeFileAtomic(
 const LOCK_TIMEOUT_MS = 10_000;
 
 /**
- * Cross-process writer lock shared with dsh: an exclusive `<file>.lock` sibling
+ * Cross-process writer lock: an exclusive `<file>.lock` sibling
  * holding the owner's pid. A lock whose owner has exited is taken over.
  */
 export async function withFileLock<T>(filename: string, operation: () => Promise<T>): Promise<T> {

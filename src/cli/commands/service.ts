@@ -1,12 +1,6 @@
 import { spawn } from 'node:child_process';
 import { loadRuntimeEnv } from '../../config/env.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
-import {
-  channelHealthLabel,
-  heartbeatAgeMs,
-  readHeartbeat,
-  type HeartbeatChannelSnapshot,
-} from '../../guardian/heartbeat.js';
 import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
 
@@ -27,30 +21,22 @@ export interface ServiceCommandOptions {
 
 export interface ServiceCommandDeps {
   manager?: ServiceManager;
-  version?: string;
   output?: (text: string) => void;
   followLog?: (path: string, lines: number) => Promise<void>;
-  heartbeatAge?: () => Promise<number | undefined>;
-  heartbeatChannel?: () => Promise<HeartbeatChannelSnapshot | undefined>;
 }
 
-function managerFor(options: ServiceCommandOptions, version: string): ServiceManager {
+function managerFor(options: ServiceCommandOptions): ServiceManager {
   const env = loadRuntimeEnv(process.env);
   return new ServiceManager({
-    profile: options.profile ?? 'dsh-lark',
+    ...(options.profile ? { profile: options.profile } : {}),
     env: process.env,
     paths: resolveAppPaths(env.home),
-    version,
   });
 }
 
-export function formatServiceStatus(
-  status: ServiceStatus,
-  heartbeatAge: number | undefined,
-  channel?: HeartbeatChannelSnapshot | undefined,
-): string {
+export function formatServiceStatus(status: ServiceStatus): string {
   return [
-    'dsh-lark-bot 正常引擎服务',
+    'lark-bot 后台服务',
     `  name:      ${status.name}`,
     `  platform:  ${status.platform}`,
     `  installed: ${status.installed ? '是' : '否'}`,
@@ -59,31 +45,7 @@ export function formatServiceStatus(
     `  detail:    ${status.detail}`,
     `  pid:       ${status.pid ?? '-'}`,
     `  restarts:  ${status.restarts ?? '-'}`,
-    `  heartbeat: ${heartbeatAge === undefined ? '暂无' : `${heartbeatAge}ms`}`,
-    `  channel:   ${channelHealthLabel(channel)}`,
   ].join('\n');
-}
-
-async function heartbeatAge(): Promise<number | undefined> {
-  const env = loadRuntimeEnv(process.env);
-  const file = resolveAppPaths(env.home).profilePath(
-    env.guardianBridgeProfile,
-    'guardian',
-    'heartbeat.json',
-  );
-  const heartbeat = await readHeartbeat(file);
-  return heartbeat ? heartbeatAgeMs(heartbeat) : undefined;
-}
-
-async function heartbeatChannel(): Promise<HeartbeatChannelSnapshot | undefined> {
-  const env = loadRuntimeEnv(process.env);
-  const file = resolveAppPaths(env.home).profilePath(
-    env.guardianBridgeProfile,
-    'guardian',
-    'heartbeat.json',
-  );
-  const heartbeat = await readHeartbeat(file);
-  return heartbeat?.channel;
 }
 
 export async function runServiceCommand(
@@ -91,7 +53,7 @@ export async function runServiceCommand(
   options: ServiceCommandOptions = {},
   deps: ServiceCommandDeps = {},
 ): Promise<void> {
-  const manager = deps.manager ?? managerFor(options, deps.version ?? '0.0.0');
+  const manager = deps.manager ?? managerFor(options);
   const output = deps.output ?? ((text: string) => process.stdout.write(text));
   try {
     if (action === 'logs') {
@@ -111,11 +73,7 @@ export async function runServiceCommand(
             : action === 'stop' ? await manager.stop()
               : action === 'uninstall' ? await manager.uninstall()
                 : await manager.status();
-    const [age, channel] = await Promise.all([
-      (deps.heartbeatAge ?? heartbeatAge)(),
-      (deps.heartbeatChannel ?? heartbeatChannel)(),
-    ]);
-    output(`${formatServiceStatus(status, age, channel)}\n`);
+    output(`${formatServiceStatus(status)}\n`);
     if (
       (action === 'install' || action === 'start' || action === 'restart') &&
       status.state !== 'running'

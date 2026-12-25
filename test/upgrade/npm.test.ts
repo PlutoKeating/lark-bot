@@ -10,27 +10,26 @@ describe('npmRoutes', () => {
   });
 
   it('stays on the pinned registry', () => {
-    for (const { registryArgs } of npmRoutes({ DSH_LARK_UPGRADE_REGISTRY: ' https://mirror.test ' })) {
+    for (const { registryArgs } of npmRoutes({ LARK_BOT_UPGRADE_REGISTRY: ' https://mirror.test ' })) {
       expect(registryArgs).toEqual(['--registry', 'https://mirror.test']);
     }
   });
 
   it('gives npm the remembered proxy, and does without it at last', () => {
-    const [first, second, last] = npmRoutes({ DSH_LARK_UPGRADE_PROXY: 'http://127.0.0.1:1' });
+    const [first, second, last] = npmRoutes({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:1' });
     for (const route of [first, second]) {
-      expect(route?.env).toMatchObject({ npm_config_https_proxy: 'http://127.0.0.1:1', pnpm_config_https_proxy: 'http://127.0.0.1:1' });
+      expect(route?.env).toMatchObject({ npm_config_https_proxy: 'http://127.0.0.1:1' });
       expect(route?.env).not.toHaveProperty('HTTPS_PROXY');
     }
-    expect(second?.env).toMatchObject({ pnpm_config_registry: 'https://registry.npmjs.org' });
-    expect(last?.env).toEqual({ DSH_LARK_UPGRADE_PROXY: 'http://127.0.0.1:1' });
+    expect(last?.env).toEqual({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:1' });
   });
 });
 
 describe('npmCommand', () => {
-  it('avoids the .cmd shims Node refuses to spawn on Windows', () => {
-    expect(npmCommand('npx', 'linux', '/usr/bin/node')).toEqual({ command: 'npx', prefix: [] });
-    expect(npmCommand('npx', 'win32', '/node/node.exe')).toEqual({
-      command: '/node/node.exe', prefix: [join('/node', 'node_modules', 'npm', 'bin', 'npx-cli.js')],
+  it('avoids the .cmd shim Node refuses to spawn on Windows', () => {
+    expect(npmCommand('linux', '/usr/bin/node')).toEqual({ command: 'npm', prefix: [] });
+    expect(npmCommand('win32', '/node/node.exe')).toEqual({
+      command: '/node/node.exe', prefix: [join('/node', 'node_modules', 'npm', 'bin', 'npm-cli.js')],
     });
   });
 });

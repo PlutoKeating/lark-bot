@@ -4,58 +4,25 @@ import { sanitizeServicePath } from '../platform/path.js';
 import { runCommand } from './command.js';
 import type { CommandRunner } from './types.js';
 
-const EXTRA_KEYS = ['PATH', 'HOME', 'DEEPSEEK_API_KEY', 'DSH_HOME'] as const;
-const INTERNAL_KEYS = new Set([
-  'DSH_LARK_NOTIFY_URL',
-  'DSH_LARK_ASK_URL',
-  'DSH_LARK_PLAN_URL',
-  'DSH_LARK_APPROVAL_URL',
-  'DSH_LARK_FILE_URL',
-  'DSH_LARK_SECRET_URL',
-  'DSH_LARK_CONFIGURE_URL',
-  'DSH_LARK_NOTIFY_TOKEN',
-  'DSH_LARK_UPDATE_WORKER',
-  'DSH_LARK_LIVE_CHANNEL_UPGRADE',
-  'DSH_LARK_LIVE_UPGRADE_PROFILE',
-  'DSH_LARK_E2E',
-  'DSH_LARK_E2E_HOME',
-]);
+const EXTRA_KEYS: readonly string[] = ['PATH', 'HOME'];
+/** Belongs to one command, not to the service. */
+const TRANSIENT_KEYS: readonly string[] = ['LARK_BOT_SETUP_PACKAGE'];
 
+/** What the service needs from the shell that installs it, on top of what it already had. */
 export function snapshotServiceEnv(
   source: NodeJS.ProcessEnv = process.env,
-  extraKeys: readonly string[] = [],
   inherited: NodeJS.ProcessEnv = {},
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  const updateWorker = source.DSH_LARK_UPDATE_WORKER === '1';
-  for (const candidate of [inherited, source]) {
-    for (const [key, value] of Object.entries(candidate)) {
-      if (value === undefined) continue;
-      if (INTERNAL_KEYS.has(key)) continue;
-      // npx prepends its private cache/cwd bins to PATH. During an in-channel
-      // update, retain the previously installed service PATH instead.
-      if (key === 'PATH' && candidate === source && updateWorker && inherited.PATH) continue;
-      if (
-        key.startsWith('DSH_LARK_') ||
-        (EXTRA_KEYS as readonly string[]).includes(key) ||
-        extraKeys.includes(key)
-      ) {
-        env[key] = value;
-      }
-    }
+  for (const [key, value] of [...Object.entries(inherited), ...Object.entries(source)]) {
+    if (value === undefined || TRANSIENT_KEYS.includes(key)) continue;
+    if (key.startsWith('LARK_BOT_') || EXTRA_KEYS.includes(key)) env[key] = value;
   }
   // `/upgrade` downloads the way the installation did. Only npm gets the proxy:
   // the Feishu connection must not depend on it.
   const proxy = source.HTTPS_PROXY || source.https_proxy || source.HTTP_PROXY || source.http_proxy;
-  if (proxy && !source.DSH_LARK_UPGRADE_PROXY) env.DSH_LARK_UPGRADE_PROXY = proxy;
-  // PATH came from the invoking shell. npx prepends its private cache bin and
-  // npm synthesises cwd-walk bins that pin an ephemeral plugin version into the
-  // managed service, so sanitize it exactly like the guardian unit (issue #111
-  // / #102). Runs after the update-worker special-case above, so the preserved
-  // inherited PATH is also stabilized.
-  if (typeof env.PATH === 'string' && env.PATH.length > 0) {
-    env.PATH = sanitizeServicePath(process.execPath, env.PATH);
-  }
+  if (proxy && !source.LARK_BOT_UPGRADE_PROXY) env.LARK_BOT_UPGRADE_PROXY = proxy;
+  if (env.PATH) env.PATH = sanitizeServicePath(process.execPath, env.PATH);
   return env;
 }
 

@@ -6,7 +6,7 @@ import { writeFileAtomic } from '../../src/platform/atomic-write.js';
 
 describe('writeFileAtomic', () => {
   it('creates parent directories and writes the file', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-atomic-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-atomic-'));
     const target = join(root, 'nested', 'state.json');
 
     try {

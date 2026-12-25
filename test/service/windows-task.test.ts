@@ -8,15 +8,14 @@ import type { CommandRunner, ServiceSpec } from '../../src/service/types.js';
 
 function makeSpec(): ServiceSpec {
   return {
-    serviceName: 'dsh-lark-bot',
-    label: 'io.dsh-lark-bot',
+    serviceName: 'lark-bot',
+    label: 'io.lark-bot',
     profile: 'default',
     nodePath: 'C:\\Program Files\\nodejs\\node.exe',
-    cliJsPath: 'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\dsh-lark-bot\\dist\\cli.js',
-    dshBin: 'C:\\Users\\me\\dsh.js',
-    envFile: 'C:\\Users\\me\\.dsh-lark\\service\\service.env',
-    logFile: 'C:\\Users\\me\\.dsh-lark\\profiles\\default\\logs\\bot.log',
-    env: { DEEPSEEK_API_KEY: 'sk-secret' },
+    cliJsPath: 'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\lark-bot\\dist\\cli.js',
+    envFile: 'C:\\Users\\me\\.lark-bot\\service\\service.env',
+    logFile: 'C:\\Users\\me\\.lark-bot\\profiles\\default\\logs\\bot.log',
+    env: { LARK_BOT_APP_SECRET: 'sk-secret' },
   };
 }
 
@@ -30,9 +29,9 @@ describe('buildScheduledTaskScript', () => {
     // `/s` strips exactly the outer pair of quotes and keeps the ones around paths with spaces.
     expect(script).toContain(`-Argument ('/d /v:on /s /c "' + $command + '"')`);
     expect(script).toContain(`$command = 'set "PATH=C:\\Program Files\\nodejs;!PATH!"&& node "C:\\`);
-    expect(script).toContain(`dist\\cli.js" "service-run" "--profile" "default"`);
-    // The working directory must outlive the Node version that installed the task.
-    expect(script).toContain(`$workDir = 'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\dsh-lark-bot\\dist'`);
+    expect(script).toContain(`dist\\cli.js" "start" "--profile" "default"`);
+    // The working directory must outlive the installed package, which an update replaces.
+    expect(script).toContain(`$workDir = 'C:\\Users\\me\\.lark-bot\\service'`);
     expect(script).toContain('Register-ScheduledTask');
     expect(script).toContain('Start-ScheduledTask');
   });
@@ -48,7 +47,7 @@ describe('buildScheduledTaskScript', () => {
   it('ends the bot below the task before the task starts again', () => {
     for (const action of ['install', 'restart'] as const) {
       const script = buildScheduledTaskScript(action, makeSpec());
-      expect(script).toContain(`$envFile = 'C:\\Users\\me\\.dsh-lark\\service\\service.env'`);
+      expect(script).toContain(`$envFile = 'C:\\Users\\me\\.lark-bot\\service\\service.env'`);
       expect(script.indexOf('Stop-Process')).toBeGreaterThan(script.indexOf('Stop-ScheduledTask'));
       expect(script.lastIndexOf('Start-ScheduledTask')).toBeGreaterThan(script.indexOf('Wait-Process'));
     }
