@@ -3,8 +3,7 @@ import { bilingualMarkdown, localizedCard } from '../../src/card/i18n.js';
 import { renderQuestionCard } from '../../src/card/question-card.js';
 import { renderStatusCard } from '../../src/card/status-card.js';
 import { renderApprovalCard } from '../../src/card/approval-card.js';
-import { renderPlanApprovalCard } from '../../src/card/plan-approval-card.js';
-import { configEnglish, renderConfigHubCard } from '../../src/card/config-cards.js';
+import { renderModelCard } from '../../src/card/model-cards.js';
 
 describe('card i18n', () => {
   it('renders one Card 2.0 payload with per-viewer Chinese and English bodies', () => {
@@ -59,22 +58,19 @@ describe('card i18n', () => {
   });
 
   it('supports a process-level language preference for plain Markdown', () => {
-    const previous = process.env.DSH_LARK_REPLY_LANG;
+    const previous = process.env.LARK_BOT_REPLY_LANG;
     try {
-      process.env.DSH_LARK_REPLY_LANG = 'zh';
+      process.env.LARK_BOT_REPLY_LANG = 'zh';
       expect(bilingualMarkdown('中文', 'English')).toBe('中文');
-      process.env.DSH_LARK_REPLY_LANG = 'en';
+      process.env.LARK_BOT_REPLY_LANG = 'en';
       expect(bilingualMarkdown('中文', 'English')).toBe('English');
     } finally {
-      if (previous === undefined) delete process.env.DSH_LARK_REPLY_LANG;
-      else process.env.DSH_LARK_REPLY_LANG = previous;
+      if (previous === undefined) delete process.env.LARK_BOT_REPLY_LANG;
+      else process.env.LARK_BOT_REPLY_LANG = previous;
     }
   });
 
-  it('translates only fixed config chrome and preserves dynamic values', () => {
-    expect(configEnglish('Provider：`显示名称`')).toBe('Provider: `显示名称`');
-    expect(configEnglish('显示名称')).toBe('Display name');
-
+  it('translates only its own words and preserves dynamic values', () => {
     const card = renderQuestionCard({
       task: { cwd: '/repo' }, id: 'q-dynamic', kind: 'single', question: '选哪个？', options: ['保持原样'],
     }) as Record<string, any>;
@@ -93,7 +89,7 @@ describe('card i18n', () => {
     const cards = [
       renderStatusCard({
         scope: 'chat-1', isolation: 'group', directory: '/repo', model: 'm', running: 0, queued: 0,
-        pending: { approvals: 0, questions: 0, plans: 0 }, permission: 'ask',
+        pending: { approvals: 0, questions: 0 }, permission: 'ask',
       }),
       renderQuestionCard({ task: { cwd: '/repo' }, id: 'q1', kind: 'text', question: 'Keep this?' }),
       renderApprovalCard({
@@ -102,8 +98,7 @@ describe('card i18n', () => {
           { optionId: 'no', name: '拒绝', kind: 'reject_once' },
         ],
       }),
-      renderPlanApprovalCard({ task: { cwd: '/repo' }, summary: 's', id: 'p1', actionScope: 'chat-1' }),
-      renderConfigHubCard({ providers: [], defaultSelection: undefined, currentModel: 'm', currentSelection: 'p/m' }),
+      renderModelCard({ providers: [], current: undefined, currentName: 'm', defaultModel: undefined, canConnect: true }),
     ] as Array<Record<string, any>>;
 
     for (const card of cards) {

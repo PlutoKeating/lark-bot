@@ -15,85 +15,54 @@ import {
 const NODE_BIN_DIR = dirname(process.execPath);
 
 describe('snapshotServiceEnv', () => {
-  it('captures DSH_LARK_* variables and essential runtime keys', () => {
+  it('captures LARK_BOT_* variables and essential runtime keys', () => {
     const env = snapshotServiceEnv({
-      DSH_LARK_ADAPTER: 'sdk',
-      DSH_LARK_MODEL: 'deepseek-v4-flash',
-      DEEPSEEK_API_KEY: 'sk-test-secret',
+      LARK_BOT_AGENT: 'opencode',
+      LARK_BOT_MODEL: 'vendor/model-a',
       PATH: '/usr/local/bin:/usr/bin',
       HOME: '/home/user',
-      DSH_HOME: '/home/user/.dsh',
       UNRELATED: 'ignored',
     });
 
     expect(env).toEqual({
-      DSH_LARK_ADAPTER: 'sdk',
-      DSH_LARK_MODEL: 'deepseek-v4-flash',
-      DEEPSEEK_API_KEY: 'sk-test-secret',
+      LARK_BOT_AGENT: 'opencode',
+      LARK_BOT_MODEL: 'vendor/model-a',
       PATH: `${NODE_BIN_DIR}:/usr/local/bin:/usr/bin`,
       HOME: '/home/user',
-      DSH_HOME: '/home/user/.dsh',
     });
   });
 
   it('remembers the proxy of the installation for upgrades only', () => {
     const installed = snapshotServiceEnv({ https_proxy: 'http://127.0.0.1:1' });
-    expect(installed).toEqual({ DSH_LARK_UPGRADE_PROXY: 'http://127.0.0.1:1' });
-    expect(snapshotServiceEnv({}, [], installed)).toEqual(installed);
-    expect(snapshotServiceEnv({ HTTPS_PROXY: 'http://127.0.0.1:2' }, [], installed))
-      .toEqual({ DSH_LARK_UPGRADE_PROXY: 'http://127.0.0.1:2' });
-  });
-
-  it('captures configured provider credential keys without broad env leakage', () => {
-    const env = snapshotServiceEnv(
-      { CUSTOM_PROVIDER_TOKEN: 'secret', UNRELATED_SECRET: 'nope' },
-      ['CUSTOM_PROVIDER_TOKEN'],
-    );
-    expect(env).toEqual({ CUSTOM_PROVIDER_TOKEN: 'secret' });
+    expect(installed).toEqual({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:1' });
+    expect(snapshotServiceEnv({}, installed)).toEqual(installed);
+    expect(snapshotServiceEnv({ HTTPS_PROXY: 'http://127.0.0.1:2' }, installed))
+      .toEqual({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:2' });
   });
 
   it('preserves existing managed values unless the current shell overrides them', () => {
     const env = snapshotServiceEnv(
-      { DSH_LARK_MODEL: 'shell-model', PATH: '/usr/bin' },
-      [],
+      { LARK_BOT_MODEL: 'shell-model', PATH: '/usr/bin' },
       {
-        DSH_LARK_PROVIDER: 'deepseek-official',
-        DSH_LARK_MODEL: 'saved-model',
+        LARK_BOT_AGENT: 'opencode',
+        LARK_BOT_MODEL: 'saved-model',
         UNRELATED_SECRET: 'do-not-retain',
       },
     );
 
     expect(env).toEqual({
-      DSH_LARK_PROVIDER: 'deepseek-official',
-      DSH_LARK_MODEL: 'shell-model',
+      LARK_BOT_AGENT: 'opencode',
+      LARK_BOT_MODEL: 'shell-model',
       PATH: `${NODE_BIN_DIR}:/usr/bin`,
     });
   });
 
-  it('does not persist bridge callback secrets or update-worker internals', () => {
-    const env = snapshotServiceEnv({
-      DSH_LARK_ADAPTER: 'sdk',
-      DSH_LARK_NOTIFY_URL: 'http://127.0.0.1:1234/notify',
-      DSH_LARK_ASK_URL: 'http://127.0.0.1:1234/ask',
-      DSH_LARK_NOTIFY_TOKEN: 'ephemeral-secret',
-      DSH_LARK_UPDATE_WORKER: '1',
-    });
-    expect(env).toEqual({ DSH_LARK_ADAPTER: 'sdk' });
+  it('leaves out what belongs to a single command', () => {
+    expect(snapshotServiceEnv({ LARK_BOT_AGENT: 'opencode', LARK_BOT_SETUP_PACKAGE: '/tmp/lark-bot.tgz' }))
+      .toEqual({ LARK_BOT_AGENT: 'opencode' });
   });
 
-  it('keeps the stable inherited PATH when restarted by an update worker', () => {
-    const env = snapshotServiceEnv(
-      { DSH_LARK_UPDATE_WORKER: '1', PATH: '/tmp/update-worker/node_modules/.bin:/usr/bin' },
-      [],
-      { PATH: '/home/user/.local/bin:/usr/bin', DSH_LARK_MODEL: 'saved-model' },
-    );
-    expect(env).toEqual({
-      PATH: `${NODE_BIN_DIR}:/home/user/.local/bin:/usr/bin`,
-      DSH_LARK_MODEL: 'saved-model',
-    });
-  });
-
-  it('strips npx / node_modules/.bin from the snapshotted PATH (issue #111)', () => {
+  it('strips npx / node_modules/.bin from the snapshotted PATH', () => {
     const env = snapshotServiceEnv({
       PATH: [
         '/home/user/.npm/_npx/abc123/node_modules/.bin',
@@ -119,7 +88,7 @@ describe('snapshotServiceEnv', () => {
 
 describe('writeServiceEnv', () => {
   it('writes credential snapshots with owner-only permissions', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-service-env-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-service-env-'));
     const file = join(root, 'service.env');
     try {
       await writeServiceEnv(file, { PROVIDER_TOKEN: 'secret' });
@@ -132,7 +101,7 @@ describe('writeServiceEnv', () => {
   it('replaces inherited Windows ACLs with current-user access', async () => {
     const calls: Array<{ command: string; args: string[] }> = [];
     await secureWindowsServiceEnv(
-      'C:\\Users\\me\\.dsh-lark\\service\\default.env',
+      'C:\\Users\\me\\.lark-bot\\service\\default.env',
       async (command, args) => {
         calls.push({ command, args: [...args] });
         if (command === 'whoami.exe') {
@@ -163,14 +132,14 @@ describe('formatEnvFile / parseEnvFile', () => {
   it('round-trips values containing spaces, quotes and backslashes', () => {
     const env = {
       PATH: '/home/user/.local/share/pnpm:/usr/bin',
-      DSH_LARK_MODEL: 'deepseek-v4-flash',
-      DSH_LARK_WORKSPACE: 'C:\\Users\\name with spaces',
+      LARK_BOT_MODEL: 'vendor/model-a',
+      LARK_BOT_WORKSPACE: 'C:\\Users\\name with spaces',
     };
     const parsed = parseEnvFile(formatEnvFile(env));
     expect(parsed).toEqual(env);
   });
 
   it('rejects newlines in values', () => {
-    expect(() => formatEnvFile({ DSH_LARK_MODEL: 'a\nb' })).toThrow(/newline/);
+    expect(() => formatEnvFile({ LARK_BOT_MODEL: 'a\nb' })).toThrow(/newline/);
   });
 });

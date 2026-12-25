@@ -6,7 +6,6 @@ import type { LarkTenant } from './env.js';
 
 export interface ProfileConfig {
   schemaVersion: 1;
-  agentKind: 'dsh';
   tenant: LarkTenant;
   accounts: {
     appId: string;
@@ -118,7 +117,6 @@ export class ConfigStore {
       const existing = data.profiles[name];
       const profile: ProfileConfig = {
         schemaVersion: 1,
-        agentKind: 'dsh',
         tenant: input.tenant,
         accounts: {
           appId: input.appId,

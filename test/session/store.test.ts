@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,9 +6,9 @@ import { SessionStore } from '../../src/session/store.js';
 
 describe('SessionStore', () => {
   it('resolves a live session id back to its scope', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-session-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-session-'));
     try {
-      const store = new SessionStore(join(root, 'sessions.json'));
+      const store = new SessionStore(join(root, 'sessions.json'), 'opencode');
       store.set('chat-a', 'session-1', '/tmp/project-a');
       store.set('chat-b', 'session-2', '/tmp/project-b');
       expect(store.scopeForSession('session-1')).toBe('chat-a');
@@ -24,16 +24,16 @@ describe('SessionStore', () => {
   });
 
   it('persists and restores session bindings', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-session-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-session-'));
     const path = join(root, 'sessions.json');
 
     try {
-      const store = new SessionStore(path);
+      const store = new SessionStore(path, 'opencode');
       store.set('chat-a', 'session-1', '/tmp/project-a');
       store.recordExchange('chat-a', '/tmp/project-a', ['hello'], 'hi there');
       await store.flush();
 
-      const reloaded = new SessionStore(path);
+      const reloaded = new SessionStore(path, 'opencode');
       await reloaded.load();
 
       expect(reloaded.resumeFor('chat-a', '/tmp/project-a')).toBe('session-1');
@@ -48,11 +48,11 @@ describe('SessionStore', () => {
   });
 
   it('clears the native session binding while keeping the transcript', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-session-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-session-'));
     const path = join(root, 'sessions.json');
 
     try {
-      const store = new SessionStore(path);
+      const store = new SessionStore(path, 'opencode');
       store.set('chat-a', 'session-1', '/tmp/project-a');
       store.recordExchange('chat-a', '/tmp/project-a', ['hello'], 'hi there');
       await store.flush();
@@ -66,7 +66,7 @@ describe('SessionStore', () => {
         { role: 'assistant', content: 'hi there' },
       ]);
 
-      const reloaded = new SessionStore(path);
+      const reloaded = new SessionStore(path, 'opencode');
       await reloaded.load();
       expect(reloaded.resumeFor('chat-a', '/tmp/project-a')).toBeUndefined();
       expect(reloaded.historyFor('chat-a', '/tmp/project-a')).toHaveLength(2);
@@ -76,11 +76,11 @@ describe('SessionStore', () => {
   });
 
   it('persists cumulative token metrics and clears them with the session', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-session-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-session-'));
     const path = join(root, 'sessions.json');
 
     try {
-      const store = new SessionStore(path);
+      const store = new SessionStore(path, 'opencode');
       store.set('chat-a', 'session-1', '/tmp/project-a');
       store.recordUsage('chat-a', '/tmp/project-a', {
         inputTokens: 10,
@@ -106,7 +106,7 @@ describe('SessionStore', () => {
       });
       await store.flush();
 
-      const reloaded = new SessionStore(path);
+      const reloaded = new SessionStore(path, 'opencode');
       await reloaded.load();
       expect(reloaded.metricsFor('chat-a', '/tmp/project-a', {
         sessionId: 'session-1',
@@ -149,12 +149,12 @@ describe('SessionStore', () => {
   });
 
   it('archives overflow beyond the retention window', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-session-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-session-'));
     const path = join(root, 'sessions.json');
     const archived: unknown[] = [];
 
     try {
-      const store = new SessionStore(path);
+      const store = new SessionStore(path, 'opencode');
       store.recordExchange('chat-a', '/tmp/project', ['one'], 'r1', {
         retention: 2,
         onArchive: (overflow) => {
@@ -183,10 +183,10 @@ describe('SessionStore', () => {
   });
 
   it('keeps independent sessions and metrics when one scope switches workspaces', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-session-workspaces-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-session-workspaces-'));
     const path = join(root, 'sessions.json');
     try {
-      const store = new SessionStore(path);
+      const store = new SessionStore(path, 'opencode');
       store.set('chat-a', 'session-a', '/tmp/project-a');
       store.recordExchange('chat-a', '/tmp/project-a', ['question a'], 'answer a');
       store.recordUsage('chat-a', '/tmp/project-a', { inputTokens: 10 });
@@ -195,7 +195,7 @@ describe('SessionStore', () => {
       store.recordUsage('chat-a', '/tmp/project-b', { inputTokens: 20 });
       await store.flush();
 
-      const reloaded = new SessionStore(path);
+      const reloaded = new SessionStore(path, 'opencode');
       await reloaded.load();
       expect(reloaded.resumeFor('chat-a', '/tmp/project-a')).toBe('session-a');
       expect(reloaded.resumeFor('chat-a', '/tmp/project-b')).toBe('session-b');
@@ -213,23 +213,33 @@ describe('SessionStore', () => {
     }
   });
 
-  it('sets a file from before v0.16.0 aside instead of overwriting it', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-session-old-'));
+  it('starts a new session with another agent and keeps the transcript', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-session-agent-'));
     const path = join(root, 'sessions.json');
     try {
-      const old = JSON.stringify({ chats: { 'chat-a': { sessionId: 's', cwd: '/tmp/a', messages: [] } } });
-      await writeFile(path, old);
-      const store = new SessionStore(path);
-      await store.load();
-      expect(store.resumeFor('chat-a', '/tmp/a')).toBeUndefined();
-      expect(await readFile(`${path}.v1.bak`, 'utf8')).toBe(old);
+      const first = new SessionStore(path, 'opencode');
+      first.set('chat-a', 'session-1', '/tmp/a');
+      first.recordExchange('chat-a', '/tmp/a', ['question'], 'answer');
+      await first.flush();
+
+      const second = new SessionStore(path, 'other');
+      await second.load();
+      expect(second.resumeFor('chat-a', '/tmp/a')).toBeUndefined();
+      expect(second.historyFor('chat-a', '/tmp/a')).toHaveLength(2);
+      second.set('chat-a', 'session-2', '/tmp/a');
+      expect(second.resumeFor('chat-a', '/tmp/a')).toBe('session-2');
+      await second.flush();
+
+      const back = new SessionStore(path, 'opencode');
+      await back.load();
+      expect(back.resumeFor('chat-a', '/tmp/a')).toBeUndefined();
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
 
   it('keeps an interrupted request without trimming the transcript or repeating a recorded one', () => {
-    const store = new SessionStore(':memory:');
+    const store = new SessionStore(':memory:', 'opencode');
     for (let index = 0; index < 60; index += 1) store.recordExchange('c', '/w', [`q${index}`], `a${index}`, { retention: 0 });
     store.recordUnanswered('c', '/w', 'q59');
     expect(store.historyFor('c', '/w')).toHaveLength(120);

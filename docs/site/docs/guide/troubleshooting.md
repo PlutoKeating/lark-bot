@@ -1,6 +1,6 @@
 ---
 title: 排障与常见问题
-description: 机器人没反应、按钮点不动、dsh 起不来时怎么办。
+description: 机器人没反应、按钮点不动、模型报错时怎么办。
 ---
 
 # 排障与常见问题
@@ -12,32 +12,21 @@ description: 机器人没反应、按钮点不动、dsh 起不来时怎么办。
 在运行机器人的电脑上执行：
 
 ```bash
-npx dsh-lark-bot@latest doctor
+npx lark-bot@latest doctor
 ```
 
-它会检查安装、模型配置和 dsh 能否启动。再按下面的顺序看：
+它会检查安装、agent 和飞书连接。再按下面的顺序看：
 
-1. dsh 是否在运行。关掉终端后机器人会下线，除非已经[装成后台服务](/guide/quickstart#让它一直在线)。
+1. 后台服务是否在运行：`npx lark-bot@latest service status`。
 2. 电脑是否睡眠或断网。
 3. 在群里是否 @ 了机器人。项目群开启免 @ 后不用，其他群只处理 @ 它的消息。
-4. 你或这个群是否在白名单里，见[谁能使用](/guide/security#谁能使用)。白名单改完要重启机器人。
+4. 你或这个群是否在白名单里，见[谁能使用](/guide/security#谁能使用)。
 
-用后台服务运行时，这样看日志：
+这样看日志：
 
 ```bash
-npx dsh-lark-bot@latest service logs --profile dsh-lark -n 200
+npx lark-bot@latest service logs -n 200
 ```
-
-## dsh 起不来了
-
-安装时附带的守护进程会在 dsh 离线后接管聊天。管理员在飞书或 Lark 里发 `/safemode`，进入只加载核心组件的安全模式，然后可以：
-
-- 直接说明问题，让它帮你检查和修复。
-- 发 `/safemode plugins`，查看装了哪些插件。
-- 发 `/safemode stop`，停止正在处理的内容。
-- 发 `/safemode exit`，重新启动完整的 dsh。
-
-守护进程和 dsh 在同一台电脑上，电脑关机或断网时也无法回应。
 
 ## 按钮点了没反应
 
@@ -45,23 +34,23 @@ npx dsh-lark-bot@latest service logs --profile dsh-lark -n 200
 
 只有某一张卡片没反应，可能是它已经处理过或过期了，用最新的卡片即可。
 
-## 看不到表情、菜单或快捷命令
+## 看不到表情或快捷命令
 
-这几项需要额外的应用权限或事件，见[机器人菜单和快捷命令](/guide/configuration#机器人菜单和快捷命令)。改完权限要发布新版本才生效。快捷命令在机器人启动时注册，发布后重启一次。
+用自己的应用时，可能缺少权限。需要哪些见[手册](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md)。改完权限要发布新版本才生效，然后重启一次机器人。
 
 ## 二维码扫不出来
 
-把终端窗口拉大，让二维码完整显示，再重新启动。已经有应用时，可以用[环境变量](/guide/configuration#环境变量)提供凭据，跳过扫码。
+把终端窗口拉大，让二维码完整显示，再重新运行。已经有应用时，可以[跳过扫码](/guide/quickstart#安装并扫码)。
 
 ## 任务停在一半
 
-- 卡片显示等待时，看看有没有没处理的提问、计划或审批。
+- 卡片显示等待时，看看有没有没处理的提问或审批。
 - 一段时间没有进展，任务会自动停止，默认 5 分钟。可以在控制台“设置”里调长。
-- 电脑重启或程序崩溃后，还没开始的任务会自动继续；已经开始的标为中断，不会自动重做。发 `/jobs` 查看，用 `/jobs retry <消息ID>` 重试。
+- 电脑重启或程序崩溃后，还没开始的任务会自动继续；已经开始的标为中断并告诉你，发“继续”接着做，也可以发 `/jobs` 查看和重试。
 
 ## 模型报错
 
-发 `/config` 检查当前模型和密钥。再到终端里直接运行 dsh，确认同一个模型可用。
+发 `/provider` 重新填一次 API key，机器人会当场试用，并告诉你服务商怎么说，例如余额不足。发 `/model` 可以换一个模型。
 
 发图片时出错，请换成支持图片的模型。
 
@@ -71,8 +60,8 @@ npx dsh-lark-bot@latest service logs --profile dsh-lark -n 200
 
 ## 代码会发到哪里
 
-代码留在你的电脑上。为完成任务读取的内容会发给你在 dsh 里配置的模型服务，聊天内容经过飞书或 Lark。本项目没有服务器，详见[隐私政策](/privacy)。
+代码留在你的电脑上。为完成任务读取的内容会发给你选择的模型服务，聊天内容经过飞书或 Lark。本项目没有服务器，详见[隐私政策](/privacy)。
 
 ## 反馈问题
 
-管理员发 `/doctor`，会得到一份去除敏感信息的诊断包。检查内容后，在 [GitHub Issues](https://github.com/PlutoKeating/dsh-lark-bot/issues) 描述你做了什么、看到了什么。
+管理员发 `/doctor`，会得到一份去除敏感信息的诊断包。检查内容后，在 [GitHub Issues](https://github.com/PlutoKeating/lark-bot/issues) 描述你做了什么、看到了什么。

@@ -1,3 +1,4 @@
+import { modelsOf } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessManager } from '../../src/config/access-manager.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
@@ -10,12 +11,9 @@ import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
 import { RunPolicyStore } from '../../src/bot/run-policy.js';
 import { AccessManager as RealAccessManager } from '../../src/config/access-manager.js';
-import { DshProviderManager } from '../../src/config/dsh-config.js';
 import { ConfigStore } from '../../src/config/profile-store.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 async function makeContext(overrides: Partial<CommandContext> = {}): Promise<CommandContext> {
   const configStore = new ConfigStore(':memory:');
@@ -32,7 +30,7 @@ async function makeContext(overrides: Partial<CommandContext> = {}): Promise<Com
     messageId: 'msg-1',
     threadId: undefined,
     chatMode: 'p2p',
-    sessions: new SessionStore(':memory:'),
+    sessions: new SessionStore(':memory:', 'test'),
     workspaces: new WorkspaceStore(':memory:'),
     activeRuns: new ActiveRuns(),
     runPolicies: new RunPolicyStore(),
@@ -54,11 +52,9 @@ async function makeContext(overrides: Partial<CommandContext> = {}): Promise<Com
     densityStore: undefined,
     models: new ModelStore(),
     wizardStore: new WizardStore(),
-    dshConfig: new DshProviderManager({
-      home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-    }),
+    modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    defaultModel: 'deepseek-v4-flash',
+    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
     senderId: 'ou_admin',
     accessManager: new RealAccessManager(configStore, 'default'),
     channel: {

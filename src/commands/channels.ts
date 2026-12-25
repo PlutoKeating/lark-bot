@@ -20,7 +20,7 @@ async function requireAdmin(ctx: CommandContext): Promise<boolean> {
 
 /**
  * `/channels` — manage the push-only outbound notification channels
- * (issue #113). Admin-only. Credentials are stored at mode 0600 and every
+ *. Admin-only. Credentials are stored at mode 0600 and every
  * response renders a masked value so the secret is never echoed back.
  */
 export async function handleChannels(args: string, ctx: CommandContext): Promise<void> {

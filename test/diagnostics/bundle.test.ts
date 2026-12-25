@@ -9,9 +9,8 @@ describe('createDiagnosticBundle', () => {
       node: 'v22.19.0',
       platform: 'linux/x64',
       profile: 'default',
-      dshProfile: 'dsh-lark',
       tenant: 'feishu',
-      adapter: 'dsh-sdk',
+      adapter: 'test',
       config: {
         credentialsConfigured: true,
         allowedUsers: 1,
@@ -26,7 +25,7 @@ describe('createDiagnosticBundle', () => {
         model: 'gateway/model-a',
         sessionId: 'session-a',
         activeRunIds: ['run-a'],
-        pending: { approvals: 1, questions: 0, plans: 0 },
+        pending: { approvals: 1, questions: 0 },
         jobs: { queued: 1, running: 0, completed: 2, failed: 0, interrupted: 0 },
       },
       service: { installed: true, state: 'running', platform: 'linux-systemd' },
@@ -46,7 +45,7 @@ describe('createDiagnosticBundle', () => {
     });
     const text = bundle.content.toString('utf8');
 
-    expect(bundle.fileName).toBe('dsh-lark-diagnostic-20260820T010203Z.md');
+    expect(bundle.fileName).toBe('lark-bot-diagnostic-20260820T010203Z.md');
     expect(text).toContain('version: `0.15.9`');
     expect(text).toContain('workspace: `~/project`');
     expect(text).toContain('active runs: `run-a`');
@@ -63,13 +62,12 @@ describe('createDiagnosticBundle', () => {
       node: 'v22',
       platform: 'linux/x64',
       profile: 'default',
-      dshProfile: 'dsh-lark',
       tenant: 'feishu',
-      adapter: 'dsh-sdk',
+      adapter: 'test',
       config: { credentialsConfigured: true, allowedUsers: 0, allowedChats: 0, admins: 1, groupNoAt: false },
       request: {
         scope: 'chat-a', chatMode: 'p2p', workspace: '/tmp', model: 'm',
-        activeRunIds: [], pending: { approvals: 0, questions: 0, plans: 0 },
+        activeRunIds: [], pending: { approvals: 0, questions: 0 },
       },
       runtimeLogs: Array.from({ length: 3_000 }, (_, seq) => JSON.stringify({
         time: '2026-08-20T00:59:00.000Z',

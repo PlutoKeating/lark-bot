@@ -4,10 +4,8 @@ import type { SendOptions } from '../bridge/send-options.js';
 import { prepareOutboundFile } from '../media/outbound-files.js';
 
 export interface FilePayload {
-  token: string;
   sessionId: string;
   path: string;
-  runtimeCwd?: string;
   fileName?: string;
 }
 
@@ -42,7 +40,7 @@ export function buildFileHandler(deps: FileHandlerDeps): (payload: FilePayload) 
     try {
       const prepared = await prepareOutboundFile({
         path: payload.path,
-        baseDir: payload.runtimeCwd ?? workspace,
+        baseDir: workspace,
         allowedRoots: await deps.allowedRoots(payload.sessionId, scope, workspace),
         ...(payload.fileName ? { fileName: payload.fileName } : {}),
         ...(deps.maxBytes === undefined ? {} : { maxBytes: deps.maxBytes }),

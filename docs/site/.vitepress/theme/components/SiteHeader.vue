@@ -18,14 +18,14 @@ const other = computed(() => {
 <template>
   <header class="site-header">
     <div class="wide-frame header-row">
-      <a class="brand" :href="`${t.prefix}/`" aria-label="dsh-lark-bot">
+      <a class="brand" :href="`${t.prefix}/`" aria-label="lark-bot">
         <img src="/logo.svg" width="34" height="34" alt="">
-        <span>dsh-<b>lark</b>-bot</span>
+        <span><b>lark</b>-bot</span>
       </a>
       <nav class="header-links" :aria-label="t.nav.label">
         <a class="wide-only" :href="`${t.prefix}/#highlights`">{{ t.nav.highlights }}</a>
         <a :href="`${t.prefix}/guide/quickstart`" :aria-current="route.path.includes('/guide/') ? 'true' : undefined">{{ t.nav.docs }}</a>
-        <a class="wide-only" href="https://github.com/PlutoKeating/dsh-lark-bot">GitHub</a>
+        <a class="wide-only" href="https://github.com/PlutoKeating/lark-bot">GitHub</a>
         <a :href="other" :hreflang="lang === 'en' ? 'zh-CN' : 'en'" :lang="lang === 'en' ? 'zh-CN' : 'en'">{{ t.nav.other }}</a>
         <button type="button" class="theme-switch" :aria-label="t.nav.theme" :aria-pressed="mounted && !isDark" @click="isDark = !isDark">
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

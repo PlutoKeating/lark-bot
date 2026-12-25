@@ -4,10 +4,8 @@ import { writeFileAtomic } from '../platform/atomic-write.js';
 import { withFileLock } from '../platform/file-lock.js';
 
 export interface BotFleetEntry {
+  /** Also the name of its profile. */
   name: string;
-  bridgeProfile: string;
-  dshProfile: string;
-  dshHome: string;
   enabled: boolean;
   botOpenId?: string;
   botName?: string;
@@ -63,47 +61,37 @@ export class BotFleetStore {
     return entry ? { ...entry } : undefined;
   }
 
-  async add(input: {
-    name: string;
-    bridgeProfile: string;
-    dshProfile: string;
-    dshHome: string;
-  }): Promise<BotFleetEntry> {
-    if (!validBotInstanceName(input.name)) {
+  async add(name: string): Promise<BotFleetEntry> {
+    if (!validBotInstanceName(name)) {
       throw new Error('机器人实例名必须以小写字母开头，只能包含小写字母、数字和连字符，最长 32 字符。');
     }
     return this.withLock(async () => {
       await this.load();
-      if (this.data.bots[input.name]) throw new Error(`机器人实例已存在：${input.name}`);
+      if (this.data.bots[name]) throw new Error(`机器人实例已存在：${name}`);
       const now = new Date().toISOString();
       const entry: BotFleetEntry = {
-        ...input,
+        name,
         enabled: true,
         createdAt: now,
         updatedAt: now,
       };
-      this.data.bots[input.name] = entry;
+      this.data.bots[name] = entry;
       await this.persist();
       return { ...entry };
     });
   }
 
-  async ensure(input: {
-    name: string;
-    bridgeProfile: string;
-    dshProfile: string;
-    dshHome: string;
-  }): Promise<BotFleetEntry> {
-    if (!validBotInstanceName(input.name)) throw new Error(`机器人实例名无效：${input.name}`);
+  async ensure(name: string): Promise<BotFleetEntry> {
+    if (!validBotInstanceName(name)) throw new Error(`机器人实例名无效：${name}`);
     return this.withLock(async () => {
       await this.load();
-      const current = this.data.bots[input.name];
+      const current = this.data.bots[name];
       if (current) return { ...current };
       const now = new Date().toISOString();
       const entry: BotFleetEntry = {
-        ...input, enabled: true, createdAt: now, updatedAt: now,
+        name, enabled: true, createdAt: now, updatedAt: now,
       };
-      this.data.bots[input.name] = entry;
+      this.data.bots[name] = entry;
       await this.persist();
       return { ...entry };
     });
@@ -189,8 +177,6 @@ function isFleetEntry(value: unknown): value is BotFleetEntry {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Partial<BotFleetEntry>;
   return typeof entry.name === 'string' && validBotInstanceName(entry.name) &&
-    typeof entry.bridgeProfile === 'string' && typeof entry.dshProfile === 'string' &&
-    typeof entry.dshHome === 'string' &&
     typeof entry.enabled === 'boolean' && typeof entry.createdAt === 'string' &&
     typeof entry.updatedAt === 'string';
 }

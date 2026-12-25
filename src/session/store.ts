@@ -1,8 +1,10 @@
-import { readFile, rename } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeFileAtomic } from '../platform/atomic-write.js';
 import { log } from '../core/logger.js';
 
 export interface SessionRecord {
+  /** The agent that owns the session id; another agent cannot continue it. */
+  agent: string;
   sessionId: string | undefined;
   cwd: string;
   messages: ChatMessage[];
@@ -47,7 +49,7 @@ interface WorkspaceSessionState {
 }
 
 interface SessionData {
-  schema: 2;
+  schema: 1;
   workspaces: Record<string, Record<string, WorkspaceSessionState>>;
 }
 
@@ -62,7 +64,7 @@ export interface RecordExchangeOptions {
 
 /** Persistent sessions keyed by bridge scope and canonical workspace cwd. */
 export class SessionStore {
-  private data: SessionData = { schema: 2, workspaces: {} };
+  private data: SessionData = { schema: 1, workspaces: {} };
   /** Live native session-id → scope/workspace index used by callback routers. */
   private sessionScopes = new Map<string, { scopeId: string; cwd: string }>();
   private saving: Promise<void> = Promise.resolve();
@@ -70,7 +72,8 @@ export class SessionStore {
 
   private readonly generations = new Map<string, number>();
 
-  constructor(private readonly path: string) {}
+  /** `agent` is the one that runs new turns. */
+  constructor(private readonly path: string, private readonly agent: string) {}
 
   async load(): Promise<void> {
     let raw: SessionData;
@@ -79,13 +82,6 @@ export class SessionStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw error;
-    }
-    if (raw.schema !== 2) {
-      // Written before v0.16.0: set it aside rather than overwrite it.
-      const backup = `${this.path}.v1.bak`;
-      await rename(this.path, backup);
-      log.warn('session', 'unsupported-schema', { backup });
-      return;
     }
     this.data = normalizeWorkspaces(raw.workspaces);
     this.rebuildSessionIndex();
@@ -98,7 +94,8 @@ export class SessionStore {
   set(scopeId: string, sessionId: string | undefined, cwd: string): void {
     const state = this.ensureState(scopeId, cwd);
     state.record = {
-      sessionId: sessionId ?? state.record.sessionId,
+      agent: this.agent,
+      sessionId: sessionId ?? this.resumeFor(scopeId, cwd),
       cwd,
       messages: state.record.messages,
     };
@@ -117,7 +114,7 @@ export class SessionStore {
     return undefined;
   }
 
-  /** Canonical user-selected workspace that owns a native dsh session. */
+  /** Canonical user-selected workspace that owns a native session. */
   workspaceForSession(sessionId: string): string | undefined {
     const direct = this.sessionScopes.get(sessionId);
     if (direct) return direct.cwd;
@@ -256,8 +253,10 @@ export class SessionStore {
     return true;
   }
 
+  /** The session to continue; undefined when there is none or it belongs to another agent. */
   resumeFor(scopeId: string, cwd: string): string | undefined {
-    return this.getRaw(scopeId, cwd)?.sessionId;
+    const record = this.getRaw(scopeId, cwd);
+    return record?.agent === this.agent ? record.sessionId : undefined;
   }
 
   /** Drop only this workspace's native binding while preserving its transcript and metrics. */
@@ -278,7 +277,7 @@ export class SessionStore {
     const workspaces = this.data.workspaces[scopeId] ?? {};
     this.data.workspaces[scopeId] = workspaces;
     const state = workspaces[cwd] ?? {
-      record: { sessionId: undefined, cwd, messages: [] },
+      record: { agent: this.agent, sessionId: undefined, cwd, messages: [] },
       metrics: {},
     };
     workspaces[cwd] = state;
@@ -310,26 +309,28 @@ export class SessionStore {
 
 function normalizeWorkspaces(value: unknown): SessionData {
   const workspaces: SessionData['workspaces'] = {};
-  if (!isObject(value)) return { schema: 2, workspaces };
+  if (!isObject(value)) return { schema: 1, workspaces };
   for (const [scopeId, rawWorkspaces] of Object.entries(value)) {
     if (!isObject(rawWorkspaces)) continue;
     for (const [cwd, rawState] of Object.entries(rawWorkspaces)) {
       if (!isObject(rawState)) continue;
       const record = normalizeRecord(rawState.record, cwd);
+      if (!record) continue;
       const metrics = normalizeMetrics(rawState.metrics);
       (workspaces[scopeId] ??= {})[cwd] = { record, metrics };
     }
   }
-  return { schema: 2, workspaces };
+  return { schema: 1, workspaces };
 }
 
-function normalizeRecord(value: unknown, cwd: string): SessionRecord {
-  const raw = isObject(value) ? value : {};
-  const messages = Array.isArray(raw.messages)
-    ? raw.messages.filter(isChatMessage).map((message) => ({ ...message }))
+function normalizeRecord(value: unknown, cwd: string): SessionRecord | undefined {
+  if (!isObject(value) || typeof value.agent !== 'string') return undefined;
+  const messages = Array.isArray(value.messages)
+    ? value.messages.filter(isChatMessage).map((message) => ({ ...message }))
     : [];
   return {
-    sessionId: typeof raw.sessionId === 'string' ? raw.sessionId : undefined,
+    agent: value.agent,
+    sessionId: typeof value.sessionId === 'string' ? value.sessionId : undefined,
     cwd,
     messages,
   };
@@ -337,7 +338,7 @@ function normalizeRecord(value: unknown, cwd: string): SessionRecord {
 
 function snapshotData(data: SessionData): SessionData {
   return {
-    schema: 2,
+    schema: 1,
     workspaces: Object.fromEntries(
       Object.entries(data.workspaces).map(([scopeId, workspaces]) => [
         scopeId,

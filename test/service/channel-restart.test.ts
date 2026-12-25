@@ -11,7 +11,7 @@ async function setup(overrides: Partial<ChannelRestartOptions> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'channel-restart-'));
   roots.push(root);
   const options = {
-    profile: 'dsh-lark', file: join(root, 'state', 'restart.json'), delayMs: 0,
+    profile: 'default', file: join(root, 'state', 'restart.json'), delayMs: 0,
     installed: async () => true, restart: vi.fn(async () => {}), onFailed: vi.fn(async () => {}), ...overrides,
   };
   return { options, restarts: new ChannelRestart(options), nextProcess: () => new ChannelRestart(options) };

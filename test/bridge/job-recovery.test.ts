@@ -64,7 +64,7 @@ describe('recoverDurableJobs', () => {
       expect.stringMatching(/repo-a[\s\S]*message running[\s\S]*「继续」/),
       { replyTo: 'running' },
     );
-    // A session that dsh cannot resume still knows what "continue" refers to.
+    // A session that the agent cannot resume still knows what "continue" refers to.
     expect(recordUnanswered).toHaveBeenCalledWith('chat-a', '/repo-a', 'message running');
     expect(jobs.get('running', 'chat-a', '/repo-a')?.state).toBe('interrupted');
     expect(jobs.get('live', 'chat-a', '/repo-a')?.state).toBe('queued');

@@ -34,7 +34,7 @@ function fakeChannel(files: Record<string, string | Buffer>): LarkChannel {
 
 describe('prepareAttachments', () => {
   it('downloads images and embeds text file content into prompt notes', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-media-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-media-'));
     try {
       const result = await prepareAttachments(
         fakeChannel({

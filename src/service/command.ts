@@ -1,6 +1,4 @@
 import { execFile } from 'node:child_process';
-import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { nodeLaunchCommand } from '../platform/path.js';
 import type { CommandRunner, ServiceSpec } from './types.js';
 
@@ -27,13 +25,6 @@ export const runCommand: CommandRunner = (command, args, options) =>
     );
   });
 
-export function resolveCliJsPath(metaUrl: string = import.meta.url): string {
-  const current = fileURLToPath(metaUrl);
-  const name = basename(current);
-  if (name === 'cli.js' || name === 'cli.mjs' || name === 'cli.cjs') return current;
-  return join(dirname(current), '..', 'dist', 'cli.js');
-}
-
 export function slugify(value: string): string {
   const slug = value
     .toLowerCase()
@@ -43,24 +34,18 @@ export function slugify(value: string): string {
 }
 
 export function serviceNameFor(profile: string): string {
-  return `dsh-lark-engine-${slugify(profile)}`;
+  return `lark-bot-${slugify(profile)}`;
 }
 
 export function launchdLabelFor(profile: string): string {
-  return `io.dsh-lark.engine.${slugify(profile)}`;
+  return `io.lark-bot.${slugify(profile)}`;
 }
 
-/** CLI entry and arguments the OS runs for a managed service. */
-export function serviceCliArgs(
-  spec: ServiceSpec,
-  entry: 'service-run' | 'service-supervise' = 'service-run',
-): string[] {
-  return [spec.cliJsPath, entry, '--profile', spec.profile, '--env-file', spec.envFile];
+/** CLI entry and arguments the OS runs for a background service. */
+export function serviceCliArgs(spec: ServiceSpec): string[] {
+  return [spec.cliJsPath, 'start', '--profile', spec.profile, '--env-file', spec.envFile];
 }
 
-export function posixServiceCommand(
-  spec: ServiceSpec,
-  entry?: 'service-run' | 'service-supervise',
-): string[] {
-  return [...nodeLaunchCommand(spec.nodePath, spec.env.PATH), ...serviceCliArgs(spec, entry)];
+export function posixServiceCommand(spec: ServiceSpec): string[] {
+  return [...nodeLaunchCommand(spec.nodePath, spec.env.PATH), ...serviceCliArgs(spec)];
 }

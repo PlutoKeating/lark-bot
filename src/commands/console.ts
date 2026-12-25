@@ -25,7 +25,7 @@ export async function consoleSettings(ctx: CommandContext): Promise<Omit<Console
     scope: ctx.scope,
     group: ctx.chatMode !== 'p2p',
     cwd,
-    model: ctx.models.get(ctx.scope) ?? await ctx.resolveDefaultModel?.() ?? ctx.defaultModel,
+    model: ctx.models.get(ctx.scope) ?? await ctx.resolveDefaultModel(),
     running: ctx.activeRuns.count(ctx.scope),
     permission: {
       current: ctx.permissions?.get(ctx.scope) ?? 'ask',

@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   compareVersions,
-  fetchNpmLatestVersion,
   fetchNpmLatestVersionOnce,
-  packageSpecFor,
   parseVersion,
 } from '../../src/upgrade/versions.js';
 
@@ -54,73 +52,31 @@ describe('compareVersions', () => {
   });
 });
 
-describe('packageSpecFor', () => {
-  it('builds name@version specs', () => {
-    expect(packageSpecFor('dsh-lark-bot', '0.11.0')).toBe('dsh-lark-bot@0.11.0');
-  });
-});
-
-describe('fetchNpmLatestVersion', () => {
+describe('fetchNpmLatestVersionOnce', () => {
   it('resolves the version from the registry dist-tag endpoint', async () => {
     const fetcher = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ version: '0.12.0' }),
     }) as unknown as typeof fetch;
-    await expect(fetchNpmLatestVersion('dsh-lark-bot', 'https://reg.test', fetcher)).resolves.toBe(
+    await expect(fetchNpmLatestVersionOnce('lark-bot', 'https://reg.test', 1_000, fetcher)).resolves.toBe(
       '0.12.0',
     );
     expect(fetcher).toHaveBeenCalledWith(
-      'https://reg.test/dsh-lark-bot/latest',
+      'https://reg.test/lark-bot/latest',
       expect.objectContaining({
-        headers: { accept: 'application/vnd.npm.install-v1+json' },
+        headers: { accept: 'application/json' },
       }),
     );
   });
 
   it('returns undefined on HTTP errors', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: false }) as unknown as typeof fetch;
-    await expect(fetchNpmLatestVersion('dsh-lark-bot', 'https://reg.test', fetcher)).resolves.toBeUndefined();
+    await expect(fetchNpmLatestVersionOnce('lark-bot', 'https://reg.test', 1_000, fetcher)).resolves.toBeUndefined();
   });
 
   it('returns undefined when the fetch throws (offline)', async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error('ECONNREFUSED')) as unknown as typeof fetch;
-    await expect(fetchNpmLatestVersion('dsh-lark-bot', 'https://reg.test', fetcher)).resolves.toBeUndefined();
-  });
-
-  it('falls back to application/json when the install Accept header is rejected', async () => {
-    const calls: unknown[][] = [];
-    const fetcher = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
-      calls.push([_url, init]);
-      const accept = (init?.headers as { accept?: string } | undefined)?.accept;
-      if (accept === 'application/vnd.npm.install-v1+json') {
-        return { ok: false, status: 406 } as Response;
-      }
-      return { ok: true, json: async () => ({ version: '0.13.0' }) } as Response;
-    }) as unknown as typeof fetch;
-    await expect(fetchNpmLatestVersion('dsh-lark-bot', 'https://reg.test', fetcher)).resolves.toBe(
-      '0.13.0',
-    );
-    expect(calls.length).toBe(2);
-  });
-
-  it('retries after transient failures and still resolves', async () => {
-    let call = 0;
-    const fetcher = vi.fn().mockImplementation(async () => {
-      call += 1;
-      return call < 3
-        ? ({ ok: false, status: 503 } as Response)
-        : ({ ok: true, json: async () => ({ version: '0.13.0' }) } as Response);
-    }) as unknown as typeof fetch;
-    await expect(fetchNpmLatestVersion('dsh-lark-bot', 'https://reg.test', fetcher)).resolves.toBe(
-      '0.13.0',
-    );
-    expect(call).toBe(3);
-  });
-
-  it('does not retry a definite 404', async () => {
-    const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 404 } as Response) as unknown as typeof fetch;
-    await expect(fetchNpmLatestVersion('dsh-lark-bot', 'https://reg.test', fetcher)).resolves.toBeUndefined();
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    await expect(fetchNpmLatestVersionOnce('lark-bot', 'https://reg.test', 1_000, fetcher)).resolves.toBeUndefined();
   });
 
   it('probes a mirror registry with the single-attempt helper', async () => {
@@ -128,10 +84,10 @@ describe('fetchNpmLatestVersion', () => {
       .fn()
       .mockResolvedValue({ ok: true, json: async () => ({ version: '0.13.1' }) } as Response) as unknown as typeof fetch;
     await expect(
-      fetchNpmLatestVersionOnce('dsh-lark-bot', 'https://mirror.test', 1_000, fetcher),
+      fetchNpmLatestVersionOnce('lark-bot', 'https://mirror.test', 1_000, fetcher),
     ).resolves.toBe('0.13.1');
     expect(fetcher).toHaveBeenCalledWith(
-      'https://mirror.test/dsh-lark-bot/latest',
+      'https://mirror.test/lark-bot/latest',
       expect.anything(),
     );
   });

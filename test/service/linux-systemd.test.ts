@@ -11,14 +11,13 @@ import type { CommandRunner, ServiceSpec } from '../../src/service/types.js';
 
 function makeSpec(overrides: Partial<ServiceSpec> = {}): ServiceSpec {
   return {
-    serviceName: 'dsh-lark-bot',
-    label: 'io.dsh-lark-bot',
+    serviceName: 'lark-bot',
+    label: 'io.lark-bot',
     profile: 'default',
     nodePath: '/usr/bin/node',
-    cliJsPath: '/home/user/lib/node_modules/dsh-lark-bot/dist/cli.js',
-    dshBin: '/opt/dsh.js',
-    envFile: '/home/user/.dsh-lark/service/service.env',
-    logFile: '/home/user/.dsh-lark/profiles/default/logs/bot.log',
+    cliJsPath: '/home/user/lib/node_modules/lark-bot/dist/cli.js',
+    envFile: '/home/user/.lark-bot/service/service.env',
+    logFile: '/home/user/.lark-bot/profiles/default/logs/bot.log',
     env: { PATH: '/usr/bin' },
     ...overrides,
   };
@@ -48,11 +47,10 @@ describe('buildSystemdUnit', () => {
     expect(unit).toContain('Restart=always');
     expect(unit).toContain('RestartSec=5');
     expect(unit).toContain(
-      'ExecStart=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/dsh-lark-bot/dist/cli.js service-run --profile default --env-file /home/user/.dsh-lark/service/service.env',
+      'ExecStart=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/lark-bot/dist/cli.js start --profile default --env-file /home/user/.lark-bot/service/service.env',
     );
-    expect(unit).toContain('EnvironmentFile=/home/user/.dsh-lark/service/service.env');
     expect(unit).toContain(
-      'StandardOutput=append:/home/user/.dsh-lark/profiles/default/logs/bot.log',
+      'StandardOutput=append:/home/user/.lark-bot/profiles/default/logs/bot.log',
     );
   });
 
@@ -65,7 +63,7 @@ describe('buildSystemdUnit', () => {
       }),
     );
     expect(unit).toContain(
-      'ExecStart=/usr/bin/env "PATH=/opt/node 22/bin:/usr/bin" node "/home/user/my packages/cli.js" service-run --profile "work bot"',
+      'ExecStart=/usr/bin/env "PATH=/opt/node 22/bin:/usr/bin" node "/home/user/my packages/cli.js" start --profile "work bot"',
     );
   });
 });
@@ -92,7 +90,7 @@ describe('SystemdServiceController', () => {
 
     const commands = calls.map((call) => `${call.command} ${call.args.join(' ')}`);
     expect(commands).toContain('systemctl --user daemon-reload');
-    expect(commands).toContain('systemctl --user enable --now dsh-lark-bot.service');
+    expect(commands).toContain('systemctl --user enable --now lark-bot.service');
   });
 
   it('restarts an already active service to apply refreshed env', async () => {
@@ -108,13 +106,13 @@ describe('SystemdServiceController', () => {
     await controller.installAndStart(makeSpec());
 
     expect(calls.map((call) => call.args.join(' '))).toContain(
-      '--user restart dsh-lark-bot.service',
+      '--user restart lark-bot.service',
     );
   });
 
   it('rewrites the unit of an older install on restart', async () => {
-    const unitDir = await mkdtemp(join(tmpdir(), 'dsh-lark-units-'));
-    const unit = join(unitDir, 'dsh-lark-bot.service');
+    const unitDir = await mkdtemp(join(tmpdir(), 'lark-bot-units-'));
+    const unit = join(unitDir, 'lark-bot.service');
     await writeFile(unit, '[Service]\nExecStart=/opt/node/22/bin/node cli.js\n');
     const { run, calls } = fakeRunner(() => ({ code: 0 }));
     try {
@@ -138,8 +136,8 @@ describe('SystemdServiceController', () => {
       }
       return { code: 0 };
     });
-    const unitDir = await mkdtemp(join(tmpdir(), 'dsh-lark-units-'));
-    await writeFile(join(unitDir, 'dsh-lark-bot.service'), '[Unit]\n');
+    const unitDir = await mkdtemp(join(tmpdir(), 'lark-bot-units-'));
+    await writeFile(join(unitDir, 'lark-bot.service'), '[Unit]\n');
     const controller = new SystemdServiceController({
       runCommand: run,
       userUnitDir: unitDir,
@@ -166,7 +164,7 @@ describe('SystemdServiceController', () => {
     await controller.stop(makeSpec());
 
     expect(calls.map((call) => call.args.join(' '))).toContain(
-      '--user stop dsh-lark-bot.service',
+      '--user stop lark-bot.service',
     );
   });
 });

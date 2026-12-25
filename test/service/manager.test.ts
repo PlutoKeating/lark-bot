@@ -16,7 +16,7 @@ class FakeController implements ServiceController {
   calls: string[] = [];
   lastSpec: ServiceSpec | undefined;
   private state: ServiceStatus = {
-    name: 'dsh-lark-bot',
+    name: 'lark-bot',
     platform: this.platform,
     installed: false,
     autostartEnabled: false,
@@ -70,18 +70,28 @@ class FakeController implements ServiceController {
   }
 }
 
+/** A data directory that already holds the installed package. */
+async function installedHome(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'lark-bot-manager-'));
+  const dist = join(root, 'app', 'node_modules', 'lark-bot', 'dist');
+  await mkdir(dist, { recursive: true });
+  await writeFile(join(dist, 'cli.js'), '');
+  return root;
+}
+
+async function savedIntent(root: string): Promise<unknown> {
+  return JSON.parse(await readFile(resolveAppPaths(root).serviceIntentFile('default'), 'utf8'));
+}
+
 describe('ServiceManager', () => {
   it('install writes the env snapshot and delegates to the controller', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
+    const root = await installedHome();
     const controller = new FakeController();
     const manager = new ServiceManager({
       profile: 'default',
       paths: resolveAppPaths(root),
-      version: '0.4.0',
-      env: { DEEPSEEK_API_KEY: 'sk-secret', DSH_LARK_ADAPTER: 'sdk' },
+      env: { LARK_BOT_APP_SECRET: 'sk-secret' },
       controller,
-      dshBin: '/opt/dsh.js',
-      providerManager: { referencedCredentials: () => [] },
     });
 
     try {
@@ -90,18 +100,17 @@ describe('ServiceManager', () => {
       expect(controller.calls).toContain('install:default');
       expect(controller.lastSpec).toMatchObject({
         nodePath: process.execPath,
-        cliJsPath: expect.stringContaining('dist/cli.js') as string,
+        cliJsPath: join(root, 'app', 'node_modules', 'lark-bot', 'dist', 'cli.js'),
         envFile: join(root, 'service', 'default.env'),
       });
       const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
-      expect(envFile).toContain('DEEPSEEK_API_KEY="sk-secret"');
+      expect(envFile).toContain('LARK_BOT_APP_SECRET="sk-secret"');
       const metadata = JSON.parse(
         await readFile(join(root, 'service', 'default.json'), 'utf8'),
       ) as { profile: string; platform: string; version: string };
       expect(metadata).toMatchObject({
         profile: 'default',
         platform: 'linux-systemd',
-        version: '0.4.0',
       });
       expect((await stat(join(root, 'service', 'default.json'))).mode & 0o777).toBe(0o600);
     } finally {
@@ -109,90 +118,11 @@ describe('ServiceManager', () => {
     }
   });
 
-  it('snapshots credentialRef keys declared by configured providers', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
-    const manager = new ServiceManager({
-      profile: 'default',
-      paths: resolveAppPaths(root),
-      env: { CUSTOM_GATEWAY_TOKEN: 'provider-secret', UNRELATED: 'ignored' },
-      controller: new FakeController(),
-      dshBin: '/opt/dsh.js',
-      providerManager: {
-        referencedCredentials: () => ['CUSTOM_GATEWAY_TOKEN'],
-      },
-    });
-    try {
-      await manager.install();
-      const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
-      expect(envFile).toContain('CUSTOM_GATEWAY_TOKEN="provider-secret"');
-      expect(envFile).not.toContain('UNRELATED');
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('retains managed route values when install or restart runs from a sparse shell', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
-    const paths = resolveAppPaths(root);
-    await mkdir(paths.serviceDir, { recursive: true });
-    await writeFile(
-      paths.serviceEnvFile('default'),
-      'DSH_LARK_PROVIDER="deepseek-official"\nDSH_LARK_MODEL="saved-model"\n',
-    );
-    const manager = new ServiceManager({
-      profile: 'default', paths, env: { DSH_LARK_ADAPTER: 'sdk' },
-      controller: new FakeController(), dshBin: '/opt/dsh.js',
-      providerManager: { referencedCredentials: () => [] },
-    });
-    try {
-      await manager.install();
-      const envFile = await readFile(paths.serviceEnvFile('default'), 'utf8');
-      expect(envFile).toContain('DSH_LARK_PROVIDER="deepseek-official"');
-      expect(envFile).toContain('DSH_LARK_MODEL="saved-model"');
-      expect(envFile).toContain('DSH_LARK_ADAPTER="sdk"');
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('can uninstall a stale service after the dsh runtime has disappeared', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
-    const controller = new FakeController();
-    await mkdir(join(root, 'service'), { recursive: true });
-    await writeFile(join(root, 'service', 'dsh-lark.json'), JSON.stringify({
-      schemaVersion: 2,
-      serviceName: 'dsh-lark-engine-dsh-lark',
-      profile: 'dsh-lark',
-      platform: 'linux-systemd',
-      version: '0.4.0',
-      installedAt: new Date().toISOString(),
-      dshBin: '/removed/dsh.js',
-    }));
-    await writeFile(join(root, 'service', 'dsh-lark.env'), 'TOKEN="secret"\n');
-    const manager = new ServiceManager({
-      paths: resolveAppPaths(root),
-      controller,
-      env: {},
-      providerManager: { referencedCredentials: () => [] },
-    });
-    try {
-      await manager.uninstall();
-      expect(controller.calls).toContain('uninstall:dsh-lark');
-      expect(await manager.readMetadata()).toBeUndefined();
-      expect(await manager.readIntent()).toMatchObject({ desiredState: 'stopped' });
-      await expect(access(join(root, 'service', 'dsh-lark.env'))).rejects.toThrow();
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it('restart refuses when the service is not installed yet', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
+    const root = await installedHome();
     const manager = new ServiceManager({
       paths: resolveAppPaths(root),
       controller: new FakeController(),
-      dshBin: '/opt/dsh.js',
-      providerManager: { referencedCredentials: () => [] },
     });
     try {
       await expect(manager.restart()).rejects.toThrow(/service install/);
@@ -202,49 +132,30 @@ describe('ServiceManager', () => {
   });
 
   it('stop delegates to the controller', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
+    const root = await installedHome();
     const controller = new FakeController();
     const manager = new ServiceManager({
       paths: resolveAppPaths(root),
       controller,
-      dshBin: '/opt/dsh.js',
-      providerManager: { referencedCredentials: () => [] },
     });
     try {
       await manager.install();
       const originalStop = controller.stop.bind(controller);
       controller.stop = vi.fn().mockImplementation(async (spec: ServiceSpec) => {
-        expect(await manager.readIntent()).toMatchObject({ desiredState: 'stopped' });
+        expect(await savedIntent(root)).toMatchObject({ desiredState: 'stopped' });
         await originalStop(spec);
       });
       const status = await manager.stop();
       expect(status.state).toBe('stopped');
-      expect(controller.calls).toContain('stop:dsh-lark');
-      expect(await manager.readIntent()).toMatchObject({ desiredState: 'stopped' });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('refuses to install over an unmanaged foreground profile process', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
-    const manager = new ServiceManager({
-      paths: resolveAppPaths(root),
-      controller: new FakeController(),
-      dshBin: '/opt/dsh.js',
-      findProcess: async () => ({ pid: 4242, cmdline: 'dsh --profile dsh-lark' }),
-      providerManager: { referencedCredentials: () => [] },
-    });
-    try {
-      await expect(manager.install()).rejects.toThrow(/pid 4242/);
-      expect(await manager.readMetadata()).toBeUndefined();
+      expect(controller.calls).toContain('stop:default');
+      expect(await savedIntent(root)).toMatchObject({ desiredState: 'stopped' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
 
   it('serializes concurrent lifecycle mutations with a profile lock', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
+    const root = await installedHome();
     const controller = new FakeController();
     let release!: () => void;
     const blocked = new Promise<void>((resolve) => { release = resolve; });
@@ -252,8 +163,6 @@ describe('ServiceManager', () => {
     const manager = new ServiceManager({
       paths: resolveAppPaths(root),
       controller,
-      dshBin: '/opt/dsh.js',
-      providerManager: { referencedCredentials: () => [] },
     });
     try {
       const first = manager.install();
@@ -269,15 +178,13 @@ describe('ServiceManager', () => {
   });
 
   it('takes over a lock left long ago, even when its pid is in use again', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
+    const root = await installedHome();
     const paths = resolveAppPaths(root);
     const manager = new ServiceManager({
       paths,
       controller: new FakeController(),
-      dshBin: '/opt/dsh.js',
-      providerManager: { referencedCredentials: () => [] },
     });
-    const lock = paths.serviceLockDir('dsh-lark');
+    const lock = paths.serviceLockDir('default');
     try {
       await mkdir(lock, { recursive: true });
       await writeFile(join(lock, 'owner.json'), JSON.stringify({
@@ -289,36 +196,65 @@ describe('ServiceManager', () => {
     }
   });
 
-  it('cannot race an intent-aware guardian restart past an in-flight stop', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-manager-'));
+  it('keeps saved values when the service is changed from a sparse shell', async () => {
+    const root = await installedHome();
+    const paths = resolveAppPaths(root);
+    await mkdir(paths.serviceDir, { recursive: true });
+    await writeFile(paths.serviceEnvFile('default'), 'LARK_BOT_AGENT="opencode"\nLARK_BOT_MODEL="saved-model"\n');
+    try {
+      await new ServiceManager({
+        paths, env: { LARK_BOT_TENANT: 'lark' }, controller: new FakeController(),
+      }).install();
+      const envFile = await readFile(paths.serviceEnvFile('default'), 'utf8');
+      expect(envFile).toContain('LARK_BOT_AGENT="opencode"');
+      expect(envFile).toContain('LARK_BOT_MODEL="saved-model"');
+      expect(envFile).toContain('LARK_BOT_TENANT="lark"');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('says what to run when the package was never installed', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-manager-'));
     const controller = new FakeController();
-    const manager = new ServiceManager({
-      paths: resolveAppPaths(root),
-      controller,
-      dshBin: '/opt/dsh.js',
-      providerManager: { referencedCredentials: () => [] },
-    });
-    let entered!: () => void;
-    let release!: () => void;
-    const stopEntered = new Promise<void>((resolve) => { entered = resolve; });
-    const stopBlocked = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      await expect(new ServiceManager({ paths: resolveAppPaths(root), env: {}, controller }).install())
+        .rejects.toThrow('npx lark-bot@latest setup --profile default');
+      expect(controller.calls).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('uninstalls after the installed package has disappeared', async () => {
+    const root = await installedHome();
+    const controller = new FakeController();
+    const manager = new ServiceManager({ paths: resolveAppPaths(root), env: {}, controller });
     try {
       await manager.install();
-      const originalStop = controller.stop.bind(controller);
-      controller.stop = vi.fn().mockImplementation(async (spec: ServiceSpec) => {
-        entered();
-        await stopBlocked;
-        await originalStop(spec);
-      });
-      const stopping = manager.stop();
-      await stopEntered;
-      await expect(manager.restartManaged()).rejects.toThrow(/生命周期操作正在执行/);
-      release();
-      await stopping;
-      expect(await manager.readIntent()).toMatchObject({ desiredState: 'stopped' });
-      expect(controller.calls).not.toContain('restart:dsh-lark');
+      await rm(join(root, 'app'), { recursive: true });
+      await manager.uninstall();
+      expect(controller.calls).toContain('uninstall:default');
+      expect(await manager.readMetadata()).toBeUndefined();
+      expect(await savedIntent(root)).toMatchObject({ desiredState: 'stopped' });
+      await expect(access(join(root, 'service', 'default.env'))).rejects.toThrow();
     } finally {
-      release?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('restarts after an update only what is installed and was not stopped', async () => {
+    const root = await installedHome();
+    const controller = new FakeController();
+    const manager = new ServiceManager({ paths: resolveAppPaths(root), env: {}, controller });
+    try {
+      expect(await manager.restartIfWanted()).toBeUndefined();
+      await manager.install();
+      expect(await manager.restartIfWanted()).toMatchObject({ state: 'running' });
+      await manager.stop();
+      expect(await manager.restartIfWanted()).toBeUndefined();
+      expect(controller.calls.filter((call) => call === 'restart:default')).toHaveLength(1);
+    } finally {
       await rm(root, { recursive: true, force: true });
     }
   });

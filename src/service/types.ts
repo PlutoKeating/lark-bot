@@ -1,6 +1,5 @@
 export type ServicePlatform =
   | 'linux-systemd'
-  | 'linux-portable'
   | 'darwin-launchd'
   | 'win32-task';
 
@@ -25,8 +24,6 @@ export interface ServiceSpec {
   /** Node that installs the service; tried first when the service starts. */
   nodePath: string;
   cliJsPath: string;
-  /** Resolved dsh CLI entry launched by the private service runner. */
-  dshBin: string;
   envFile: string;
   logFile: string;
   env: Record<string, string>;

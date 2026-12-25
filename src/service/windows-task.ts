@@ -29,7 +29,7 @@ function cmdQuote(value: string): string {
 /** The processes of this service, whether or not the task still knows them. */
 const FIND_SERVICE = [
   `$all = @(Get-CimInstance Win32_Process)`,
-  `$service = @($all | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine.Contains('service-run') -and $_.CommandLine.Contains($envFile) })`,
+  `$service = @($all | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine.Contains('--env-file') -and $_.CommandLine.Contains($envFile) })`,
 ].join('\n');
 
 /**
@@ -67,7 +67,8 @@ export function buildScheduledTaskScript(
     `$taskName = ${psQuote(spec.serviceName)}`,
     `$command = ${psQuote(command)}`,
     `$envFile = ${psQuote(spec.envFile)}`,
-    `$workDir = ${psQuote(win32.dirname(spec.cliJsPath))}`,
+    // Outside the installed package, which an update replaces as a whole.
+    `$workDir = ${psQuote(win32.dirname(spec.envFile))}`,
   ].join('\n');
 
   const action = `$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/d /v:on /s /c "' + $command + '"') -WorkingDirectory $workDir`;

@@ -116,5 +116,5 @@ To change a channel, remove it and add it again. Credentials are stored only on 
 4. Look in the log for entries that start with `sink:`. They give the reason for the failure:
 
 ```bash
-npx dsh-lark-bot@latest service logs --profile dsh-lark -n 200
+npx lark-bot@latest service logs -n 200
 ```

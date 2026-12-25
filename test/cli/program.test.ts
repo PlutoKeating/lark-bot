@@ -9,24 +9,15 @@ describe('buildProgram', () => {
   it('registers the expected top-level commands', () => {
     const program = buildProgram();
 
-    expect(program.name()).toBe('dsh-lark-bot');
+    expect(program.name()).toBe('lark-bot');
     const names = program.commands.map((command) => command.name());
-    expect(names).toEqual(expect.arrayContaining(['setup', 'upgrade', 'doctor', 'guardian', 'bot']));
+    expect(names).toEqual(expect.arrayContaining(['setup', 'start', 'upgrade', 'doctor', 'service', 'bot']));
   });
 
-  it('keeps the internal run command hidden from help', () => {
-    const program = buildProgram();
-    const run = program.commands.find((command) => command.name() === 'run');
-    expect((run as unknown as { _hidden: boolean })._hidden).toBe(true);
-  });
-
-  it('registers guardian subcommands', () => {
-    const program = buildProgram();
-    const guardian = program.commands.find((command) => command.name() === 'guardian');
-    const subcommands = guardian?.commands.map((command) => command.name()) ?? [];
-    expect(subcommands).toEqual(
-      expect.arrayContaining(['run', 'install', 'uninstall', 'status']),
-    );
+  it('keeps the option of the background service out of the help', () => {
+    const start = buildProgram().commands.find((command) => command.name() === 'start')!;
+    expect(start.helpInformation()).not.toContain('--env-file');
+    expect(start.options.map(({ long }) => long)).toContain('--env-file');
   });
 
   it('registers multi-bot lifecycle subcommands', () => {
@@ -39,7 +30,7 @@ describe('buildProgram', () => {
 
 describe('isDirectInvocation', () => {
   it('matches when the entry is the module itself, otherwise false', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-lark-entry-'));
+    const dir = await mkdtemp(join(tmpdir(), 'lark-bot-entry-'));
     const file = join(dir, 'cli.js');
     await writeFile(file, '');
     try {

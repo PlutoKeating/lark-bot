@@ -3,13 +3,9 @@ import { resolveAppPaths } from '../../config/app-paths.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { BotFleetStore, validBotInstanceName } from '../../bot/fleet-store.js';
 import { ensureBotProfile } from './run.js';
-import { runSetup } from './setup.js';
 import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
-import { discoverDshBin } from '../../config/dsh-runtime.js';
-import { homedir } from 'node:os';
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { installApp, installedVersion, ownPackageSpec } from '../../upgrade/app-install.js';
 
 export type BotCommandAction = 'add' | 'list' | 'status' | 'remove';
 
@@ -30,11 +26,10 @@ interface ManagedService {
 
 export interface BotCommandDeps {
   env?: NodeJS.ProcessEnv;
-  version?: string;
   output?: (text: string) => void;
-  setup?: typeof runSetup;
+  install?: typeof installApp;
   ensureProfile?: typeof ensureBotProfile;
-  serviceFor?: (dshProfile: string, env: NodeJS.ProcessEnv) => ManagedService;
+  serviceFor?: (name: string, env: NodeJS.ProcessEnv) => ManagedService;
   waitForIdentity?: typeof waitForBotIdentity;
   identityWaitMs?: number;
 }
@@ -51,84 +46,63 @@ export async function runBotCommand(
   const fleet = new BotFleetStore(paths.fleetFile);
   const configs = new ConfigStore(paths.configFile);
   await Promise.all([fleet.load(), configs.load()]);
-  const sharedDshBin = discoverDshBin(homedir(), deps.env ?? process.env);
 
-  const serviceFor = deps.serviceFor ?? ((dshProfile: string, env: NodeJS.ProcessEnv) =>
-    new ServiceManager({
-      profile: dshProfile,
-      env,
-      paths,
-      version: deps.version ?? '0.0.0',
-      ...(sharedDshBin ? { dshBin: sharedDshBin } : {}),
-    }));
+  const serviceFor = deps.serviceFor ?? ((name: string, env: NodeJS.ProcessEnv) =>
+    new ServiceManager({ profile: name, env, paths }));
 
   if (action === 'list') {
     const rows = await Promise.all(fleet.list().map(async (entry) => {
-      const status = await serviceFor(
-        entry.dshProfile,
-        instanceEnv(sourceEnv, entry.name, entry.dshHome),
-      ).status();
-      const profile = configs.getProfile(entry.bridgeProfile);
+      const status = await serviceFor(entry.name, sourceEnv).status();
+      const profile = configs.getProfile(entry.name);
       return [
         entry.name,
         entry.botName ?? entry.botOpenId ?? 'identity pending',
-        entry.dshProfile,
-        entry.dshHome,
         status.state,
         profile?.preferences.model ?? 'default',
       ].join('\t');
     }));
     output(rows.length > 0
-      ? `name\tbot\tdsh profile\tdsh home\tservice\tmodel\n${rows.join('\n')}\n`
-      : '尚未添加多机器人实例。使用 `npx dsh-lark-bot@latest bot add <name>` 添加。\n');
+      ? `name\tbot\tservice\tmodel\n${rows.join('\n')}\n`
+      : '尚未添加多机器人实例。使用 `npx lark-bot@latest bot add <name>` 添加。\n');
     return;
   }
 
   const name = requiredName(options.name);
   if (action === 'remove' && name === 'default') {
-    throw new Error('默认主机器人不能通过 `bot remove` 删除；请使用标准 service/plugin 生命周期命令。');
+    throw new Error('默认主机器人不能通过 `bot remove` 删除；请使用 service uninstall。');
   }
   const current = fleet.get(name);
   if (action === 'status') {
     if (!current) throw new Error(`机器人实例不存在：${name}`);
-    const status = await serviceFor(
-      current.dshProfile,
-      instanceEnv(sourceEnv, name, current.dshHome),
-    ).status();
-    output(formatBotStatus(current, status, configs.getProfile(current.bridgeProfile)?.preferences.model));
+    const status = await serviceFor(current.name, sourceEnv).status();
+    output(formatBotStatus(current, status, configs.getProfile(name)?.preferences.model));
     return;
   }
 
   if (action === 'remove') {
     if (!current) throw new Error(`机器人实例不存在：${name}`);
-    await serviceFor(
-      current.dshProfile,
-      instanceEnv(sourceEnv, name, current.dshHome),
-    ).uninstall();
-    await rm(join(paths.botDshHome(name), '.credentials.yaml'), { force: true });
-    await configs.removeProfile(current.bridgeProfile);
+    await serviceFor(current.name, sourceEnv).uninstall();
+    await configs.removeProfile(name);
     await fleet.remove(name);
     output(
-      `✅ 已移除机器人实例 ${name}；服务和凭据已删除，${paths.profileDir(current.bridgeProfile)} 中的会话/工作树数据保留。\n`,
+      `✅ 已移除机器人实例 ${name}；服务和凭据已删除，${paths.profileDir(name)} 中的会话/工作树数据保留。\n`,
     );
     return;
   }
 
   if (current) throw new Error(`机器人实例已存在：${name}`);
   if (configs.getProfile(name)) {
-    throw new Error(`bridge profile 已存在但不属于 fleet：${name}；请使用其他实例名。`);
+    throw new Error(`已经有同名配置：${name}；请使用其他实例名。`);
   }
   if (Boolean(options.appId) !== Boolean(options.appSecret)) {
     throw new Error('--app-id 与 --app-secret 必须同时提供；都不提供时使用二维码绑定。');
   }
-  const dshProfile = name === 'default' ? 'dsh-lark' : `dsh-lark-${name}`;
-  const dshHome = paths.botDshHome(name);
-  const setup = deps.setup ?? runSetup;
-  const ensure = deps.ensureProfile ?? ensureBotProfile;
-  await setup({ profile: dshProfile, dshHome, guardian: false });
-  await ensure(configs, { env: runtime, profileName: name, allowOnboarding: true });
-  await fleet.add({ name, bridgeProfile: name, dshProfile, dshHome });
-  const service = serviceFor(dshProfile, instanceEnv(sourceEnv, name, dshHome));
+  if (installedVersion(paths) === undefined) {
+    await (deps.install ?? installApp)(paths, ownPackageSpec(sourceEnv), { env: sourceEnv });
+  }
+  await (deps.ensureProfile ?? ensureBotProfile)(configs, { env: runtime, profileName: name, allowOnboarding: true });
+  await fleet.add(name);
+  const service = serviceFor(name, sourceEnv);
   try {
     const status = await service.install();
     if (status.state !== 'running') throw new Error(`服务未进入 running（当前 ${status.state}）`);
@@ -137,7 +111,6 @@ export async function runBotCommand(
   } catch (error) {
     try {
       await service.uninstall();
-      await rm(join(dshHome, '.credentials.yaml'), { force: true });
       await fleet.remove(name);
       await configs.removeProfile(name);
     } catch (cleanupError) {
@@ -148,7 +121,7 @@ export async function runBotCommand(
     }
     throw new Error(`机器人实例 ${name} 启动失败，已回滚凭据与 fleet 注册：${errorMessage(error)}`);
   }
-  output(`✅ 机器人实例 ${name} 已添加并启动（dsh profile: ${dshProfile}）。\n`);
+  output(`✅ 机器人实例 ${name} 已添加并启动。\n`);
 }
 
 function requiredName(value: string | undefined): string {
@@ -162,27 +135,17 @@ function requiredName(value: string | undefined): string {
 function mergeBotEnv(base: NodeJS.ProcessEnv, options: BotCommandOptions): NodeJS.ProcessEnv {
   const merged: NodeJS.ProcessEnv = {
     ...base,
-    ...(options.tenant ? { DSH_LARK_TENANT: options.tenant } : {}),
-    ...(options.workspace ? { DSH_LARK_WORKSPACE: options.workspace } : {}),
-    ...(options.model ? { DSH_LARK_MODEL: options.model } : {}),
+    ...(options.tenant ? { LARK_BOT_TENANT: options.tenant } : {}),
+    ...(options.workspace ? { LARK_BOT_WORKSPACE: options.workspace } : {}),
+    ...(options.model ? { LARK_BOT_MODEL: options.model } : {}),
   };
   // Adding without explicit app flags must onboard a new PersonalAgent rather
   // than silently cloning credentials exported for the primary bot.
-  delete merged.DSH_LARK_APP_ID;
-  delete merged.DSH_LARK_APP_SECRET;
-  if (options.appId) merged.DSH_LARK_APP_ID = options.appId;
-  if (options.appSecret) merged.DSH_LARK_APP_SECRET = options.appSecret;
+  delete merged.LARK_BOT_APP_ID;
+  delete merged.LARK_BOT_APP_SECRET;
+  if (options.appId) merged.LARK_BOT_APP_ID = options.appId;
+  if (options.appSecret) merged.LARK_BOT_APP_SECRET = options.appSecret;
   return merged;
-}
-
-function instanceEnv(base: NodeJS.ProcessEnv, name: string, dshHome: string): NodeJS.ProcessEnv {
-  return {
-    ...base,
-    DSH_LARK_PROFILE: name,
-    DSH_LARK_INSTANCE: name,
-    DSH_LARK_DSH_PROFILE: name === 'default' ? 'dsh-lark' : `dsh-lark-${name}`,
-    DSH_HOME: dshHome,
-  };
 }
 
 function formatBotStatus(
@@ -192,12 +155,9 @@ function formatBotStatus(
 ): string {
   return [
     `机器人实例 ${entry.name}`,
-    `  bot:            ${entry.botName ?? entry.botOpenId ?? 'identity pending'}`,
-    `  bridge profile: ${entry.bridgeProfile}`,
-    `  dsh profile:    ${entry.dshProfile}`,
-    `  dsh home:       ${entry.dshHome}`,
-    `  service:        ${status.state}`,
-    `  model:          ${model ?? 'default'}`,
+    `  bot:     ${entry.botName ?? entry.botOpenId ?? 'identity pending'}`,
+    `  service: ${status.state}`,
+    `  model:   ${model ?? 'default'}`,
     '',
   ].join('\n');
 }

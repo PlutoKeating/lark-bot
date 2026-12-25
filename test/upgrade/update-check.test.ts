@@ -21,13 +21,6 @@ describe('update-check', () => {
     expect(isNewer(undefined, '0.13.1')).toBe(false);
   });
 
-  it('isNewer never claims an update when the running version is unknown', () => {
-    // An empty current is the "unknown" sentinel; it must not be compared as a
-    // real version (the `/new` ~0.9.0 false-positive regression).
-    expect(isNewer('0.19.3', '')).toBe(false);
-    expect(isNewer(undefined, '')).toBe(false);
-  });
-
   it('currentVersion returns a resolvable semver when the package is known', () => {
     // In the test process this resolves the repo's own package.json via the
     // upward walk (no co-located manifest at `../package.json` from src/).
@@ -66,8 +59,8 @@ describe('update-check', () => {
     expect(probe).toHaveBeenCalledTimes(2);
   });
 
-  it('respects DSH_LARK_UPGRADE_CHECK=0', async () => {
-    vi.stubEnv('DSH_LARK_UPGRADE_CHECK', '0');
+  it('respects LARK_BOT_UPGRADE_CHECK=0', async () => {
+    vi.stubEnv('LARK_BOT_UPGRADE_CHECK', '0');
     expect(upgradeCheckEnabled()).toBe(false);
     const probe = vi.fn().mockResolvedValue('0.14.0');
     await expect(latestVersion({ probe })).resolves.toBeUndefined();

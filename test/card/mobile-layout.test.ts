@@ -2,16 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONSOLE_PAGES, renderConsoleCard } from '../../src/card/console-card.js';
 import { renderApprovalCard } from '../../src/card/approval-card.js';
-import {
-  renderConfigHubCard, renderWizardConfirmStepCard, renderWizardOptionsCard, renderWizardTextStepCard,
-} from '../../src/card/config-cards.js';
+import { renderModelCard, renderModelChoiceCard, renderModelSearchCard } from '../../src/card/model-cards.js';
 import { renderConfigureCard } from '../../src/card/configure-card.js';
 import { agentCommand } from '../../src/commands/catalog.js';
 import { renderExecutionModeCard } from '../../src/card/execution-mode-card.js';
-import { renderPlanApprovalCard } from '../../src/card/plan-approval-card.js';
 import { renderProcessCard } from '../../src/card/process-card.js';
 import { renderQuestionCard } from '../../src/card/question-card.js';
-import { renderSecretCard } from '../../src/card/secret-card.js';
 import { renderProjectChoiceCard, renderProjectOpenedCard, renderProjectWelcomeCard } from '../../src/card/project-card.js';
 import { renderStatusCard } from '../../src/card/status-card.js';
 import { renderUpdateCard } from '../../src/card/update-card.js';
@@ -19,10 +15,7 @@ import { renderUpdateCard } from '../../src/card/update-card.js';
 type Node = Record<string, any>;
 
 const provider = (id: string, models: number) => ({
-  id, displayName: id, namespace: id, configured: true, credentialRef: 'KEY', credentialReady: false, managed: false,
-  models: Array.from({ length: models }, (_, index) => ({
-    id: `model-${index}`, name: undefined, contextWindow: undefined, maxTokens: undefined,
-  })),
+  id, name: id, models: Array.from({ length: models }, (_, index) => ({ id: `model-${index}`, name: `model-${index}` })),
 });
 const options = (count: number) => Array.from({ length: count }, (_, index) => ({ label: `o${index}`, value: `o${index}` }));
 
@@ -54,17 +47,18 @@ const cards: Record<string, object> = {
   configure: renderConfigureCard({
     task, id: 'c', scope: 'oc', description: 'why', commands: [agentCommand('/permission bypass')!, agentCommand('/mode deep')!],
   }),
-  plan: renderPlanApprovalCard({ task, summary: 's', id: 'p', actionScope: 'oc' }),
   mode: renderExecutionModeCard({ scope: 'oc', actorId: 'ou', current: 'deep' }),
   update: renderUpdateCard({ scope: 'oc', actorId: 'ou', offerId: 'o', current: '1.0.0', latest: '1.1.0' }),
-  secret: renderSecretCard({ id: 's', scope: 'oc', ownerId: 'ou', target: 'dsh-credential', reference: 'K', purpose: 'p', createdAt: 1 }, task),
-  hub: renderConfigHubCard({ providers: [provider('a', 9), provider('b', 1)], defaultSelection: undefined, currentModel: 'm', currentSelection: 'a/model-1' }),
-  ...Object.fromEntries([3, 9].map((count) => [`wizard ${count}`, renderWizardOptionsCard({ flow: 'f', step: 0, question: '?', options: options(count) })])),
-  'wizard text': renderWizardTextStepCard({ flow: 'f', step: 1, question: '?', hint: 'h', problem: 'bad' }),
-  'wizard confirm': renderWizardConfirmStepCard({ flow: 'f', step: 2, summary: 's' }),
+  ...Object.fromEntries([9, 90].map((count) => [`models ${count}`, renderModelCard({
+    providers: [provider('a', count), provider('b', 1)], current: { provider: 'a', model: 'model-1' }, currentName: 'm', defaultModel: 'a/model-2', canConnect: true,
+  })])),
+  'model gone': renderModelCard({ providers: [provider('b', 1)], current: undefined, currentName: 'old', defaultModel: undefined, canConnect: true }),
+  'no model': renderModelCard({ providers: [], current: undefined, currentName: undefined, defaultModel: undefined, canConnect: true }),
+  ...Object.fromEntries([3, 9].map((count) => [`model choice ${count}`, renderModelChoiceCard({ flow: 'f', step: 1 }, options(count))])),
+  'model search': renderModelSearchCard({ flow: 'f', step: 0, problem: { zh: '错', en: 'bad' } }),
   status: renderStatusCard({
     scope: 'oc', isolation: 'p2p', directory: '/app', model: 'm', running: 0, queued: 0,
-    pending: { approvals: 1, questions: 0, plans: 0 }, permission: 'allow',
+    pending: { approvals: 1, questions: 0 }, permission: 'allow',
   }),
 };
 

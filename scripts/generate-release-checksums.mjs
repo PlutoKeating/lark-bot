@@ -5,7 +5,7 @@
  * Generate a `<asset>.sha256` file for every `*.tgz` in a directory
  * (default `release-artifacts`). Used by `.github/workflows/release.yml` to
  * fulfill the SECURITY.md commitment: every published Release asset ships
- * with a SHA-256 checksum file (see docs/DOWNLOAD.md for verification steps).
+ * with a SHA-256 checksum file.
  *
  * Output format matches `sha256sum` / `shasum -a 256`:
  *   `<hex digest>  <filename>`

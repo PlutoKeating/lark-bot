@@ -1,43 +1,60 @@
 ---
 title: 快速开始
-description: 用两条命令把 DeepSeek Harness 接进飞书或 Lark，扫码后就能在聊天里使用。
+description: 一条命令装好，扫码，在飞书卡片里填一个 API key，就能在聊天里指挥 coding agent。
 ---
 
 # 快速开始
 
-安装、启动、扫码，然后像给同事发消息一样给它派活。
+装好，扫码，填一个 API key，然后像给同事发消息一样给它派活。
 
 ## 准备
 
 - Node.js `^24.22.3 || >=26.13.1`。用 `node -v` 查看当前版本。
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（命令名 `dsh`）0.3，并且已经配置好模型。先在终端里确认它能正常回答问题。
+- 一个 coding agent：[OpenCode](https://opencode.ai) 2，或者基于它的 [Ultra Code](https://ultracode.plutokeating.beer)。
+- 一个模型服务商的 API key，例如 DeepSeek。电脑上的 agent 已经能对话，就不需要。
 - 一个飞书或 Lark 账号，手机上装好 App。
 
 支持 Linux、macOS 和 Windows。你的电脑主动连接飞书，不需要公网地址、域名或服务器。
 
-## 安装
+还没有 agent，可以装 Ultra Code，它会一并装好 OpenCode：
 
 ```bash
-npx dsh-lark-bot@latest setup --profile dsh-lark
+curl -fsSL https://ultracode.plutokeating.beer/install.sh | bash
 ```
 
-这条命令把插件装进一个名为 `dsh-lark` 的 dsh 配置，并安装一个小的守护进程。dsh 出故障时，守护进程会接替它在飞书里回应你。不想安装守护进程，就在命令末尾加 `--no-guardian`。
-
-## 启动并扫码
+## 安装并扫码
 
 ```bash
-dsh --profile dsh-lark
+npx lark-bot@latest setup
 ```
 
-1. 第一次启动时，终端会显示二维码。
-2. 用飞书或 Lark App 扫码，按提示创建或选择一个机器人应用。
-3. 绑定完成后，在飞书或 Lark 里搜索机器人的名字，打开私聊。
+1. 终端显示二维码，用飞书或 Lark App 扫码，按提示创建或选择一个机器人应用。扫码的人成为管理员。
+2. 机器人装成后台服务并启动，崩溃或电脑重启后会自己起来。
+3. 在飞书或 Lark 里搜索机器人的名字，打开私聊。
 
-扫码的人自动成为管理员。绑定信息保存在本机，以后启动不用再扫。
+已经有应用时，可以跳过扫码，应用的所有者成为管理员：
+
+```bash
+npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret>
+```
+
+Lark 的应用再加上 `--tenant lark`。
+
+## 填 API key
+
+在私聊里发：
+
+```text
+/provider
+```
+
+输入服务商名称，例如 DeepSeek，再把 API key 粘贴到卡片的密码框里。机器人当场试一次，通过后就用这家最新的模型。
+
+电脑上的 agent 已经登录过模型，就跳过这一步。
 
 ## 发第一条消息
 
-打开和机器人的私聊，直接说要做什么：
+直接说要做什么：
 
 ```text
 看看这个项目是做什么的，用三句话告诉我
@@ -53,32 +70,20 @@ dsh --profile dsh-lark
 
 发“菜单”可以打开控制台，常用操作都在里面。接下来看[日常使用](/guide/features)。
 
-## 让它一直在线
-
-关掉终端，机器人就会下线。想让它随电脑登录自动启动，先停止终端里的 dsh，再把它装成后台服务：
-
-```bash
-npx dsh-lark-bot@latest service install --profile dsh-lark
-```
-
-电脑睡眠或断网时收不到消息，恢复后会自动重连。
-
 ## 更新
 
 管理员在飞书里发 `/upgrade`，确认后自动更新并重启。也可以在终端里执行：
 
 ```bash
-npx dsh-lark-bot@latest upgrade --profile dsh-lark --yes --restart
+npx lark-bot@latest upgrade
 ```
 
-重启会中断正在进行的任务，设置和会话会保留。从 0.19 更新前，请先读[升级说明](https://github.com/PlutoKeating/dsh-lark-bot/blob/main/docs/UPGRADE.md)，Node.js 和 dsh 都要先升级。
+重启会中断正在进行的任务，机器人会告诉你是哪一件，发“继续”就能接着做。
 
 ## 卸载
 
 ```bash
-npx dsh-lark-bot@latest service uninstall --profile dsh-lark
-npx dsh-lark-bot@latest guardian uninstall
-dsh plugin --profile dsh-lark remove dsh-lark-bot
+npx lark-bot@latest service uninstall
 ```
 
-没有装过后台服务，就跳过第一条。会话和设置留在 `~/.dsh-lark`，确认不再需要后可以自己删除。
+会话和设置留在 `~/.lark-bot`，确认不再需要后可以自己删除。

@@ -1,3 +1,4 @@
+import { agentStub, modelsOf } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   LarkChannel,
@@ -5,42 +6,25 @@ import type {
   NormalizedMessage,
   SendOptions,
 } from '@larksuite/channel';
-import type { AgentAdapter, AgentAvailability, AgentRun } from '../../src/adapters/types.js';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
 import { ModelStore } from '../../src/bot/model-store.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { WizardStore } from '../../src/bot/wizard-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
 import { RunPolicyStore } from '../../src/bot/run-policy.js';
 import { AccessManager } from '../../src/config/access-manager.js';
-import {
-  DshProviderManager as RuntimeDshProviderManager,
-  type DshProviderManagerOptions,
-} from '../../src/config/dsh-config.js';
 import { ConfigStore } from '../../src/config/profile-store.js';
+import { ModelDirectory } from '../../src/agents/models.js';
 import { startChannel } from '../../src/bridge/channel.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
 import { JobLedger } from '../../src/bot/job-ledger.js';
 import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
 
 type Handlers = Record<string, (...args: never[]) => unknown>;
-
-class DshProviderManager extends RuntimeDshProviderManager {
-  constructor(options: DshProviderManagerOptions = {}) {
-    super({
-      ...options,
-      catalog: { readsImages: async () => false },
-    });
-  }
-}
 
 function makeChannel(): {
   channel: LarkChannel;
@@ -99,22 +83,6 @@ function makeChannel(): {
   };
 }
 
-function fakeAdapter(): AgentAdapter {
-  return {
-    id: 'dsh',
-    displayName: 'DeepSeek Harness',
-    async isAvailable() {
-      return true;
-    },
-    async checkAvailability(): Promise<AgentAvailability> {
-      return { ok: true, error: undefined, version: 'test' };
-    },
-    run(): AgentRun {
-      throw new Error('not used in channel tests');
-    },
-  };
-}
-
 function message(overrides: Partial<NormalizedMessage> = {}): NormalizedMessage {
   return {
     messageId: 'msg-1',
@@ -141,22 +109,22 @@ async function openAccess(): Promise<AccessManager> {
 }
 
 describe('startChannel', () => {
-  it('lets only the bound profile admin confirm an update card and starts the guardian handoff', async () => {
+  it('lets only the bound profile admin confirm an update card and starts the update', async () => {
     const fake = makeChannel();
     const decide = vi.fn().mockResolvedValue({
-      kind: 'started', updateId: 'update-1', targetVersion: '0.19.0',
+      kind: 'started', targetVersion: '0.19.0',
     });
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-upgrade-home') }),
-      defaultModel: 'deepseek-v4-flash', channelUpdates: { check: vi.fn(), decide } as never,
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined, channelUpdates: { check: vi.fn(), decide } as never,
       accessManager: { isAdmin: (id: string) => id === 'ou_admin', subscribe: vi.fn(), snapshot: () => ({ allowedUsers: [], allowedChats: [], admins: ['ou_admin'] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -177,7 +145,7 @@ describe('startChannel', () => {
     expect(accepted?.toast?.type).toBe('success');
     expect(decide).toHaveBeenCalledWith({
       offerId: 'offer-1', scope: 'chat-1', actorId: 'ou_admin', decision: 'confirm',
-      route: { chatId: 'chat-1', messageId: 'upgrade-card', requesterId: 'ou_admin' },
+      route: { chatId: 'chat-1', messageId: 'upgrade-card' },
     });
 
     decide.mockResolvedValueOnce({
@@ -194,16 +162,16 @@ describe('startChannel', () => {
     const fake = makeChannel();
     const executionModes = new ExecutionModeStore(':memory:');
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-mode-home') }),
-      defaultModel: 'deepseek-v4-flash', executionModes,
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined, executionModes,
       accessManager: await openAccess(),
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -229,16 +197,16 @@ describe('startChannel', () => {
     const fake = makeChannel();
     const executionModes = new ExecutionModeStore(':memory:');
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-mode-home') }),
-      defaultModel: 'deepseek-v4-flash', executionModes,
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined, executionModes,
       accessManager: { isAdmin: () => false, subscribe: vi.fn(), snapshot: () => ({ allowedUsers: ['ou_owner'], allowedChats: ['chat-other'], admins: [] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -258,16 +226,16 @@ describe('startChannel', () => {
     const executionModes = new ExecutionModeStore(':memory:');
     const accessManager = await openAccess();
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-mode-home') }),
-      defaultModel: 'deepseek-v4-flash', executionModes,
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined, executionModes,
       accessManager,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -293,16 +261,16 @@ describe('startChannel', () => {
       set: vi.fn().mockResolvedValue(undefined),
     };
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-group-admin-home') }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: { isAdmin: () => false, subscribe: vi.fn(), snapshot: () => ({ allowedUsers: [], allowedChats: [], admins: [] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       replyPolicies: replyPolicies as never,
@@ -339,16 +307,16 @@ describe('startChannel', () => {
         .mockResolvedValueOnce({ allowed: false, firstTrip: true, count: 5 }),
     };
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-test-home') }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never, defaultWorkspace: '/tmp/project',
       isolationStore: { get: () => 'member' } as never,
@@ -393,21 +361,21 @@ describe('startChannel', () => {
 
   it('refreshes a status card in place with the latest scope metrics', async () => {
     const fake = makeChannel();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-1', 'session-1', '/tmp/project');
     sessions.recordUsage('chat-1', '/tmp/project', { inputTokens: 25, outputTokens: 5 });
     sessions.recordContextUsage('chat-1', '/tmp/project', {
       usedTokens: 40,
       contextWindow: 100,
       sessionId: 'session-1',
-      model: 'deepseek-official/deepseek-v4-flash',
+      model: 'alpha/fast',
     });
 
     await startChannel({
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
+      adapter: agentStub(),
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
@@ -427,10 +395,8 @@ describe('startChannel', () => {
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({
-        home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-      }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: {
         push: vi.fn(),
@@ -473,8 +439,8 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'),
+      adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       runPolicies: new RunPolicyStore(),
@@ -493,10 +459,8 @@ describe('startChannel', () => {
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({
-        home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-      }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: {
         push: vi.fn(),
@@ -529,10 +493,9 @@ describe('startChannel', () => {
     });
   });
 
-  it('records submitted question answers and plan decisions', async () => {
+  it('records submitted question answers', async () => {
     const fake = makeChannel();
     const questions = new QuestionRegistry();
-    const plans = new PlanApprovalRegistry();
     const pendingQuestion = questions.register('chat-1:member:user-1', {
       question: 'Deploy now?',
       kind: 'single',
@@ -543,8 +506,8 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'),
+      adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       runPolicies: new RunPolicyStore(),
@@ -563,10 +526,8 @@ describe('startChannel', () => {
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({
-        home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-      }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: {
         push: vi.fn(),
@@ -574,7 +535,6 @@ describe('startChannel', () => {
         isFlushing: vi.fn().mockReturnValue(false),
       } as never,
       questions,
-      plans,
       defaultWorkspace: '/tmp/project',
       createChannel: fake.createChannel,
     });
@@ -597,45 +557,6 @@ describe('startChannel', () => {
     expect(response).toEqual({
       toast: { type: 'success', content: '回答已提交', i18n: { zh_cn: '回答已提交', en_us: 'Answer submitted' } },
     });
-    const pendingPlan = plans.register('chat-1', 'session-plan');
-    const planResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
-      chatId: 'chat-1',
-      messageId: 'plan-card-message',
-      operator: { openId: 'user-1' },
-      action: {
-        value: {
-          cmd: 'plan-submit',
-          id: pendingPlan.id,
-          decision: 'revise',
-          scope: 'chat-1',
-        },
-        formValue: { feedback: '先不要修改文件' },
-      },
-    });
-    await expect(pendingPlan.promise).resolves.toEqual({
-      decision: 'revise',
-      feedback: '先不要修改文件',
-    });
-    expect(planResponse).toEqual({
-      toast: { type: 'info', content: '已要求改计划', i18n: { zh_cn: '已要求改计划', en_us: 'Changes requested' } },
-    });
-
-    const stalePlanResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
-      chatId: 'chat-1',
-      messageId: 'plan-card-message',
-      operator: { openId: 'user-1' },
-      action: {
-        value: {
-          cmd: 'plan-submit',
-          id: pendingPlan.id,
-          decision: 'approved',
-          scope: 'chat-1',
-        },
-      },
-    });
-    expect(stalePlanResponse).toEqual({
-      toast: { type: 'error', content: '此计划卡已失效，请使用最新卡片', i18n: { zh_cn: '此计划卡已失效，请使用最新卡片', en_us: 'This plan card is stale; use the latest card' } },
-    });
   });
 
   it('uses a non-mention text reply to the exact topic question card as its answer', async () => {
@@ -654,16 +575,16 @@ describe('startChannel', () => {
     };
 
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-test-home') }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never, questions, defaultWorkspace: '/tmp/project',
       createChannel: fake.createChannel,
@@ -704,16 +625,16 @@ describe('startChannel', () => {
     };
 
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-test-home') }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never, questions, defaultWorkspace: '/tmp/project',
       createChannel: fake.createChannel,
@@ -755,8 +676,8 @@ describe('startChannel', () => {
     };
 
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
@@ -764,8 +685,8 @@ describe('startChannel', () => {
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-test-home') }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never, questions, defaultWorkspace: '/tmp/project',
       createChannel: fake.createChannel,
@@ -795,7 +716,7 @@ describe('startChannel', () => {
 
   it('routes slash commands to the command channel and queues ordinary messages', async () => {
     const fake = makeChannel();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const pending = {
@@ -813,7 +734,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
+      adapter: agentStub(),
       sessions,
       workspaces,
       activeRuns,
@@ -834,10 +755,8 @@ describe('startChannel', () => {
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({
-        home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-      }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never,
       defaultWorkspace: '/tmp/project',
@@ -895,14 +814,13 @@ describe('startChannel', () => {
 
   it('interrupts the card run scope after isolation mode switches', async () => {
     const fake = makeChannel();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const interrupt = vi.spyOn(activeRuns, 'interrupt').mockResolvedValue(1);
     const interruptRun = vi.spyOn(activeRuns, 'interruptRun').mockResolvedValue(true);
     const approvals = new ApprovalRegistry();
     const questions = new QuestionRegistry();
-    const plans = new PlanApprovalRegistry();
     approvals.register('chat-1:member:user-1', {
       id: 'member-approval',
       sessionId: 'session-1',
@@ -914,7 +832,6 @@ describe('startChannel', () => {
       question: 'Proceed?',
       kind: 'text',
     });
-    const memberPlan = plans.register('chat-1:member:user-1', 'session-plan');
     const pending = {
       push: vi.fn(),
       size: vi.fn().mockReturnValue(0),
@@ -925,7 +842,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
+      adapter: agentStub(),
       sessions,
       workspaces,
       activeRuns,
@@ -936,7 +853,6 @@ describe('startChannel', () => {
       roleStore: new RoleStore(':memory:'),
       approvals,
       questions,
-      plans,
       archiver: {
         archive: vi.fn(),
         list: vi.fn().mockResolvedValue([]),
@@ -948,10 +864,8 @@ describe('startChannel', () => {
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({
-        home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-      }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never,
       defaultWorkspace: '/tmp/project',
@@ -992,12 +906,6 @@ describe('startChannel', () => {
         id: memberQuestion.id,
         scope: 'chat-1:member:user-1',
       },
-      {
-        cmd: 'plan-submit',
-        id: memberPlan.id,
-        decision: 'approved',
-        scope: 'chat-1:member:user-1',
-      },
     ]) {
       const rejected = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
         chatId: 'chat-1',
@@ -1012,7 +920,6 @@ describe('startChannel', () => {
     expect(interrupt).not.toHaveBeenCalled();
     expect(approvals.pendingCount('chat-1:member:user-1')).toBe(1);
     expect(questions.pendingCount('chat-1:member:user-1')).toBe(1);
-    expect(plans.pendingCount('chat-1:member:user-1')).toBe(1);
 
     const missingOperator = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
       chatId: 'chat-1',
@@ -1027,7 +934,7 @@ describe('startChannel', () => {
 
   it('acknowledges the queue position when the scope is already busy', async () => {
     const fake = makeChannel();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const pending = {
@@ -1040,7 +947,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
+      adapter: agentStub(),
       sessions,
       workspaces,
       activeRuns,
@@ -1060,10 +967,8 @@ describe('startChannel', () => {
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({
-        home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-      }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never,
       defaultWorkspace: '/tmp/project',
@@ -1092,8 +997,8 @@ describe('startChannel', () => {
         appId: 'cli_test',
         appSecret: 'secret',
         tenant: 'feishu',
-        adapter: fakeAdapter(),
-        sessions: new SessionStore(':memory:'),
+        adapter: agentStub(),
+        sessions: new SessionStore(':memory:', 'test'),
         workspaces,
         activeRuns: new ActiveRuns(),
         runPolicies: new RunPolicyStore(),
@@ -1112,10 +1017,8 @@ describe('startChannel', () => {
         defaultRunTimeoutMs: 300_000,
         models: new ModelStore(),
         wizardStore: new WizardStore(),
-        dshConfig: new DshProviderManager({
-          home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-        }),
-        defaultModel: 'deepseek-v4-flash',
+        modelDirectory: modelsOf(),
+        resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
         accessManager: {
           subscribe: vi.fn(),
           snapshot: () => ({
@@ -1152,9 +1055,9 @@ describe('startChannel', () => {
     expect(await heardEverywhere({ chatId: 'oc-other' })).toBe(false);
   });
 
-  it('routes wizard card actions to the interactive config flow', async () => {
+  it('routes the actions of the model cards', async () => {
     const fake = makeChannel();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const pending = {
@@ -1162,6 +1065,7 @@ describe('startChannel', () => {
       size: vi.fn().mockReturnValue(0),
       isFlushing: vi.fn().mockReturnValue(false),
     };
+    const setDefaultModel = vi.fn(async () => {});
     const configStore = new ConfigStore(':memory:');
     await configStore.load();
     await configStore.saveProfile('default', {
@@ -1175,7 +1079,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
+      adapter: agentStub(),
       sessions,
       workspaces,
       activeRuns,
@@ -1194,11 +1098,10 @@ describe('startChannel', () => {
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
+      chosenDefaultModel: () => undefined,
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({
-        home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-      }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel,
       accessManager: new AccessManager(configStore, 'default'),
       pending: pending as never,
       defaultWorkspace: '/tmp/project',
@@ -1209,17 +1112,15 @@ describe('startChannel', () => {
       chatId: 'chat-1', operator: { openId: 'ou_admin' }, action: { value, tag: 'button', ...extra },
     });
     const shown = () => JSON.stringify(fake.sent.at(-1)?.input);
-    await tap({ cmd: 'cfg', action: 'manage' }, { option: 'provider-add' });
-    expect(shown()).toContain('用哪家的模型？');
-    await tap({ cmd: 'wizard', flow: 'provider-add', step: 0, choose: 'other' });
-    expect(shown()).toContain('接口地址');
-    await tap({ cmd: 'wizard', flow: 'provider-add', step: 1, submit: true }, { formValue: { answer: 'not an address' } });
-    expect(shown()).toContain('不是合法 URL');
+    await tap({ cmd: 'cfg', action: 'model-default' });
+    expect(shown()).toContain('选择模型');
+    await tap({ cmd: 'wizard', flow: 'model-default', step: 1, choose: 'gateway/model-a' });
+    expect(setDefaultModel).toHaveBeenCalledWith('gateway/model-a');
   });
 
   it('reports a failing command instead of forwarding it to the agent', async () => {
     const fake = makeChannel();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const pending = {
@@ -1227,15 +1128,11 @@ describe('startChannel', () => {
       size: vi.fn().mockReturnValue(0),
       isFlushing: vi.fn().mockReturnValue(false),
     };
-    const home = join(tmpdir(), 'dsh-lark-bot-bad-settings');
-    await mkdir(join(home, '.dsh'), { recursive: true });
-    await writeFile(join(home, '.dsh', 'settings.yaml'), 'llm-pi-ai: [broken\n');
-
     await startChannel({
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      adapter: fakeAdapter(),
+      adapter: agentStub(),
       sessions,
       workspaces,
       activeRuns,
@@ -1255,8 +1152,8 @@ describe('startChannel', () => {
       defaultRunTimeoutMs: 300_000,
       models: new ModelStore(),
       wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: new ModelDirectory(agentStub({ listProviders: async () => { throw new Error('the agent is gone'); } })),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never,
       defaultWorkspace: '/tmp/project',
@@ -1264,7 +1161,7 @@ describe('startChannel', () => {
     });
 
     await (fake.handlers.message as (msg: NormalizedMessage) => Promise<void>)(
-      message({ messageId: 'm-bad', content: '/providers' }),
+      message({ messageId: 'm-bad', content: '/model' }),
     );
     const reply = fake.sent.at(-1);
     expect(JSON.stringify(reply?.input)).toContain('命令执行失败');
@@ -1280,16 +1177,16 @@ describe('startChannel', () => {
     const jobs = new JobLedger(':memory:');
     await jobs.load();
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-ledger-home') }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never, jobs, defaultWorkspace: '/tmp/project',
       replyPolicies: { get: () => ({ mergeWindowMs: 0, maxBatchSize: 1, minIntervalMs: 0, dedupeWindowMs: 60_000 }) } as never,
@@ -1316,16 +1213,16 @@ describe('startChannel', () => {
       isFlushing: vi.fn().mockReturnValue(false),
     };
     await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: fakeAdapter(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', adapter: agentStub(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
       concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000, models: new ModelStore(), wizardStore: new WizardStore(),
-      dshConfig: new DshProviderManager({ home: join(tmpdir(), 'dsh-lark-bot-ledger-fail-home') }),
-      defaultModel: 'deepseek-v4-flash',
+      modelDirectory: modelsOf(),
+      resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
       accessManager: await openAccess(),
       pending: pending as never,
       jobs: { enqueue: vi.fn().mockRejectedValue(new Error('disk full')) } as never,

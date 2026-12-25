@@ -4,18 +4,15 @@ import {
   COMMAND_CATALOG,
   assertCommandCatalogMatches,
   renderCommandHelp,
-  renderSkillCommandIndex,
 } from '../../src/commands/catalog.js';
 
 describe('command catalog', () => {
-  it('generates help and the skill index from the same complete registry', () => {
+  it('lists every command in the help', () => {
     const names = COMMAND_CATALOG.flatMap((entry) => entry.names);
     for (const name of names) {
       expect(renderCommandHelp('zh')).toContain(`\`${name}`);
       expect(renderCommandHelp('en')).toContain(`\`${name}`);
-      expect(renderSkillCommandIndex()).toContain(`\`${name}`);
     }
-    expect(names).toContain('/secret');
     expect(names).toContain('/language');
   });
 
@@ -41,7 +38,6 @@ describe('command catalog', () => {
     expect(rule('/permission')).toEqual([false, true, false]);
     expect(rule('/permission bypass global')).toEqual([true, true, false]);
     expect(rule('/invite list')).toEqual([false, true, false]);
-    expect(rule('/provider add x')).toEqual([true, true, false]);
     expect(rule('/open shop')).toEqual([false, false, false]);
     expect(rule('/archive list')).toEqual([false, false, false]);
     expect(rule('/archive LIST')).toEqual([true, false, false]);

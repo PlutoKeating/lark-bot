@@ -29,9 +29,8 @@ coverage/
 .nyc_output/
 
 # ============================================================
-# Runtime state (dsh / agent / bridge local sessions)
+# Runtime state (local sessions)
 # ============================================================
-.dsh/
 .state/
 .sessions/
 :memory:
@@ -53,5 +52,5 @@ Desktop.ini
 .vscode/
 .idea/
 
-# 待发布的 npm 安装包（publish-dual-packages.mjs --pack-dir 的输出）
+# 待发布的 npm 安装包
 release-artifacts/

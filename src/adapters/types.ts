@@ -1,4 +1,37 @@
-import type { LarkModelsRequest, LarkModelsResult } from './dsh/sdk-extension.js';
+export interface AgentModelRoute {
+  provider: string;
+  model: string;
+}
+
+/** A provider the agent can use right now, with the models it offers. */
+/** A company or gateway whose models the agent can use once it has a key for it. */
+export interface AgentService {
+  id: string;
+  name: string;
+  connected: boolean;
+  /** What it needs to know besides the key, such as an account id. */
+  fields: Array<{ key: string; title: string; placeholder: string }>;
+}
+
+export type ServiceConnection =
+  /** `problem` is what the service said when it was tried, for example that the account has no balance. */
+  | { ok: true; problem?: string }
+  /** The service refused the key; nothing was stored. */
+  | { ok: false };
+
+/** Lets people give the agent its keys from the chat. The agent stores them, never the bridge. */
+export interface AgentServices {
+  list(): Promise<AgentService[]>;
+  /** Store a key in place of the one before, after trying it. */
+  connect(id: string, key: string, fields: Record<string, string>): Promise<ServiceConnection>;
+  disconnect(id: string): Promise<void>;
+}
+
+export interface AgentProvider {
+  id: string;
+  name: string;
+  models: ReadonlyArray<{ id: string; name: string }>;
+}
 
 export type AgentEvent =
   | { type: 'system'; sessionId: string | undefined; cwd: string | undefined; model: string | undefined }
@@ -31,7 +64,7 @@ export type AgentEvent =
       type: 'error';
       message: string;
       terminationReason: 'failed' | 'interrupted' | 'timeout';
-      /** dsh refused to resume the session, so nothing of the prompt ran. */
+      /** The agent refused to resume the session, so nothing of the prompt ran. */
       resumeRejected?: true;
     };
 
@@ -83,7 +116,7 @@ export interface AgentRunOptions {
   bypassPermissions?: () => boolean;
   /** Runtime approval channel: invoked when the agent requests a one-shot permission. */
   onApprovalRequest?: (request: ApprovalRequest) => Promise<ApprovalOutcome>;
-  /** Runtime question channel (dsh `user-question/ask`); undefined means dismissed. */
+  /** Runtime question channel ; undefined means dismissed. */
   onUserQuestion?: (request: UserQuestionRequest) => Promise<UserQuestionAnswer[] | undefined>;
 }
 
@@ -107,7 +140,7 @@ export interface UserQuestionAnswer {
   custom?: string;
 }
 
-/** A turn dsh started by itself, e.g. after a background job or subagent finished. */
+/** A turn the agent started by itself, e.g. after a background job or subagent finished. */
 export interface FollowUpRun {
   runtimeKey: string;
   sessionId: string;
@@ -173,11 +206,19 @@ export interface AgentAdapter {
     provider?: string;
     model: string | undefined;
   }): boolean;
+  /** An id this agent accepts for a session that does not exist yet. */
+  newSessionId(): string;
+  /** The conversation a call of one of the bridge's tools belongs to, from the metadata sent along with it. */
+  toolCallSession(meta: Record<string, unknown>): string | undefined;
   isAvailable(): Promise<boolean>;
   checkAvailability(): Promise<AgentAvailability>;
   run(options: AgentRunOptions): AgentRun;
-  /** What the runtime can use right now; `fresh` when credentials changed a moment ago. */
-  listModels?(request: LarkModelsRequest, fresh: boolean): Promise<LarkModelsResult>;
+  /** Absent when keys cannot be set from outside the agent. */
+  readonly services?: AgentServices;
+  /** Providers and models the agent can use right now, the newest model of each first. */
+  listProviders(): Promise<AgentProvider[]>;
+  /** The model the agent uses when none was chosen. */
+  defaultModel(): Promise<AgentModelRoute | undefined>;
   /** Apply `bypassPermissions` again to every open session, running or idle. */
   refreshPermissions?(): Promise<void>;
   /** Move an open session to another model from its next step on. False when it stays as it is. */
@@ -187,8 +228,6 @@ export interface AgentAdapter {
    * under the given id; turns the command starts arrive through `onFollowUp`.
    */
   nativeCommand?(options: AgentRunOptions & { sessionId: string }, line: string, fresh: boolean): Promise<NativeCommandResult>;
-  /** Keep the goals of matching open sessions from continuing by themselves; resolves to how many did. */
-  pauseGoals?(matches: (sessionId: string) => boolean): Promise<number>;
   /** Map a subagent session to the conversation it works for. */
   rootSessionId?(sessionId: string): string;
   /** Observe turns that start without a bridge prompt so their output is not lost. */

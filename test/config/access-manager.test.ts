@@ -7,7 +7,7 @@ import { ConfigStore } from '../../src/config/profile-store.js';
 
 describe('AccessManager', () => {
   it('persists user and chat allowlist changes to the profile', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-access-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-access-'));
     const store = new ConfigStore(join(root, 'config.json'));
     await store.load();
     await store.saveProfile('default', {

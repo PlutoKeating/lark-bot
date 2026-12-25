@@ -62,7 +62,7 @@ export async function recoverDurableJobs(
   const newlyInterrupted = await jobs.recoverInterrupted(
     plan.running.map((record) => record.message.messageId),
   );
-  // "Continue" has to make sense also when dsh cannot resume its session and
+  // "Continue" has to make sense also when the agent cannot resume its session and
   // the next task starts from the bridge's own transcript.
   for (const { message } of newlyInterrupted.filter(underway)) {
     sessions.recordUnanswered(message.scope, message.workspaceCwd, message.content);

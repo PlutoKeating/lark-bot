@@ -1,3 +1,4 @@
+import { modelsOf } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessManager } from '../../src/config/access-manager.js';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
@@ -23,7 +24,7 @@ function makeContext(admin: boolean) {
     workspaces: new WorkspaceStore(':memory:'), activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
     concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2, defaultRunTimeoutMs: 0,
     roleStore: { roleForScope: () => undefined, list: () => roles }, models: { get: () => undefined },
-    defaultModel: 'p/m', defaultWorkspace: '/tmp/default', permissions: store, senderId: 'ou_user',
+    resolveDefaultModel: async () => 'p/m', modelDirectory: modelsOf(), defaultWorkspace: '/tmp/default', permissions: store, senderId: 'ou_user',
     accessManager: access, channel: { sendMarkdown, updateCard },
   } as unknown as CommandContext;
   return { context, store, sendMarkdown, updateCard };
@@ -145,12 +146,12 @@ describe('the first page in a private chat', () => {
       chatMode: 'p2p',
       channel: { ...context.channel, sendCard },
       projects: { checkMembers, linkTo: (chatId: string) => `https://link.test/${chatId}` },
-      activities: { of: () => [{ project, state: 'waiting', waitingFor: 'plan', running: 1, task: { cwd: '/work/shop', doing: '改登录页' } }] },
+      activities: { of: () => [{ project, state: 'waiting', waitingFor: 'approval', running: 1, task: { cwd: '/work/shop', doing: '改登录页' } }] },
       overview: { open, leave: vi.fn() },
     });
     await handleMenu('', context);
     const card = JSON.stringify(sendCard.mock.calls[0]![1]);
-    for (const text of ['1 个项目等你处理', 'shop · 等你确认计划', '正在做：改登录页', 'https://link.test/oc_shop']) expect(card).toContain(text);
+    for (const text of ['1 个项目等你处理', 'shop · 等你允许', '正在做：改登录页', 'https://link.test/oc_shop']) expect(card).toContain(text);
     expect(open).toHaveBeenCalledWith('chat-a', 'ou_user', expect.any(Function));
     expect(checkMembers).toHaveBeenCalledWith(['oc_shop']);
     open.mockClear();

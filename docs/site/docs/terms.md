@@ -1,16 +1,16 @@
 ---
 layout: info
 title: 使用条款
-description: dsh-lark-bot 的许可证、使用责任与免责声明。
+description: lark-bot 的许可证、使用责任与免责声明。
 ---
 
-生效日期：2026 年 12 月 22 日
+生效日期：2026 年 12 月 26 日
 
-dsh-lark-bot 是 PlutoKeating 以个人身份维护的开源小工具，运行在你自己的电脑上。我们不提供托管服务，也不收取费用。使用本软件和本网站，即表示你接受以下条款。
+lark-bot 是 PlutoKeating 以个人身份维护的开源小工具，运行在你自己的电脑上。我们不提供托管服务，也不收取费用。使用本软件和本网站，即表示你接受以下条款。
 
 ## 许可证
 
-本软件以 [GNU AGPL-3.0](https://github.com/PlutoKeating/dsh-lark-bot/blob/main/LICENSE) 许可证发布。你可以按许可证使用、修改和分发它。分发修改版，或让他人通过网络使用你的修改版时，你需要按许可证提供对应的源代码。本页与许可证不一致时，以许可证为准。字体、依赖等第三方材料适用各自的许可证。
+本软件以 [GNU AGPL-3.0](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE) 许可证发布。你可以按许可证使用、修改和分发它。分发修改版，或让他人通过网络使用你的修改版时，你需要按许可证提供对应的源代码。本页与许可证不一致时，以许可证为准。字体、依赖等第三方材料适用各自的许可证。
 
 ## 你需要负责的事
 
@@ -21,11 +21,11 @@ dsh-lark-bot 是 PlutoKeating 以个人身份维护的开源小工具，运行�
 
 ## 权限与“全部放行”
 
-默认情况下，重要操作需要你确认。开启“全部放行”后，计划确认、命令审批和文件沙箱都会关闭，Agent 可以不经询问执行任何命令。请只在你完全信任的环境中使用，由此产生的后果由你承担。
+默认情况下，重要操作需要你确认。开启“全部放行”后，所有审批都会关闭，Agent 可以不经询问执行任何命令。请只在你完全信任的环境中使用，由此产生的后果由你承担。
 
 ## 第三方服务
 
-本软件依赖 DeepSeek Harness、飞书或 Lark，以及你选择的模型服务。这些服务由各自的提供方运营，我们无法控制它们的可用性、内容和变更。
+本软件依赖 OpenCode 等 coding agent、飞书或 Lark，以及你选择的模型服务。这些服务由各自的提供方运营，我们无法控制它们的可用性、内容和变更。
 
 ## 不作担保
 
@@ -37,4 +37,4 @@ dsh-lark-bot 是 PlutoKeating 以个人身份维护的开源小工具，运行�
 
 ## 条款变更与联系
 
-条款有变时，我们会更新本页和生效日期。有疑问请在 [GitHub Issues](https://github.com/PlutoKeating/dsh-lark-bot/issues) 提出。
+条款有变时，我们会更新本页和生效日期。有疑问请在 [GitHub Issues](https://github.com/PlutoKeating/lark-bot/issues) 提出。

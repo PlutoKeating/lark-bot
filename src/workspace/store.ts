@@ -20,15 +20,10 @@ export interface KnownProject {
 
 interface WorkspaceData {
   projects: Record<string, Project>;
-  /** Directories chosen for conversations outside project groups. */
-  chats: Record<string, { cwd: string }>;
-  /** Names people saved before projects had groups. */
-  named: Record<string, string>;
-  lastUsed: Record<string, number>;
 }
 
 export class WorkspaceStore {
-  private data: WorkspaceData = { projects: {}, chats: {}, named: {}, lastUsed: {} };
+  private data: WorkspaceData = { projects: {} };
   private saving: Promise<void> = Promise.resolve();
   private readonly path: string;
 
@@ -40,12 +35,7 @@ export class WorkspaceStore {
     try {
       const raw = await readFile(this.path, 'utf8');
       const parsed = JSON.parse(raw) as Partial<WorkspaceData>;
-      this.data = {
-        projects: parsed.projects ?? {},
-        chats: parsed.chats ?? {},
-        named: parsed.named ?? {},
-        lastUsed: parsed.lastUsed ?? {},
-      };
+      this.data = { projects: parsed.projects ?? {} };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw error;
@@ -53,7 +43,7 @@ export class WorkspaceStore {
   }
 
   cwdFor(scopeId: string): string | undefined {
-    return this.projectOf(scopeId)?.cwd ?? this.data.chats[scopeId]?.cwd;
+    return this.projectOf(scopeId)?.cwd;
   }
 
   /** The project of a group, also for the scopes of its topics and members. */
@@ -104,28 +94,16 @@ export class WorkspaceStore {
     this.schedulePersist();
   }
 
-  /** Every directory worked in so far, latest first, under names that tell them apart. */
+  /** Every project opened so far, latest first, under names that tell them apart. */
   knownProjects(): KnownProject[] {
-    const seen = new Map<string, { name: string | undefined; used: number }>();
-    const add = (cwd: string, name: string | undefined, used: number): void => {
-      const known = seen.get(cwd);
-      seen.set(cwd, { name: known?.name ?? name, used: Math.max(known?.used ?? 0, used) });
-    };
-    for (const { cwd, name, lastOpened } of Object.values(this.data.projects)) add(cwd, name, lastOpened);
-    for (const [name, cwd] of Object.entries(this.data.named)) add(cwd, name, this.data.lastUsed[name] ?? 0);
-    for (const { cwd } of Object.values(this.data.chats)) add(cwd, undefined, 0);
-    const names = [...seen].map(([cwd, { name }]) => name ?? shortPath(cwd));
-    return [...seen]
-      .map(([cwd, { name, used }], index) => ({
-        name: names.filter((other) => other === names[index]).length > 1
-          ? distinctPath(cwd, (candidate) => [...seen.keys()].some((other) =>
-              other !== cwd && shortPath(other, candidate.split('/').length) === candidate))
-          : name ?? shortPath(cwd),
-        cwd,
-        used,
-      }))
-      .sort((a, b) => b.used - a.used)
-      .map(({ name, cwd }) => ({ name, cwd }));
+    const projects = Object.values(this.data.projects).sort((a, b) => b.lastOpened - a.lastOpened);
+    return projects.map(({ name, cwd }) => ({
+      name: projects.filter((other) => other.name === name).length > 1
+        ? distinctPath(cwd, (candidate) => projects.some((other) =>
+            other.cwd !== cwd && shortPath(other.cwd, candidate.split('/').length) === candidate))
+        : name,
+      cwd,
+    }));
   }
 
   async flush(): Promise<void> {
@@ -133,12 +111,7 @@ export class WorkspaceStore {
   }
 
   private schedulePersist(): void {
-    const snapshot: WorkspaceData = {
-      projects: { ...this.data.projects },
-      chats: { ...this.data.chats },
-      named: { ...this.data.named },
-      lastUsed: { ...this.data.lastUsed },
-    };
+    const snapshot: WorkspaceData = { projects: { ...this.data.projects } };
     this.saving = this.saving
       .then(async () => {
         await writeFileAtomic(this.path, `${JSON.stringify(snapshot, null, 2)}\n`, {

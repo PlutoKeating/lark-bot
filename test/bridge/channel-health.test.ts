@@ -15,7 +15,7 @@ function makeChannel(status: WSConnectionStatus | undefined) {
   };
 }
 
-describe('ChannelHealthMonitor (issue #108)', () => {
+describe('ChannelHealthMonitor', () => {
   it('defaults to connecting / not ready before any connection', () => {
     const { channel } = makeChannel(undefined);
     const monitor = new ChannelHealthMonitor(channel);

@@ -63,7 +63,7 @@ function renderMarkdown(
   record: { archiveId: string; archivedAt: string; source: ArchiveSource },
 ): string {
   const lines: string[] = [
-    `# dsh-lark-bot 会话归档 · Session Archive`,
+    `# lark-bot 会话归档 · Session Archive`,
     '',
     `- archiveId: \`${record.archiveId}\``,
     `- scope: \`${input.scope}\``,
@@ -88,7 +88,7 @@ function renderMarkdown(
 
 function renderJsonl(input: ArchiveInput, record: { archiveId: string; archivedAt: string; source: ArchiveSource }): string {
   const header = {
-    type: 'dsh-lark-archive',
+    type: 'lark-bot-archive',
     schemaVersion: 1,
     archiveId: record.archiveId,
     scope: input.scope,
@@ -294,8 +294,8 @@ export class SessionArchive {
     if (!(await exists(join(this.archiveDir, '.git')))) {
       await this.runGit(['init', '-q'], this.archiveDir);
       try {
-        await this.runGit(['config', 'user.name', 'dsh-lark-bot'], this.archiveDir);
-        await this.runGit(['config', 'user.email', 'dsh-lark-bot@localhost'], this.archiveDir);
+        await this.runGit(['config', 'user.name', 'lark-bot'], this.archiveDir);
+        await this.runGit(['config', 'user.email', 'lark-bot@localhost'], this.archiveDir);
       } catch {
         // Local git identity is optional; commits fall back to global config.
       }
@@ -324,7 +324,7 @@ async function readArchiveHeader(jsonlPath: string): Promise<ArchiveHeader | und
     const firstLine = raw.split('\n', 1)[0];
     if (!firstLine) return undefined;
     const header = JSON.parse(firstLine) as Record<string, unknown>;
-    if (header.type !== 'dsh-lark-archive') return undefined;
+    if (header.type !== 'lark-bot-archive') return undefined;
     const parsed: ArchiveHeader = {};
     if (typeof header.scope === 'string') parsed.scope = header.scope;
     if (typeof header.cwd === 'string') parsed.cwd = header.cwd;
