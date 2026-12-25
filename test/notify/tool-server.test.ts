@@ -98,3 +98,25 @@ it.each(['notification', 'hang-up'])('stops waiting when the agent gives up by %
   await vi.waitFor(() => expect(aborted).toHaveBeenCalledTimes(1));
   if (way === 'notification') expect((await resultOf(response)).isError).toBe(true);
 });
+
+it('cancels a call only for the connection that made it', async () => {
+  const aborted: string[] = [];
+  let calls = 0;
+  await start({
+    ...echo,
+    run: (args, { signal }) => new Promise((resolve) => {
+      calls += 1;
+      signal.addEventListener('abort', () => { aborted.push(String(args.text)); resolve({ ok: false, text: 'cancelled' }); });
+    }),
+  });
+  const connect = async (): Promise<RequestInit> => {
+    const response = await post({ jsonrpc: '2.0', id: 0, method: 'initialize', params: {} });
+    return { headers: { 'mcp-session-id': response.headers.get('mcp-session-id')! } };
+  };
+  const [a, b] = [await connect(), await connect()];
+  // Every connection numbers its calls from the start.
+  await Promise.all([call({ text: 'a' }, 's1', 2, a), call({ text: 'b' }, 's2', 2, b)]);
+  expect(calls).toBe(2);
+  await post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } }, a);
+  await vi.waitFor(() => expect(aborted).toEqual(['a']));
+});

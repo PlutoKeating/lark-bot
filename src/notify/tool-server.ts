@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { log } from '../core/logger.js';
@@ -54,6 +54,7 @@ export class ToolServer {
   readonly token = randomBytes(24).toString('base64url');
   url: string | undefined;
   private server: Server | undefined;
+  /** An agent connects once per project, and every connection counts its calls from the same number. */
   private readonly running = new Map<string, AbortController>();
 
   constructor(private readonly deps: ToolServerDeps) {}
@@ -90,13 +91,14 @@ export class ToolServer {
     if (request.method !== 'POST') return void response.writeHead(405, { allow: 'POST' }).end();
     const body = await readBody(request);
     if (body === undefined) return void response.writeHead(413).end();
+    const connection = String(request.headers['mcp-session-id']);
     const message = JSON.parse(body) as RpcRequest;
     if (message.id === undefined) {
-      if (message.method === 'notifications/cancelled') this.running.get(String(message.params?.requestId))?.abort();
+      if (message.method === 'notifications/cancelled') this.running.get(`${connection}:${String(message.params?.requestId)}`)?.abort();
       return void response.writeHead(202).end();
     }
     const { id, method, params = {} } = message;
-    if (method === 'tools/call') return this.call(id, params, response);
+    if (method === 'tools/call') return this.call(`${connection}:${String(id)}`, id, params, response);
     const result = method === 'initialize'
       ? {
           protocolVersion: params.protocolVersion ?? LATEST_PROTOCOL,
@@ -107,15 +109,18 @@ export class ToolServer {
       : method === 'tools/list'
         ? { tools: this.deps.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }
         : method === 'ping' ? {} : undefined;
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined
+    response.writeHead(200, {
+      'content-type': 'application/json',
+      ...(method === 'initialize' ? { 'mcp-session-id': randomUUID() } : {}),
+    }).end(JSON.stringify(result === undefined
       ? { jsonrpc: '2.0', id, error: { code: -32601, message: `unknown method: ${String(method)}` } }
       : { jsonrpc: '2.0', id, result }));
   }
 
   /** A person may take hours to answer, so the reply is a stream that shows signs of life. */
-  private async call(id: string | number, params: Record<string, unknown>, response: ServerResponse): Promise<void> {
+  private async call(key: string, id: string | number, params: Record<string, unknown>, response: ServerResponse): Promise<void> {
     const controller = new AbortController();
-    this.running.set(String(id), controller);
+    this.running.set(key, controller);
     response.once('close', () => controller.abort());
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     response.flushHeaders();
@@ -123,7 +128,7 @@ export class ToolServer {
     const { ok, text } = await this.run(params, controller.signal)
       .catch((error: unknown) => ({ ok: false, text: error instanceof Error ? error.message : String(error) }));
     clearInterval(heartbeat);
-    if (this.running.get(String(id)) === controller) this.running.delete(String(id));
+    this.running.delete(key);
     if (response.destroyed) return;
     const result = { content: [{ type: 'text', text }], isError: !ok };
     response.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`);
