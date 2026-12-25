@@ -2,11 +2,10 @@ import type { TaskContext } from '../card/task-context.js';
 import type { Project, WorkspaceStore } from '../workspace/store.js';
 import type { ActiveRuns } from './active-runs.js';
 import type { ApprovalRegistry } from './approvals.js';
-import type { PlanApprovalRegistry } from './plan-approvals.js';
 import type { QuestionRegistry } from './questions.js';
 import { taskOf } from './running-tasks.js';
 
-export type WaitingFor = 'approval' | 'plan' | 'question';
+export type WaitingFor = 'approval' | 'question';
 
 export interface ProjectActivity {
   project: Project;
@@ -33,7 +32,6 @@ export class ProjectActivities {
       activeRuns: ActiveRuns;
       approvals: ApprovalRegistry;
       questions: QuestionRegistry;
-      plans: PlanApprovalRegistry;
     },
     onChange: () => void,
     private readonly now: () => number = Date.now,
@@ -48,7 +46,6 @@ export class ProjectActivities {
     };
     deps.approvals.onChange = onChange;
     deps.questions.onChange = onChange;
-    deps.plans.onChange = onChange;
   }
 
   /** Projects with news for this person, the most urgent first. */
@@ -82,7 +79,7 @@ export class ProjectActivities {
   }
 
   private waiting(): Map<string, { scope: string; kind: WaitingFor }> {
-    const { approvals, questions, plans } = this.deps;
+    const { approvals, questions } = this.deps;
     const found = new Map<string, { scope: string; kind: WaitingFor }>();
     const add = (kind: WaitingFor, scopes: readonly string[]): void => {
       for (const scope of scopes) {
@@ -91,7 +88,6 @@ export class ProjectActivities {
       }
     };
     add('approval', approvals.waitingScopes());
-    add('plan', plans.waitingScopes());
     add('question', questions.waitingScopes());
     return found;
   }

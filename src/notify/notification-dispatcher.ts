@@ -20,7 +20,7 @@ export class NotificationDispatcher {
     defaultPreference?: NotificationPreference;
     scopeDirectory: ScopeDirectory;
     send(chatId: string, markdown: string, options?: SendOptions): Promise<void>;
-    /** Optional outbound sink fan-out (issue #113). Absent = legacy behavior. */
+    /** Also deliver to channels outside Feishu/Lark. */
     sinks?: OutboundSinkRegistry;
   }) {
     this.defaultPreference = clonePreference(deps.defaultPreference);
@@ -69,7 +69,7 @@ export class NotificationDispatcher {
   }
 
   /**
-   * Safety-net / fault class notification (issue #113): broadcast to every
+   * Safety-net / fault class notification: broadcast to every
    * enabled outbound sink regardless of the per-scope opt-in, so a crash /
    * reconnect / heartbeat anomaly is seen even when a scope has not enabled
    * proactive Feishu reminders. When the scope preference explicitly enables

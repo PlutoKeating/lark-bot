@@ -14,7 +14,7 @@ export class ReconnectNotifier {
     private readonly channel: CommandChannel,
     private readonly directory: ScopeDirectory | undefined,
     private readonly now: () => number = Date.now,
-    /** Optional outbound sink fan-out for the reconnect fault class (issue #113). */
+    /** Optional outbound sink fan-out for the reconnect fault class. */
     private readonly onFault?: (scope: string, title: FaultTitle) => Promise<void>,
   ) {}
 

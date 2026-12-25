@@ -1,3 +1,4 @@
+import { modelsOf } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionArchive } from '../../src/session/archive.js';
 import { tryHandleCommand, type CommandContext } from '../../src/commands/index.js';
@@ -10,7 +11,6 @@ import { RoleStore } from '../../src/bot/role-store.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
 import { RunPolicyStore } from '../../src/bot/run-policy.js';
 import { AccessManager } from '../../src/config/access-manager.js';
-import { DshProviderManager } from '../../src/config/dsh-config.js';
 import { ConfigStore } from '../../src/config/profile-store.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
@@ -46,7 +46,7 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     messageId: 'msg-1',
     threadId: undefined,
     chatMode: 'p2p',
-    sessions: new SessionStore(':memory:'),
+    sessions: new SessionStore(':memory:', 'test'),
     workspaces: new WorkspaceStore(':memory:'),
     activeRuns: new ActiveRuns(),
     runPolicies: new RunPolicyStore(),
@@ -64,11 +64,9 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     densityStore: undefined,
     models: new ModelStore(),
     wizardStore: new WizardStore(),
-    dshConfig: new DshProviderManager({
-      home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-    }),
+    modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    defaultModel: 'deepseek-v4-flash',
+    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {},
     senderId: undefined,
     accessManager: new AccessManager(new ConfigStore(':memory:'), 'default'),
     channel: {

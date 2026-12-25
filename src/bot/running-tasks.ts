@@ -14,7 +14,7 @@ export function taskOf(run: Pick<ActiveRunHandle, 'workspaceCwd' | 'project' | '
   };
 }
 
-/** What the agent behind a dsh session is working on. */
+/** What the agent behind a session is working on. */
 export class RunningTasks {
   constructor(
     private readonly activeRuns: Pick<ActiveRuns, 'list'>,

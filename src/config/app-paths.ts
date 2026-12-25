@@ -6,7 +6,10 @@ export interface AppPaths {
   configFile: string;
   fleetFile: string;
   handoffFile: string;
-  botDshHome: (name: string) => string;
+  /** The installed copy of this package that background services run. */
+  appDir: string;
+  /** Files an agent keeps outside any project. */
+  agentDir: (agent: string) => string;
   serviceDir: string;
   serviceEnvFile: (profile: string) => string;
   serviceMetadataFile: (profile: string) => string;
@@ -30,8 +33,8 @@ export interface AppPaths {
 }
 
 export function defaultHome(): string {
-  const override = process.env.DSH_LARK_HOME?.trim();
-  return override ? resolve(override) : join(homedir(), '.dsh-lark');
+  const override = process.env.LARK_BOT_HOME?.trim();
+  return override ? resolve(override) : join(homedir(), '.lark-bot');
 }
 
 export function resolveAppPaths(root: string = defaultHome()): AppPaths {
@@ -44,7 +47,8 @@ export function resolveAppPaths(root: string = defaultHome()): AppPaths {
     configFile: join(root, 'config.json'),
     fleetFile: join(root, 'fleet.json'),
     handoffFile: join(root, 'handoffs.json'),
-    botDshHome: (name) => join(root, 'bots', name, 'dsh'),
+    appDir: join(root, 'app'),
+    agentDir: (agent) => join(root, 'agents', agent),
     serviceDir: join(root, 'service'),
     serviceEnvFile: (profile) => join(root, 'service', `${profile}.env`),
     serviceMetadataFile: (profile) => join(root, 'service', `${profile}.json`),

@@ -18,7 +18,6 @@ interface PendingApproval {
 export class ApprovalRegistry {
   private readonly pending = new Map<string, PendingApproval>();
   private readonly settledListeners = new Map<string, Set<(sessionId: string | undefined) => void>>();
-  private readonly toolCalls = new Map<string, unknown>();
   /** Told whenever a request starts or stops waiting. */
   onChange: () => void = () => {};
 
@@ -102,20 +101,6 @@ export class ApprovalRegistry {
       listeners.delete(listener);
       if (listeners.size === 0) this.settledListeners.delete(scope);
     };
-  }
-
-  recordToolCall(sessionId: string, callId: string, input: unknown): void {
-    this.toolCalls.set(`${sessionId}:${callId}`, input);
-  }
-
-  toolInput(sessionId: string, callId: string): unknown {
-    return this.toolCalls.get(`${sessionId}:${callId}`);
-  }
-
-  clearToolCalls(sessionId: string): void {
-    for (const key of this.toolCalls.keys()) {
-      if (key.startsWith(`${sessionId}:`)) this.toolCalls.delete(key);
-    }
   }
 
   waitingScopes(): string[] {

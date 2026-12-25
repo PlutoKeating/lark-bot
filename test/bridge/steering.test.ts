@@ -34,7 +34,7 @@ describe('Steering', () => {
     expect([...speakers]).toEqual(['admin', 'guest']);
   });
 
-  it('inserts a message into the running task and finishes its job once dsh confirms', async () => {
+  it('inserts a message into the running task and finishes its job once the agent confirms', async () => {
     const t = setup();
     t.start();
     expect(await t.steering.accept('s', message('m1'))).toBe(true);

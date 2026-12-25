@@ -1,7 +1,5 @@
 import { redactSecrets } from '../config/security.js';
-import { oneLine } from './task-context.js';
 import type { ApprovalOutcome } from '../adapters/types.js';
-import type { PlanDecision } from '../bot/plan-approvals.js';
 import { log } from '../core/logger.js';
 import type { AgentCommand } from '../commands/catalog.js';
 import { commandLine } from './configure-card.js';
@@ -55,21 +53,6 @@ export function configureSettledText(commands: readonly AgentCommand[], outcome:
   return {
     zh: [zh, ...commands.map((command) => commandLine(command, 'zh_cn'))].join('\n'),
     en: [en, ...commands.map((command) => commandLine(command, 'en_us'))].join('\n'),
-  };
-}
-
-export function planSettledText(decision: PlanDecision | undefined, task: string): LocalizedText {
-  const subject = oneLine(task);
-  if (!decision) return { zh: `⏹ 计划确认已取消：${subject}`, en: `⏹ Plan approval cancelled: ${subject}` };
-  const [zh, en] = decision.decision === 'revise'
-    ? ['📝 按意见改计划', '📝 Changes requested']
-    : decision.wholeTurn
-      ? ['✅ 按计划开始，这轮不再问', '✅ Started; no more questions this turn']
-      : ['✅ 按计划开始', '✅ Started'];
-  const { feedback } = decision;
-  return {
-    zh: [`${zh}：${subject}`, feedback].filter(Boolean).join('\n'),
-    en: [`${en}: ${subject}`, feedback].filter(Boolean).join('\n'),
   };
 }
 

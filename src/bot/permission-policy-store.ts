@@ -4,9 +4,9 @@ import { writeFileAtomic } from '../platform/atomic-write.js';
 
 /**
  * - `ask`: high-risk tools wait for a card.
- * - `allow`: tool approvals pass; plan approval and the dsh sandbox still apply.
+ * - `allow`: tool approvals pass; the agent's own sandbox still applies.
  * - `deny`: every tool is refused.
- * - `bypass`: no plan approval, no tool approval, no sandbox.
+ * - `bypass`: no tool approval, no sandbox.
  */
 export const PERMISSION_POLICIES = ['ask', 'allow', 'deny', 'bypass'] as const;
 export type PermissionPolicy = (typeof PERMISSION_POLICIES)[number];
@@ -29,7 +29,7 @@ export class PermissionPolicyStore {
 
   constructor(
     private readonly path: string,
-    /** Deployment default from the environment or dsh settings. */
+    /** Deployment default from the environment. */
     private readonly fallback: PermissionPolicy = 'ask',
   ) {}
 

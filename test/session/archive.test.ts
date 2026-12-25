@@ -6,7 +6,7 @@ import { SessionArchive } from '../../src/session/archive.js';
 
 describe('SessionArchive', () => {
   it('writes markdown + jsonl transcripts and lists records', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-archive-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-archive-'));
     try {
       const archive = new SessionArchive(join(root, 'archives'));
       const record = await archive.archive({
@@ -44,7 +44,7 @@ describe('SessionArchive', () => {
   });
 
   it('commits archives to a lazily initialized git repository', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-archive-git-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-archive-git-'));
     const gitCalls: string[][] = [];
     const runGit = vi.fn(async (args: string[]) => {
       gitCalls.push(args);
@@ -67,7 +67,7 @@ describe('SessionArchive', () => {
   });
 
   it('prunes old and excess archives per scope', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-archive-prune-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-archive-prune-'));
     try {
       const archive = new SessionArchive(join(root, 'archives'), async () => '');
       const first = await archive.archive({
@@ -94,7 +94,7 @@ describe('SessionArchive', () => {
   });
 
   it('lists and prunes only the selected workspace', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-archive-workspace-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-archive-workspace-'));
     try {
       const archive = new SessionArchive(join(root, 'archives'), async () => '');
       await archive.archive({

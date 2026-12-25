@@ -5,7 +5,7 @@ import { clip, shortPath } from './kit.js';
 const MAX_SUMMARY = 160;
 const MAX_LABEL = 60;
 
-/** Plain words for the tools dsh ships; other tools keep their own name. */
+/** Plain words for common tools of coding agents; other tools keep their own name. */
 const TOOL_VERBS: Readonly<Record<string, readonly [zh: string, en: string]>> = {
   bash: ['运行', 'Run'],
   pwsh: ['运行', 'Run'],
@@ -52,7 +52,7 @@ export function toolVerb(name: string, locale: CardLocale): string {
   return verb ? verb[locale === 'zh_cn' ? 0 : 1] : clip(name, MAX_LABEL);
 }
 
-/** What the agent itself says a call is for, such as the description of a dsh `bash` call. */
+/** What the agent itself says a call is for, such as the description of a `bash` call. */
 export function toolPurpose(input: unknown): string | undefined {
   const purpose = record(input)?.description;
   return typeof purpose === 'string' && purpose.trim()

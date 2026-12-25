@@ -18,7 +18,7 @@ export interface SteeringDeps {
 
 /**
  * Brings messages sent during a run into that run. The message stays `queued`
- * in the job ledger until dsh confirms it entered the conversation, so a crash
+ * in the job ledger until the agent confirms it entered the conversation, so a crash
  * or a run that ends first never loses it.
  */
 export class Steering {

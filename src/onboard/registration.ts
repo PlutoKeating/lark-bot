@@ -18,7 +18,7 @@ export interface RegistrationDeps {
   signal?: AbortSignal;
 }
 
-const DEFAULT_SOURCE = 'dsh-lark-bot';
+const DEFAULT_SOURCE = 'lark-bot';
 
 export async function onboardPersonalAgent(
   deps: RegistrationDeps = {},

@@ -1,3 +1,5 @@
+import type { NativeCommandResult } from '../../src/adapters/types.js';
+import { modelsOf } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -5,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
 import { ModelStore } from '../../src/bot/model-store.js';
@@ -15,10 +16,6 @@ import { RoleStore } from '../../src/bot/role-store.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
 import { RunPolicyStore } from '../../src/bot/run-policy.js';
 import { AccessManager } from '../../src/config/access-manager.js';
-import {
-  DshProviderManager as RuntimeDshProviderManager,
-  type DshProviderManagerOptions,
-} from '../../src/config/dsh-config.js';
 import { ConfigStore } from '../../src/config/profile-store.js';
 import {
   statusCardInputFor,
@@ -48,15 +45,6 @@ vi.mock('../../src/upgrade/update-check.js', async (importOriginal) => {
     latestVersion: vi.fn().mockResolvedValue('0.14.0'),
   };
 });
-
-class DshProviderManager extends RuntimeDshProviderManager {
-  constructor(options: DshProviderManagerOptions = {}) {
-    super({
-      ...options,
-      catalog: { readsImages: async () => false },
-    });
-  }
-}
 
 function makeArchiver(): SessionArchive {
   return {
@@ -119,7 +107,7 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     messageId: 'msg-1',
     threadId: undefined,
     chatMode: 'p2p',
-    sessions: new SessionStore(':memory:'),
+    sessions: new SessionStore(':memory:', 'test'),
     workspaces: new WorkspaceStore(':memory:'),
     activeRuns: new ActiveRuns(),
     runPolicies: new RunPolicyStore(),
@@ -139,11 +127,9 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     densityStore: undefined,
     models: new ModelStore(),
     wizardStore: new WizardStore(),
-    dshConfig: new DshProviderManager({
-      home: join(tmpdir(), 'dsh-lark-bot-test-home'),
-    }),
+    modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    defaultModel: 'deepseek-v4-flash',
+    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {},
     senderId: undefined,
     accessManager: new AccessManager(
       new ConfigStore(':memory:'),
@@ -157,24 +143,24 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
   };
 }
 
-describe('commands that dsh runs itself', () => {
+describe('commands that the agent runs itself', () => {
   const sent = (ctx: CommandContext) => vi.mocked(ctx.channel.sendMarkdown).mock.calls.map(([, text]) => text).join('\n');
 
-  it('compacts the current session and reports the size', async () => {
-    const nativeCommand = vi.fn(async () => ({ kind: 'success' as const, text: 'Compacted 12 history items (~3400 tokens).' }));
+  it('compacts the current session', async () => {
+    const nativeCommand = vi.fn(async () => ({ kind: 'success' as const, text: '' }));
     const ctx = makeContext({ nativeCommand });
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).not.toHaveBeenCalled();
     ctx.sessions.set('chat-a', 's1', '/tmp/default');
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).toHaveBeenCalledWith('/compact', { create: false });
-    expect(sent(ctx)).toContain('约 3400 tokens');
+    expect(sent(ctx)).toContain('已压缩上下文');
   });
 
   it('starts a goal without a session but needs one to change it', async () => {
-    const nativeCommand = vi.fn(async () => ({
-      kind: 'success' as const,
-      text: 'Goal created\nStatus: active\nObjective: ship\nit\nRounds: 0/50\nActivation: armed\n\nCommands: /goal pause',
+    const nativeCommand = vi.fn(async (): Promise<NativeCommandResult> => ({
+      kind: 'success',
+      text: '',
     }));
     const ctx = makeContext({ nativeCommand });
     await tryHandleCommand('/goal pause', ctx);
@@ -183,12 +169,14 @@ describe('commands that dsh runs itself', () => {
     expect(nativeCommand).toHaveBeenCalledWith('/goal clear the lint errors', { create: true });
     await tryHandleCommand('/goal ship\nit', ctx);
     expect(nativeCommand).toHaveBeenCalledWith('/goal ship\nit', { create: true });
-    expect(sent(ctx)).toContain('🎯 ship\nit\n进行中 · 第 0/50 轮');
+    nativeCommand.mockResolvedValueOnce({ kind: 'error', text: 'no such goal' });
+    await tryHandleCommand('/goal ship', ctx);
+    expect(sent(ctx)).toContain('no such goal');
   });
 });
 
 describe('/stop with a goal', () => {
-  it('pauses it between two turns, and survives a dsh that fails', async () => {
+  it('pauses it between two turns, and survives an agent that fails', async () => {
     const pauseGoals = vi.fn(async (_scopes: readonly string[]) => 1);
     const ctx = makeContext({ pauseGoals });
     await tryHandleCommand('/stop', ctx);
@@ -396,14 +384,14 @@ describe('command router', () => {
   });
 
   it('sends /status as a refreshable card with current scope metrics', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/default');
     sessions.recordUsage('chat-a', '/tmp/default', { inputTokens: 10, outputTokens: 4 });
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 32,
       contextWindow: 128,
       sessionId: 'session-1',
-      model: 'deepseek-official/deepseek-v4-flash',
+      model: 'alpha/fast',
     });
     const activeRuns = new ActiveRuns();
     activeRuns.set('chat-a', { runId: 'run-1', workspaceCwd: '/tmp/default', stop: vi.fn() });
@@ -417,15 +405,12 @@ describe('command router', () => {
     });
     const questions = new QuestionRegistry();
     void questions.register('chat-a', { question: 'Continue?', kind: 'text' }, 'session-1');
-    const plans = new PlanApprovalRegistry();
-    void plans.register('chat-a', 'session-1');
     const sendCard = vi.fn().mockResolvedValue('status-message');
     const ctx = makeContext({
       sessions,
       activeRuns,
       approvals,
       questions,
-      plans,
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -441,18 +426,14 @@ describe('command router', () => {
     );
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
     expect(json).toContain('上下文已用 25%');
-    expect(json).toContain('等你处理：1 个审批、1 个提问、1 个计划');
+    expect(json).toContain('等你处理：1 个审批、1 个提问');
     expect(json).not.toMatch(/run-1|session-1/u);
   });
 
   it('names the provider and leaves the context out before anything was used', async () => {
     const sendCard = vi.fn().mockResolvedValue('status-message');
     const ctx = makeContext({
-      dshConfig: {
-        routeOf: vi.fn().mockResolvedValue({ provider: 'gateway', model: 'm' }),
-        providerName: () => 'Gateway',
-      } as unknown as DshProviderManager,
-      defaultModel: 'gateway/m',
+      resolveDefaultModel: async () => 'gateway/model-a',
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -462,12 +443,12 @@ describe('command router', () => {
     await tryHandleCommand('/status', ctx);
 
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(json).toContain('🤖 Gateway · m');
+    expect(json).toContain('🤖 Gateway · Model A');
     expect(json).not.toContain('上下文');
   });
 
   it('does not reuse a context snapshot after the effective model changes', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/default');
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 32,
@@ -478,7 +459,7 @@ describe('command router', () => {
     const sendCard = vi.fn().mockResolvedValue('status-message');
     const ctx = makeContext({
       sessions,
-      defaultModel: 'gateway/new-model',
+      resolveDefaultModel: async () => 'gateway/new-model',
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -493,7 +474,7 @@ describe('command router', () => {
   });
 
   it('matches a bare effective model to its canonical provider route', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/default');
     sessions.recordContextUsage('chat-a', '/tmp/default', {
       usedTokens: 48,
@@ -504,11 +485,7 @@ describe('command router', () => {
     const sendCard = vi.fn().mockResolvedValue('status-message');
     const ctx = makeContext({
       sessions,
-      defaultModel: 'model-a',
-      dshConfig: {
-        routeOf: vi.fn().mockResolvedValue({ provider: 'gateway', model: 'model-a' }),
-        providerName: (id: string) => id,
-      } as unknown as DshProviderManager,
+      resolveDefaultModel: async () => 'model-a',
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -518,7 +495,7 @@ describe('command router', () => {
     await tryHandleCommand('/status', ctx);
 
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(json).toContain('🤖 gateway · model-a');
+    expect(json).toContain('🤖 Gateway · Model A');
     expect(json).toContain('上下文已用 19%');
   });
 
@@ -573,7 +550,7 @@ describe('command router', () => {
     expect(sendMarkdown.mock.calls[0]?.[1]).toContain('已开始新会话');
     expect(sendMarkdown.mock.calls[1]?.[1]).toContain('0.13.1 → 0.14.0');
     expect(sendMarkdown.mock.calls[1]?.[1]).toContain('/upgrade');
-    expect(sendMarkdown.mock.calls[1]?.[1]).not.toContain('dsh-lark-bot upgrade');
+    expect(sendMarkdown.mock.calls[1]?.[1]).not.toContain('lark-bot upgrade');
   });
 
   it('/new stays silent about updates when npm is unavailable or already current', async () => {
@@ -591,8 +568,7 @@ describe('command router', () => {
   it('/status counts pending interactions only for the current workspace owners', async () => {
     const approvals = new ApprovalRegistry();
     const questions = new QuestionRegistry();
-    const plans = new PlanApprovalRegistry();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-a', '/tmp/default');
     const approvalA = approvals.register('chat-a', {
       id: 'approval-a', sessionId: 'session-a', toolName: 'terminal', reason: undefined, options: [],
@@ -603,11 +579,9 @@ describe('command router', () => {
     }, 'session-b');
     questions.register('chat-a', { kind: 'text', question: 'A?' }, 'session-a');
     questions.register('chat-a', { kind: 'text', question: 'B?' }, 'session-b');
-    plans.register('chat-a', 'session-a');
-    plans.register('chat-a', 'session-b');
-    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions, plans }));
+    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions }));
 
-    expect(input.pending).toEqual({ approvals: 1, questions: 1, plans: 1 });
+    expect(input.pending).toEqual({ approvals: 1, questions: 1 });
   });
 
   it('/status shows the directory the way a shell prompt does, with its Git branch', async () => {
@@ -632,7 +606,7 @@ describe('command router', () => {
 
   it('/ask records its answer in the workspace captured before a later switch', async () => {
     const questions = new QuestionRegistry();
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const sendCard = vi.fn().mockResolvedValue('question-card');
     const ctx = makeContext({
@@ -682,7 +656,7 @@ describe('command router', () => {
     const set = vi.fn((_chatId: string, next: typeof mode) => { mode = next; });
     const isolationStore = { get: () => mode, set };
     const accessManager = makeAccessManager({ admins: ['ou_owner'] });
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.recordExchange('chat-a', '/tmp/default', ['old'], 'group history');
     sessions.recordExchange('chat-a:thread-1', '/tmp/default', ['old'], 'topic history');
     const ctx = makeContext({
@@ -809,7 +783,7 @@ describe('command router', () => {
   it('lets an admin generate and download a diagnostic bundle in the original thread', async () => {
     const sendFile = vi.fn().mockResolvedValue(undefined);
     const createDiagnosticBundle = vi.fn().mockResolvedValue({
-      fileName: 'dsh-lark-diagnostic-20260820.md',
+      fileName: 'lark-bot-diagnostic-20260820.md',
       content: Buffer.from('# diagnostic'),
     });
     const ctx = makeContext({
@@ -832,7 +806,7 @@ describe('command router', () => {
     }));
     expect(sendFile).toHaveBeenCalledWith(
       'chat-a',
-      'dsh-lark-diagnostic-20260820.md',
+      'lark-bot-diagnostic-20260820.md',
       expect.any(Buffer),
       { replyTo: 'msg-1', threadId: 'thread-a' },
     );
@@ -968,7 +942,7 @@ describe('command router', () => {
     expect(ctx.accessManager.snapshot().admins).toContain('ou_new_admin');
   });
 
-  it('answers /help with the command index including the model/provider commands', async () => {
+  it('answers /help with the command index including the model commands', async () => {
     const ctx = makeContext();
 
     const handled = await tryHandleCommand('/help', ctx);
@@ -980,9 +954,6 @@ describe('command router', () => {
     const body = call?.[1] as string;
     expect(body).toContain('/model');
     expect(body).toContain('/mode');
-    expect(body).toContain('/providers');
-    expect(body).toContain('/provider');
-    expect(body).toContain('/key');
     expect(body).toContain('/help');
     expect(body).toContain('/open');
   });
@@ -1017,7 +988,7 @@ describe('command router', () => {
     await tryHandleCommand('/effort quick', ctx);
     expect(modes.get('chat-a')).toBe('quick');
     expect(ctx.channel.sendMarkdown).toHaveBeenCalledWith(
-      'chat-a', expect.stringContaining('兼容别名'), { replyTo: 'msg-1' },
+      'chat-a', expect.stringContaining('别名'), { replyTo: 'msg-1' },
     );
   });
 
@@ -1028,7 +999,7 @@ describe('command router', () => {
       .calls[0]?.[1] as string;
     expect(body).toContain('版本');
     expect(body).toContain('0.14.0');
-    expect(body).toContain('dsh-lark-bot upgrade');
+    expect(body).toContain('/upgrade');
   });
 
   it('/version says already latest when the versions match', async () => {

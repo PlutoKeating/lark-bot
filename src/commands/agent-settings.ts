@@ -6,7 +6,7 @@ import { tryHandleCommand, type CommandContext } from './index.js';
 /** Everything the agent needs to choose a change: what is set now, what can be chosen, and how. */
 export async function describeSettings(ctx: CommandContext): Promise<string> {
   const settings = await consoleSettings(ctx);
-  const providers = await ctx.dshConfig.listProviders();
+  const providers = await ctx.modelDirectory.providers();
   const models = providers.flatMap(({ id, models: offered }) => offered.map((model) => `${id}/${model.id}`));
   const { permission } = settings;
   return [
@@ -25,7 +25,7 @@ export async function describeSettings(ctx: CommandContext): Promise<string> {
     '',
     '[Global]',
     `permission: ${permission.global}`,
-    `default model: ${await ctx.resolveDefaultModel?.() ?? ctx.defaultModel}`,
+    `default model: ${await ctx.resolveDefaultModel() ?? 'chosen by the agent'}`,
     `notice language: ${settings.language}`,
     '',
     '[Choices]',

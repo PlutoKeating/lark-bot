@@ -38,7 +38,7 @@ describe('JobLedger', () => {
     expect(ledger.queued()).toHaveLength(1);
   });
   it('durably enqueues before exposing a queued record and deduplicates message ids', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-job-ledger-'));
+    const dir = await mkdtemp(join(tmpdir(), 'lark-bot-job-ledger-'));
     const path = join(dir, 'jobs.json');
     const ledger = new JobLedger(path, { now: () => 10 });
     await ledger.load();
@@ -50,7 +50,7 @@ describe('JobLedger', () => {
   });
 
   it('marks an in-flight job interrupted on restart and preserves its last safe checkpoint', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-job-ledger-'));
+    const dir = await mkdtemp(join(tmpdir(), 'lark-bot-job-ledger-'));
     const path = join(dir, 'jobs.json');
     const ledger = new JobLedger(path, { now: () => 20 });
     await ledger.load();
@@ -109,7 +109,7 @@ describe('JobLedger', () => {
   });
 
   it('moves a corrupt ledger aside so startup can continue with an auditable backup', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-job-ledger-'));
+    const dir = await mkdtemp(join(tmpdir(), 'lark-bot-job-ledger-'));
     const path = join(dir, 'jobs.json');
     await writeFile(path, '{broken', 'utf8');
     const ledger = new JobLedger(path, { now: () => 55 });

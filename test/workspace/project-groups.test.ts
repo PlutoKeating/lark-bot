@@ -107,7 +107,7 @@ describe('ProjectGroups', () => {
 
 describe('findProjects', () => {
   it('finds a project by name, by path and next to known ones', async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-lark-open-')));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'lark-bot-open-')));
     try {
       const at = (...parts: string[]) => join(root, ...parts);
       for (const path of ['work/shop', 'work/web', 'old/shop', 'home/notes']) await mkdir(at(path), { recursive: true });

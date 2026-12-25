@@ -39,7 +39,7 @@ export class ActiveRuns {
   /** Runs somebody stopped instead of letting them finish. */
   private readonly interrupted = new WeakSet<ActiveRunHandle>();
 
-  /** What a session was last asked to do, for the turns dsh starts there by itself. */
+  /** What a session was last asked to do, for the turns the agent starts there by itself. */
   private readonly lastTasks = new Map<string, Pick<ActiveRunHandle, 'request' | 'addition' | 'doing'>>();
 
   rememberTask(sessionId: string, { request, addition, doing }: Pick<ActiveRunHandle, 'request' | 'addition' | 'doing'>): void {
@@ -93,7 +93,7 @@ export class ActiveRuns {
     return removed;
   }
 
-  /** Resolves once the scope has room for another run, including runs dsh started itself. */
+  /** Resolves once the scope has room for another run, including runs the agent started itself. */
   async whenBelow(scope: string, limit: number): Promise<void> {
     while (this.count(scope) >= limit) {
       await new Promise<void>((resolve) => { this.waiting.add(resolve); });

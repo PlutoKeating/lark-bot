@@ -19,7 +19,6 @@ import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { RetentionStore } from '../bot/retention-store.js';
 import type { RoleStore } from '../bot/role-store.js';
 import type { IsolationStore, ScopeIsolationMode } from '../bot/isolation-store.js';
-import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import type { AccessManager } from '../config/access-manager.js';
 import type { SessionStore } from '../session/store.js';
 import type { SessionArchive } from '../session/archive.js';
@@ -35,16 +34,9 @@ import { parseCardDensity, type CardDensity } from '../card/density.js';
 import { questionHandlerFor } from '../bridge/run-flow.js';
 import type { ModelStore } from '../bot/model-store.js';
 import type { WizardStore } from '../bot/wizard-store.js';
-import type { DshProviderManager } from '../config/dsh-config.js';
-import {
-  handleKey,
-  handleModel,
-  handleProvider,
-} from './models.js';
-import {
-  showConfigHub,
-  type ConfigWizardContext,
-} from './config-wizard.js';
+import { routeText, type ModelDirectory } from '../agents/models.js';
+import { handleModel } from './models.js';
+import type { ModelWizardContext } from './model-wizard.js';
 import { handleArchive, handleRetention } from './archive.js';
 import { handleRole } from './roles.js';
 import { handleNotify } from './notify.js';
@@ -70,7 +62,6 @@ import type { ExecutionMode, ExecutionModeStore } from '../bot/execution-mode-st
 import { renderExecutionModeCard } from '../card/execution-mode-card.js';
 import { renderUpdateCard, updateProgressText } from '../card/update-card.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
-import type { SecretTargetType } from '../secret/registry.js';
 import { handleMenu } from './console.js';
 import { handleOpen } from './open.js';
 import type { ProjectActivities } from '../bot/project-activity.js';
@@ -82,7 +73,7 @@ import { taskOf } from '../bot/running-tasks.js';
 import { renderRestartCard } from '../card/restart-card.js';
 import type { ChannelRestart } from '../service/channel-restart.js';
 import { handleCompact, handleGoal } from './native.js';
-import type { ChannelUpdateController } from '../upgrade/channel-update.js';
+import type { ChannelUpdate } from '../upgrade/channel-update.js';
 
 export interface CommandChannel {
   sendMarkdown(
@@ -138,7 +129,6 @@ export interface CommandContext {
   archiveMaxAgeDays: number;
   approvals: ApprovalRegistry | undefined;
   questions: QuestionRegistry | undefined;
-  plans?: PlanApprovalRegistry;
   densityStore: DensityStore | undefined;
   permissions?: PermissionControl;
   notificationPreferences?: NotificationPreferenceStore;
@@ -149,13 +139,11 @@ export interface CommandContext {
   executionModes?: ExecutionModeStore;
   models: ModelStore;
   wizardStore: WizardStore;
-  dshConfig: DshProviderManager;
+  modelDirectory: ModelDirectory;
   defaultRunTimeoutMs: number;
-  defaultModel: string;
-  /** Resolve role/profile/dsh/env precedence without a per-scope override. */
-  resolveDefaultModel?: () => Promise<string | undefined>;
-  /** Persist the admin default into the bridge profile preferences. */
-  setDefaultModelPreference?: (model: string) => Promise<void>;
+  /** What applies here when no model was chosen; undefined leaves it to the agent. */
+  resolveDefaultModel: () => Promise<string | undefined>;
+  setDefaultModel: (model: string) => Promise<void>;
   senderId: string | undefined;
   accessManager: AccessManager;
   /** Verify current-chat owner/manager membership through Feishu/Lark. */
@@ -167,17 +155,12 @@ export interface CommandContext {
   createDiagnosticBundle?: (request: DiagnosticRequestSnapshot) => Promise<DiagnosticFile>;
   diagnosticTimeoutMs?: { generate: number; upload: number };
   languagePolicies?: Pick<LanguagePolicyStore, 'get' | 'set' | 'reset'>;
-  secretService?: {
-    request(input: { scope: string; chatId: string; threadId?: string; ownerId: string; target: SecretTargetType; reference: string; purpose: string }): Promise<{ saved: Promise<boolean> }>;
-    configured(target: SecretTargetType, reference: string): Promise<boolean>;
-    remove(target: SecretTargetType, reference: string): Promise<boolean>;
-  };
-  channelUpdates?: Pick<ChannelUpdateController, 'check'>;
+  channelUpdates?: Pick<ChannelUpdate, 'check'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start'>;
   /** Pause the goals of these scopes, also between two of their turns. */
   pauseGoals?: (scopes: readonly string[]) => Promise<number>;
   /**
-   * Run one of dsh's own slash commands in this conversation's session. Undefined when the
+   * Run one of the agent's own slash commands in this conversation's session. Undefined when the
    * user already heard why it cannot run.
    */
   nativeCommand?: (line: string, options: { create: boolean }) => Promise<NativeCommandResult | undefined>;
@@ -233,8 +216,8 @@ async function mentionUpdate(ctx: CommandContext): Promise<void> {
     await ctx.channel.sendMarkdown(
       ctx.chatId,
       bilingualMarkdown(
-        `⬆️ dsh-lark-bot 可更新：\`${current} → ${latest}\`。管理员可发送 \`/upgrade\`。`,
-        `⬆️ dsh-lark-bot update available: \`${current} → ${latest}\`. An admin can send \`/upgrade\`.`,
+        `⬆️ lark-bot 可更新：\`${current} → ${latest}\`。管理员可发送 \`/upgrade\`。`,
+        `⬆️ lark-bot update available: \`${current} → ${latest}\`. An admin can send \`/upgrade\`.`,
         ctx.languagePolicies?.get().plain,
       ),
       { replyTo: ctx.messageId },
@@ -255,12 +238,10 @@ export type StatusContext = Pick<
   | 'isolationMode'
   | 'approvals'
   | 'questions'
-  | 'plans'
   | 'permissions'
   | 'models'
-  | 'dshConfig'
+  | 'modelDirectory'
   | 'resolveDefaultModel'
-  | 'defaultModel'
   | 'defaultWorkspace'
   | 'jobs'
 >;
@@ -268,7 +249,7 @@ export type StatusContext = Pick<
 /** Which session the conversation is in and what is going on there. */
 function conversationStateFor(ctx: StatusContext) {
   const cwd = ctx.workspaces.cwdFor(ctx.scope) ?? ctx.defaultWorkspace;
-  const sessionId = ctx.sessions.getRaw(ctx.scope, cwd)?.sessionId;
+  const sessionId = ctx.sessions.resumeFor(ctx.scope, cwd);
   const activeRunIds = ctx.activeRuns.listWorkspace(ctx.scope, cwd).map((run) => run.runId);
   const owners = new Set([...(sessionId ? [sessionId] : []), `workspace:${cwd}`, ...activeRunIds]);
   const waiting = (registry: { pendingCount(scope: string, sessionId?: string): number } | undefined): number =>
@@ -280,21 +261,20 @@ function conversationStateFor(ctx: StatusContext) {
     pending: {
       approvals: waiting(ctx.approvals),
       questions: waiting(ctx.questions),
-      plans: waiting(ctx.plans),
     },
     ...(ctx.jobs ? { jobs: ctx.jobs.counts(ctx.scope, cwd) } : {}),
   };
 }
 
-async function effectiveModel(ctx: StatusContext): Promise<string> {
-  return ctx.models.get(ctx.scope) ?? await ctx.resolveDefaultModel?.() ?? ctx.defaultModel;
+async function effectiveModel(ctx: StatusContext): Promise<string | undefined> {
+  return ctx.models.get(ctx.scope) ?? await ctx.resolveDefaultModel();
 }
 
 export async function statusCardInputFor(ctx: StatusContext): Promise<StatusCardInput> {
   const { cwd, sessionId, activeRunIds, pending, jobs } = conversationStateFor(ctx);
   const [branch, model] = await Promise.all([
     currentBranch(cwd),
-    effectiveModel(ctx).then((selection) => describeModel(ctx.dshConfig, selection)),
+    effectiveModel(ctx).then((selection) => describeModel(ctx.modelDirectory, selection)),
   ]);
   const metrics = ctx.sessions.metricsFor(ctx.scope, cwd, { sessionId, model: model.identity });
   const used = metrics?.contextUsedTokens;
@@ -339,11 +319,13 @@ interface ModelDescription {
   name: string;
 }
 
-async function describeModel(dshConfig: DshProviderManager, selection: string): Promise<ModelDescription> {
-  const route = await dshConfig.routeOf(selection).catch(() => undefined);
-  return route
-    ? { identity: `${route.provider}/${route.model}`, provider: dshConfig.providerName(route.provider), name: route.model }
-    : { identity: selection, name: selection };
+async function describeModel(directory: ModelDirectory, selection: string | undefined): Promise<ModelDescription> {
+  if (selection === undefined) return { identity: '', name: '-' };
+  // The status has more to show than the model, so it does not depend on the agent answering.
+  const route = await directory.resolve(selection).catch(() => undefined);
+  if (!route) return { identity: selection, name: selection };
+  const { provider, model } = await directory.names(route);
+  return { identity: routeText(route), provider, name: model };
 }
 
 async function handleStatus(_args: string, ctx: CommandContext): Promise<void> {
@@ -392,12 +374,12 @@ async function handleVersion(_args: string, ctx: CommandContext): Promise<void> 
     if (latest !== undefined) {
       lines.push(
         isNewer(latest, current)
-          ? `⬆️ **最新**: \`${latest}\` — 有新版本；管理员可执行 \`dsh-lark-bot upgrade\` 一键更新`
+          ? `⬆️ **最新**: \`${latest}\` — 有新版本；管理员可发送 \`/upgrade\``
           : `✅ **最新**: \`${latest}\`（已是最新）`,
       );
       english.push(
         isNewer(latest, current)
-          ? `⬆️ **Latest**: \`${latest}\` — an update is available; an admin can run \`dsh-lark-bot upgrade\``
+          ? `⬆️ **Latest**: \`${latest}\` — an update is available; an admin can send \`/upgrade\``
           : `✅ **Latest**: \`${latest}\` (up to date)`,
       );
     } else if (upgradeCheckEnabled()) {
@@ -431,6 +413,14 @@ async function handleUpgrade(_args: string, ctx: CommandContext): Promise<void> 
     await reply(ctx, `✅ 当前已是最新版本：\`${result.current}\`。`, `✅ Already up to date: \`${result.current}\`.`);
     return;
   }
+  if (result.kind === 'unmanaged') {
+    await reply(
+      ctx,
+      `⬆️ 有新版本 \`${result.latest}\`（当前 \`${result.current}\`）。机器人没有装成后台服务，请在电脑上更新并重新启动。`,
+      `⬆️ Version \`${result.latest}\` is available (running \`${result.current}\`). The bot is not a background service, so update and restart it on the computer.`,
+    );
+    return;
+  }
   await ctx.channel.sendCard(ctx.chatId, renderUpdateCard({
     scope: ctx.scope,
     actorId: ctx.senderId,
@@ -450,8 +440,8 @@ async function handleRestart(args: string, ctx: CommandContext): Promise<void> {
     const { profile } = ctx.restarts;
     await reply(
       ctx,
-      `机器人没有装成后台服务，重启后没有人能把它拉起来。请在电脑上运行 \`npx dsh-lark-bot@latest service install --profile ${profile}\`。`,
-      `The bot is not installed as a background service, so nothing would start it again. Run \`npx dsh-lark-bot@latest service install --profile ${profile}\` on the computer.`,
+      `机器人没有装成后台服务，重启后没有人能把它拉起来。请在电脑上运行 \`npx lark-bot@latest service install --profile ${profile}\`。`,
+      `The bot is not installed as a background service, so nothing would start it again. Run \`npx lark-bot@latest service install --profile ${profile}\` on the computer.`,
     );
     return;
   }
@@ -488,7 +478,7 @@ async function handleDoctor(_args: string, ctx: CommandContext): Promise<void> {
       scope: ctx.scope,
       chatMode: ctx.chatMode,
       workspace: state.cwd,
-      model: await effectiveModel(ctx),
+      model: await effectiveModel(ctx) ?? 'agent default',
       ...(state.sessionId ? { sessionId: state.sessionId } : {}),
       activeRunIds: state.activeRunIds,
       pending: state.pending,
@@ -497,8 +487,8 @@ async function handleDoctor(_args: string, ctx: CommandContext): Promise<void> {
   } catch {
     await reply(
       ctx,
-      '⚠️ 诊断包生成失败。请稍后重试；若持续失败，请在本机运行 `dsh-lark-bot doctor`。',
-      '⚠️ Failed to generate the diagnostic bundle. Retry later; if it keeps failing, run `dsh-lark-bot doctor` locally.',
+      '⚠️ 诊断包生成失败。请稍后重试；若持续失败，请在本机运行 `lark-bot doctor`。',
+      '⚠️ Failed to generate the diagnostic bundle. Retry later; if it keeps failing, run `lark-bot doctor` locally.',
     );
     return;
   }
@@ -518,8 +508,8 @@ async function handleDoctor(_args: string, ctx: CommandContext): Promise<void> {
     }
     await reply(
       ctx,
-      '⚠️ 诊断包发送失败。请稍后重试；若持续失败，请在本机运行 `dsh-lark-bot doctor`。',
-      '⚠️ Failed to send the diagnostic bundle. Retry later; if it keeps failing, run `dsh-lark-bot doctor` locally.',
+      '⚠️ 诊断包发送失败。请稍后重试；若持续失败，请在本机运行 `lark-bot doctor`。',
+      '⚠️ Failed to send the diagnostic bundle. Retry later; if it keeps failing, run `lark-bot doctor` locally.',
     );
     return;
   }
@@ -645,7 +635,7 @@ async function handleStop(_args: string, ctx: CommandContext): Promise<void> {
     ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
     ...(ctx.senderId ? { senderId: ctx.senderId } : {}),
   });
-  // Side by side: a dsh that no longer answers must not keep the tasks from being stopped.
+  // Side by side: an agent that no longer answers must not keep the tasks from being stopped.
   const pausing = ctx.pauseGoals?.(scopes).catch((error: unknown) => {
     log.warn('goal', 'pause-failed', { reason: error instanceof Error ? error.message : String(error) });
     return 0;
@@ -743,8 +733,8 @@ const PERMISSION_LABELS: Record<PermissionPolicy, { zh: string; en: string; effe
   },
   allow: {
     zh: '自动放行工具', en: 'auto-allow tools',
-    effectZh: '工具审批自动通过；计划确认和 dsh 文件沙箱仍然有效。',
-    effectEn: 'Tool approvals pass automatically; plan approval and the dsh file sandbox still apply.',
+    effectZh: '工具审批自动通过；agent 自己的文件沙箱仍然有效。',
+    effectEn: 'Tool approvals pass automatically; the agent’s own file sandbox still applies.',
   },
   deny: {
     zh: '直接拒绝', en: 'always deny',
@@ -752,8 +742,8 @@ const PERMISSION_LABELS: Record<PermissionPolicy, { zh: string; en: string; effe
   },
   bypass: {
     zh: '全部放行', en: 'bypass all permissions',
-    effectZh: '⚠️ 所有命令直接执行：不发计划确认、不发工具审批、不受 dsh 文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
-    effectEn: '⚠️ Every command runs directly: no plan approval, no tool approval, no dsh file sandbox. Anyone who can message the bot can make it run anything on this host.',
+    effectZh: '⚠️ 所有命令直接执行：不发工具审批、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
+    effectEn: '⚠️ Every command runs directly: no tool approval, no file sandbox. Anyone who can message the bot can make it run anything on this host.',
   },
 };
 
@@ -879,8 +869,8 @@ async function handleExecutionMode(args: string, ctx: CommandContext): Promise<v
 async function handleEffortAlias(args: string, ctx: CommandContext): Promise<void> {
   await reply(
     ctx,
-    '`/effort` 是 `/mode` 的兼容别名，只控制任务执行强度；模型推理档位由模型适配器决定。',
-    '`/effort` is a compatibility alias for `/mode`; it controls task execution intensity, not the model reasoning-effort setting.',
+    '`/effort` 是 `/mode` 的别名，只控制任务执行强度；模型推理档位由模型适配器决定。',
+    '`/effort` is an alias for `/mode`; it controls task execution intensity, not the model reasoning-effort setting.',
   );
   await handleExecutionMode(args, ctx);
 }
@@ -901,7 +891,7 @@ async function handleAsk(args: string, ctx: CommandContext): Promise<void> {
     channel: ctx.channel,
     chatId: ctx.chatId,
     scope: ctx.scope,
-    ownerSessionId: ctx.sessions.getRaw(ctx.scope, cwd)?.sessionId ?? `workspace:${cwd}`,
+    ownerSessionId: ctx.sessions.resumeFor(ctx.scope, cwd) ?? `workspace:${cwd}`,
     sendOptions: {
       replyTo: ctx.messageId,
       ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
@@ -928,8 +918,8 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
 
   // `/invite list` 为只读，保持开放；其余均为白名单写操作，仅管理员可执行
   // （首个扫码绑定的 operator 自动成为管理员）。未鉴权时 `/invite admin <自己的
-  // open_id>` 即可自我提权并解锁 /key set、/provider、/notify，因此写操作必须
-  // 与其他特权命令（/role、/notify、/model、/provider、/key）使用同一守卫。
+  // open_id>` 即可自我提权并解锁 /notify、/permission，因此写操作必须
+  // 与其他特权命令使用同一守卫。
   if (kind !== 'list' && !(await requireAdmin(ctx))) return;
 
   if (kind === 'list') {
@@ -1006,60 +996,21 @@ async function requireAdmin(ctx: CommandContext): Promise<boolean> {
   return true;
 }
 
-/** Build the interactive config-wizard context from a command context. */
-export function wizardContext(ctx: CommandContext): ConfigWizardContext {
+/** What the model card works with. */
+export function wizardContext(ctx: CommandContext): ModelWizardContext {
   return {
     scope: ctx.scope,
     chatId: ctx.chatId,
     ...(ctx.threadId ? { thread: { threadId: ctx.threadId, replyTo: ctx.messageId } } : {}),
     senderId: ctx.senderId ?? '',
     channel: ctx.channel,
-    dshConfig: ctx.dshConfig,
+    modelDirectory: ctx.modelDirectory,
     accessManager: ctx.accessManager,
     models: ctx.models,
     wizards: ctx.wizardStore,
-    defaultModel: ctx.defaultModel,
-    ...(ctx.resolveDefaultModel ? { resolveDefaultModel: ctx.resolveDefaultModel } : {}),
-    ...(ctx.setDefaultModelPreference ? { setDefaultModelPreference: ctx.setDefaultModelPreference } : {}),
-    ...(ctx.secretService && ctx.senderId
-      ? { requestSecret: (reference: string) => ctx.secretService!.request({
-          scope: ctx.scope, chatId: ctx.chatId, ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
-          ownerId: ctx.senderId!, target: 'dsh-credential', reference, purpose: '',
-        }) }
-      : {}),
+    resolveDefaultModel: ctx.resolveDefaultModel,
+    setDefaultModel: ctx.setDefaultModel,
   };
-}
-
-/** `/providers` and bare `/provider` open the interactive management hub. */
-async function handleConfigHub(_args: string, ctx: CommandContext): Promise<void> {
-  await showConfigHub(wizardContext(ctx));
-}
-
-/** Bare `/provider` opens the hub; subcommands keep the text interface. */
-async function handleProviderDispatch(args: string, ctx: CommandContext): Promise<void> {
-  if (!args.trim()) {
-    await handleConfigHub(args, ctx);
-    return;
-  }
-  await handleProvider(args, ctx);
-}
-
-/** Bare `/model` opens the hub; subcommands keep the text interface. */
-async function handleModelDispatch(args: string, ctx: CommandContext): Promise<void> {
-  if (!args.trim()) {
-    await handleConfigHub(args, ctx);
-    return;
-  }
-  await handleModel(args, ctx);
-}
-
-/** Bare `/key` opens the hub; subcommands keep the text interface. */
-async function handleKeyDispatch(args: string, ctx: CommandContext): Promise<void> {
-  if (!args.trim()) {
-    await handleConfigHub(args, ctx);
-    return;
-  }
-  await handleKey(args, ctx);
 }
 
 async function handleHelp(_args: string, ctx: CommandContext): Promise<void> {
@@ -1088,43 +1039,8 @@ async function handleLanguage(args: string, ctx: CommandContext): Promise<void> 
     await reply(ctx, '用法：`/language show|set plain <bilingual|zh|en>|set agent <auto|zh|en>|reset [plain|agent|all]`', 'Usage: `/language show|set plain <bilingual|zh|en>|set agent <auto|zh|en>|reset [plain|agent|all]`');
     return;
   }
-  process.env.DSH_LARK_REPLY_LANG = ctx.languagePolicies.get().plain;
+  process.env.LARK_BOT_REPLY_LANG = ctx.languagePolicies.get().plain;
   await handleLanguage('show', ctx);
-}
-
-function parseSecretTarget(value: string | undefined): SecretTargetType | undefined {
-  return value === 'dsh-credential' || value === 'app-secret' ? value : undefined;
-}
-
-async function handleSecret(args: string, ctx: CommandContext): Promise<void> {
-  if (!ctx.secretService) {
-    await reply(ctx, '当前运行时未启用安全密钥采集。', 'Secure secret collection is unavailable in this runtime.');
-    return;
-  }
-  const [action, targetRaw, referenceRaw, ...purposeParts] = args.trim().split(/\s+/);
-  const target = parseSecretTarget(targetRaw);
-  const reference = referenceRaw?.trim();
-  if (!target || !reference || !['status', 'set', 'remove'].includes(action ?? '')) {
-    await reply(ctx, '用法：`/secret status|set|remove <dsh-credential|app-secret> <引用>`', 'Usage: `/secret status|set|remove <dsh-credential|app-secret> <reference>`');
-    return;
-  }
-  if (action !== 'status' && !(await requireAdmin(ctx))) return;
-  if (action === 'status') {
-    const configured = await ctx.secretService.configured(target, reference);
-    await reply(ctx, `${target} \`${reference}\`：${configured ? '已配置' : '未配置'}`, `${target} \`${reference}\`: ${configured ? 'configured' : 'not configured'}`);
-    return;
-  }
-  if (action === 'remove') {
-    const removed = await ctx.secretService.remove(target, reference);
-    await reply(ctx, removed ? '✅ 密钥已删除。' : '该引用未配置密钥。', removed ? '✅ Secret removed.' : 'No secret is configured for that reference.');
-    return;
-  }
-  if (!ctx.senderId) {
-    await reply(ctx, '无法识别操作者，不能打开安全表单。', 'The operator cannot be identified, so the secure form cannot be opened.');
-    return;
-  }
-  await ctx.secretService.request({ scope: ctx.scope, chatId: ctx.chatId, ...(ctx.threadId ? { threadId: ctx.threadId } : {}), ownerId: ctx.senderId, target, reference, purpose: purposeParts.join(' ') || 'Configure a protected value' });
-  await reply(ctx, '已发送仅限你提交的安全表单；请勿在普通消息中粘贴密钥。', 'A secure owner-only form was sent. Do not paste the secret into ordinary chat.');
 }
 
 const handlers: Record<string, Handler> = {
@@ -1157,12 +1073,8 @@ const handlers: Record<string, Handler> = {
   '/density': handleDensity,
   '/mode': handleExecutionMode,
   '/effort': handleEffortAlias,
-  '/config': handleConfigHub,
-  '/model': handleModelDispatch,
-  '/providers': handleConfigHub,
-  '/provider': handleProviderDispatch,
-  '/key': handleKeyDispatch,
-  '/secret': handleSecret,
+  '/config': handleModel,
+  '/model': handleModel,
   '/language': handleLanguage,
   '/ask': handleAsk,
   '/invite': handleInvite,

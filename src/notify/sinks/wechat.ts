@@ -17,8 +17,8 @@ import { renderSinkText } from './text.js';
  *            context_token }, base_info:{ channel_version:1 } }
  *
  * ⚠️ This is a third-party "near-interactive" protocol with real compliance /
- * account-ban risk (the issue #113 research flagged it as an optional advanced
- * channel). It is implemented here because it is the only viable way to reach a
+ * account-ban risk, which makes it an optional advanced
+ * channel. It is implemented here because it is the only viable way to reach a
  * WeChat *personal* account from a push-only notification sink; the maintainer
  * must confirm the exact contract against the live endpoint before shipping.
  *

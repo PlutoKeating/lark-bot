@@ -6,7 +6,7 @@ import { ConfigStore } from '../../src/config/profile-store.js';
 
 describe('ConfigStore', () => {
   it('serializes cross-process profile writes without dropping another bot', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-profile-concurrent-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-profile-concurrent-'));
     const path = join(root, 'config.json');
     try {
       const first = new ConfigStore(path);
@@ -33,7 +33,7 @@ describe('ConfigStore', () => {
   });
 
   it('persists the profile with mode 600 content', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-profile-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-profile-'));
     const path = join(root, 'config.json');
 
     try {
@@ -53,7 +53,6 @@ describe('ConfigStore', () => {
       await reloaded.load();
       const profile = reloaded.getProfile('default');
 
-      expect(profile?.agentKind).toBe('dsh');
       expect(profile?.accounts.appId).toBe('cli_test');
       expect(profile?.workspaces.default).toBe('/tmp/project');
       expect(profile?.preferences.stopGraceMs).toBe(2_000);

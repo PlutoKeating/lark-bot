@@ -6,7 +6,7 @@ import { defaultLanguagePolicy, LanguagePolicyStore } from '../../src/bot/langua
 
 describe('LanguagePolicyStore', () => {
   it('persists CRUD and restores defaults in a 0600 profile file', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-language-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-language-'));
     try {
       const file = join(root, 'language-policy.json');
       const store = new LanguagePolicyStore(file);

@@ -2,7 +2,7 @@ import type { StreamingChannel } from './types.js';
 
 /**
  * Tells a running task when something else was posted in its chat (an approval
- * card, a plan, a command reply), so its next step opens a new card below that
+ * card, a command reply), so its next step opens a new card below that
  * message instead of updating one the user has already scrolled past.
  */
 export class ChatBubbles {
