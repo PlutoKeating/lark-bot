@@ -34,6 +34,8 @@ export interface SdkAdapterOptions {
   revision?: () => string;
   /** Brings the managed profile up to date before a process starts. */
   prepare?: () => Promise<void>;
+  /** Upper limit of what the model writes in one answer. */
+  maxTokens?: number;
   /** Injectable client factory for tests. */
   clientFactory?: (cwd: string, options: HarnessClientOptions) => HarnessClient;
 }
@@ -74,6 +76,7 @@ export class SdkDshAdapter implements AgentAdapter {
   private readonly tools: () => McpEndpoint | undefined;
   private readonly bridgeServer: boolean;
   private readonly revision: () => string;
+  private readonly maxTokens: number | undefined;
   private readonly prepare: () => Promise<void>;
   private readonly clientFactory: NonNullable<SdkAdapterOptions['clientFactory']>;
   private readonly runtimes = new Map<string, SdkRuntime>();
@@ -88,6 +91,7 @@ export class SdkDshAdapter implements AgentAdapter {
     this.tools = options.tools ?? (() => undefined);
     this.bridgeServer = options.bridgeServer ?? true;
     this.revision = options.revision ?? (() => '');
+    this.maxTokens = options.maxTokens;
     this.prepare = options.prepare ?? (() => Promise.resolve());
     this.clientFactory = options.clientFactory ??
       ((cwd, clientOptions) => launchClient(this.launch(), cwd, clientOptions));
@@ -227,6 +231,7 @@ export class SdkDshAdapter implements AgentAdapter {
       route,
       bridgeServer: this.bridgeServer,
       revision,
+      ...(this.maxTokens === undefined ? {} : { maxTokens: this.maxTokens }),
       prepare: async () => {
         await after;
         await this.prepare();

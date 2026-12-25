@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parse, type ParseError } from 'jsonc-parser';
 import { agentEnvironment } from '../kit/command.js';
 import type { AgentAdapterOptions, AgentSafeMode } from '../types.js';
 import { OpenCodeAdapter } from './adapter.js';
+import { configDirectory } from './config-file.js';
 
 type Config = Record<string, unknown>;
 
@@ -13,10 +13,6 @@ type Config = Record<string, unknown>;
 const MODEL_SETTINGS = ['model', 'small_model', 'enabled_providers', 'disabled_providers'];
 /** Written out per provider, by the files together. */
 const PROVIDER_SETTINGS = ['providers', 'provider'];
-
-function configDirectory(env: NodeJS.ProcessEnv): string {
-  return env.OPENCODE_CONFIG_DIR ?? join(env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'opencode');
-}
 
 /** What people wrote for every project, in the order OpenCode reads it. */
 function userConfigTexts(env: NodeJS.ProcessEnv): string[] {

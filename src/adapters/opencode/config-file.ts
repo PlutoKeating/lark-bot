@@ -32,12 +32,16 @@ function optional<K extends string>(key: K, value: unknown): { [name in K]?: str
   return typeof value === 'string' ? { [key]: value } as { [name in K]?: string } : {};
 }
 
+export function configDirectory(environment: NodeJS.ProcessEnv): string {
+  return environment.OPENCODE_CONFIG_DIR || join(environment.XDG_CONFIG_HOME || join(environment.HOME ?? homedir(), '.config'), 'opencode');
+}
+
 /** The global configuration of OpenCode. People write it by hand as well, so their comments and order stay. */
 export class OpenCodeConfigFile {
   private readonly directory: string;
 
   constructor(environment: NodeJS.ProcessEnv) {
-    this.directory = join(environment.XDG_CONFIG_HOME || join(environment.HOME ?? homedir(), '.config'), 'opencode');
+    this.directory = configDirectory(environment);
   }
 
   providers(): Map<string, ProviderSection> {

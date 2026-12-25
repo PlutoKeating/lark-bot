@@ -19,7 +19,10 @@ export const dsh: AgentDefinition = {
     const dshHome = resolveDshHome(home);
     const settings = new DshSettingsStore(dshHome);
     const runtime = { home, ...(command === undefined ? {} : { command }) };
+    const maxTokens = process.env.LARK_BOT_DSH_MAX_TOKENS;
+    if (maxTokens && !/^[1-9]\d*$/u.test(maxTokens)) throw new Error(`LARK_BOT_DSH_MAX_TOKENS must be a positive integer, got "${maxTokens}"`);
     return new SdkDshAdapter({
+      ...(maxTokens ? { maxTokens: Number(maxTokens) } : {}),
       launch: () => resolveSdkLaunch(runtime),
       providers: (listModels) => new DshProviderManager({ home, listModels }),
       ...(mcp === undefined ? {} : { tools: mcp }),

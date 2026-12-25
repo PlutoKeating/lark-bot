@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Document, isMap, isSeq, parseDocument, Scalar, stringify, type ScalarTag, type YAMLMap } from 'yaml';
@@ -206,7 +206,7 @@ export class DshSettingsStore {
       const document = parse(text, this.homePatch) ?? new Document([], YAML_OPTIONS);
       if (!isSeq(document.contents)) throw new Error(`${this.homePatch} must be a YAML list`);
       if (!change(document)) return;
-      await writeFileAtomic(this.homePatch, document.toString(), {});
+      await writeFileAtomic(this.homePatch, document.toString(), text === undefined ? {} : { mode: (await stat(this.homePatch)).mode & 0o777 });
     });
   }
 }

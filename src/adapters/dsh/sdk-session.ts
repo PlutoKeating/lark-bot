@@ -169,6 +169,7 @@ export interface SdkRuntimeOptions {
   client: HarnessClient;
   cwd: string;
   route: AgentModelRoute;
+  maxTokens?: number;
   /** Whether the process runs the bridge's own SDK server; the safe profile runs the official one. */
   bridgeServer: boolean;
   revision: string;
@@ -376,6 +377,7 @@ export class SdkRuntime {
         model: this.route.model,
         approvalRequests: true,
         capabilities: { userQuestions: true },
+        ...(this.options.maxTokens === undefined ? {} : { maxTokens: this.options.maxTokens }),
       });
       this.started = true;
     })().catch(async (error: unknown) => {
