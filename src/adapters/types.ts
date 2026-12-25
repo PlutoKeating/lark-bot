@@ -33,6 +33,101 @@ export interface AgentProvider {
   models: ReadonlyArray<{ id: string; name: string }>;
 }
 
+/** A model of a provider. `unserved` ones are offered by the provider, but the agent has to be told about them first. */
+export interface OfferedModel {
+  id: string;
+  name?: string;
+  unserved?: true;
+}
+
+export interface ProviderSummary {
+  id: string;
+  displayName: string;
+  /** Empty while the provider cannot be used. The newest comes first where the agent knows. */
+  models: OfferedModel[];
+  /** Whether it is set up in the agent's configuration, and can be changed there. */
+  managed: boolean;
+  credentialRef?: string;
+  /** Why the list could not be refreshed, and when the one shown here was read. */
+  stale?: { reason: string; since?: number };
+}
+
+/** A provider to set up: one the agent ships, or the address of any other. */
+export interface ProviderDraft {
+  id: string;
+  baseURL?: string;
+  api?: string;
+  /** Models of an address that does not list its own. */
+  models?: string[];
+}
+
+export interface ProviderInput {
+  id: string;
+  displayName?: string;
+  /** The name its key is stored under. */
+  credentialRef?: string;
+  api?: string;
+  baseURL?: string;
+  models?: ModelEntry[];
+}
+
+export interface ModelEntry {
+  id: string;
+  name?: string;
+  inputModalities?: Array<'text' | 'image'>;
+}
+
+/**
+ * The providers, models and keys of one agent, kept where the agent itself keeps them: what is set up in the chat
+ * also works on the computer, and the other way round. Errors are written for the person who made the change.
+ */
+export interface ProviderManager {
+  /** Wire protocols an address of one's own may speak. */
+  readonly protocols: readonly string[];
+
+  /** The providers that are set up or signed in, with the models each offers now; the last list where one cannot be refreshed. */
+  listProviders(options?: { refresh?: boolean }): Promise<ProviderSummary[]>;
+  /** Providers that can be set up with nothing but a key, the best known first. */
+  availableProviders(): Promise<Array<{ id: string; name: string }>>;
+  /** Models added by hand, by provider. */
+  writtenModels(): Promise<Map<string, string[]>>;
+  /** How a provider is called, from what is known without asking anyone. */
+  providerName(id: string): string;
+
+  /** The address as the agent needs it, without the parts people paste along; throws when it is none. */
+  normalizeAddress(url: string, provider?: string): string;
+  newProviderId(baseURL: string): string;
+  /** Set up a provider whose key is stored already, and read its models with it. */
+  connectProvider(draft: ProviderDraft, credentialRef: string): Promise<ProviderSummary & { problem?: string }>;
+  upsertProvider(input: ProviderInput): Promise<void>;
+  /** The fields of `upsertProvider` that this provider has. */
+  editableFields(provider: string): ReadonlyArray<'baseURL' | 'displayName' | 'api' | 'credentialRef' | 'models'>;
+  removeProvider(id: string): Promise<boolean>;
+  addModel(provider: string, model: ModelEntry): Promise<void>;
+  removeModel(provider: string, model: string): Promise<boolean>;
+
+  /** Find a model someone asks for, `provider/model` or its name alone, among those that can be used now. */
+  resolveModelRoute(selection: string): Promise<AgentModelRoute | undefined>;
+  /** The same, and makes sure that the agent serves the model. That can change its configuration, which only admins may do. */
+  useModel(selection: string, admin: boolean): Promise<AgentModelRoute | undefined>;
+  /** Where a model leads without asking the provider. */
+  routeOf(selection: string): Promise<AgentModelRoute | undefined>;
+  /** The route of a model for a run. It was checked when it was chosen, so a provider that cannot list its models does not stop it. */
+  resolveRuntimeModelRoute(selection: string): Promise<AgentModelRoute | undefined>;
+  /** The model the agent uses when none was chosen in the chat. */
+  defaultModelSelection(): Promise<AgentModelRoute | undefined>;
+  setDefaultModel(selection: string): Promise<AgentModelRoute>;
+
+  /** The name a provider's key is stored under when nothing else was chosen. */
+  credentialNameFor(provider: string): string;
+  /** Throws when a key cannot be stored under this name. */
+  validateCredentialRef(ref: string): void;
+  listCredentialRefs(): Promise<string[]>;
+  hasCredential(ref: string): Promise<boolean>;
+  setCredential(ref: string, value: string): Promise<void>;
+  removeCredential(ref: string): Promise<boolean>;
+}
+
 export type AgentEvent =
   | { type: 'system'; sessionId: string | undefined; cwd: string | undefined; model: string | undefined }
   /** The session continues with another model. */
@@ -88,6 +183,18 @@ export interface ApprovalRequest {
   /** Only a person or a full bypass may allow it; approving tools automatically does not. */
   guarded?: boolean;
   options: readonly ApprovalOption[];
+}
+
+/** Why something may not run, and what would change that; the agent reads it. */
+export interface PolicyDenial {
+  layer: 'plan-gate' | 'permission-policy' | 'tool-approval' | 'file-sandbox';
+  reason: string;
+  toChange: string;
+}
+
+export interface ApprovalDecision {
+  outcome: ApprovalOutcome;
+  denial?: PolicyDenial;
 }
 
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
