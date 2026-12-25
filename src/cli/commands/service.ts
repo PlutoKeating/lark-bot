@@ -8,6 +8,8 @@ import {
   type HeartbeatPayload,
 } from '../../guardian/heartbeat.js';
 import { ServiceManager } from '../../service/manager.js';
+import { ensureBotProfile } from './run.js';
+import { ConfigStore } from '../../config/profile-store.js';
 import type { ServiceStatus } from '../../service/types.js';
 
 export type ServiceAction =
@@ -29,6 +31,7 @@ export interface ServiceCommandDeps {
   manager?: ServiceManager;
   output?: (text: string) => void;
   followLog?: (path: string, lines: number) => Promise<void>;
+  ensureConfigured?: (options: ServiceCommandOptions) => Promise<void>;
   heartbeat?: () => Promise<HeartbeatPayload | undefined>;
 }
 
@@ -57,6 +60,14 @@ export function formatServiceStatus(status: ServiceStatus, heartbeat: HeartbeatP
   ].join('\n');
 }
 
+/** Credentials given in the environment go into the configuration, the only place the service reads them from. */
+async function ensureConfigured({ profile = 'default' }: ServiceCommandOptions): Promise<void> {
+  const env = loadRuntimeEnv(process.env);
+  const store = new ConfigStore(resolveAppPaths(env.home).configFile);
+  await store.load();
+  await ensureBotProfile(store, { env, profileName: profile, allowOnboarding: false });
+}
+
 function readBotHeartbeat({ profile = 'default' }: ServiceCommandOptions): Promise<HeartbeatPayload | undefined> {
   const paths = resolveAppPaths(loadRuntimeEnv(process.env).home);
   return readHeartbeat(paths.profilePath(profile, 'guardian', 'heartbeat.json'));
@@ -80,6 +91,7 @@ export async function runServiceCommand(
       return;
     }
 
+    if (action === 'install') await (deps.ensureConfigured ?? ensureConfigured)(options);
     const status =
       action === 'install' ? await manager.install()
         : action === 'start' ? await manager.start()

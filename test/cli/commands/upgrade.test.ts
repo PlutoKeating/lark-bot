@@ -419,6 +419,33 @@ describe('lark-bot upgrade', () => {
     expect(state?.lastUpgrade.pendingRestart).toBe(false);
   });
 
+  it('restarts every bot with its own environment', async () => {
+    const harness = makeHarness();
+    harness.larkHome = await makeHome();
+    harness.stateFile = join(harness.larkHome, 'upgrade-state.json');
+    await installFakePackage(harness.larkHome, '0.10.2');
+    const fleet = new BotFleetStore(join(harness.larkHome, 'fleet.json'));
+    await fleet.load();
+    await fleet.add('second');
+    await mkdir(join(harness.larkHome, 'service'), { recursive: true });
+    await writeFile(join(harness.larkHome, 'service', 'second.env'), 'LARK_BOT_WORKSPACE="/second"\nLARK_BOT_APP_SECRET="stale"\n');
+    await runWith(harness, {
+      env: { LARK_BOT_HOME: harness.larkHome, LARK_BOT_WORKSPACE: '/first', LARK_BOT_APP_ID: 'first', PATH: '/bin' },
+      yes: true,
+      restart: true,
+      fetchLatestFn: async () => '0.12.0',
+      listProcessesFn: async () => ['default', 'second'].map((profile, index) => ({
+        pid: 4242 + index, cmdline: `node /home/x/node_modules/lark-bot/dist/cli.js start --profile ${profile}`,
+      })),
+    });
+    const envOf = (name: string): NodeJS.ProcessEnv =>
+      harness.restartProfile.mock.calls.find(([profile]) => profile === name)![1].env;
+    expect(envOf('default').LARK_BOT_WORKSPACE).toBe('/first');
+    expect(envOf('second')).toMatchObject({ LARK_BOT_HOME: harness.larkHome, LARK_BOT_WORKSPACE: '/second', PATH: '/bin' });
+    expect(envOf('second')).not.toHaveProperty('LARK_BOT_APP_ID');
+    expect(envOf('second')).not.toHaveProperty('LARK_BOT_APP_SECRET');
+  });
+
   it('records rollback state and completes doctor before a managed restart can terminate the caller cgroup', async () => {
     const harness = makeHarness();
     harness.larkHome = await makeHome();

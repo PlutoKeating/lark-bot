@@ -196,7 +196,9 @@ export class ServiceManager {
 
   private async buildSpec(): Promise<ServiceSpec> {
     const envFile = this.paths.serviceEnvFile(this.profile);
-    const agentKeys = AGENTS.flatMap((agent) => agent.serviceEnv?.(this.sourceEnv) ?? []);
+    const inherited = await readServiceEnv(envFile);
+    // A terminal without the key of a provider must not take it away from the service.
+    const agentKeys = AGENTS.flatMap((agent) => agent.serviceEnv?.({ ...inherited, ...this.sourceEnv }) ?? []);
     return {
       serviceName: serviceNameFor(this.profile),
       label: launchdLabelFor(this.profile),
@@ -205,7 +207,7 @@ export class ServiceManager {
       cliJsPath: appCli(this.paths),
       envFile,
       logFile: this.paths.serviceLogFile(this.profile),
-      env: snapshotServiceEnv(this.sourceEnv, agentKeys, await readServiceEnv(envFile)),
+      env: snapshotServiceEnv(this.sourceEnv, agentKeys, inherited),
     };
   }
 

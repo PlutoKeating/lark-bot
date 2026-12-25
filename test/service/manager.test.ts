@@ -91,7 +91,7 @@ describe('ServiceManager', () => {
     const manager = new ServiceManager({
       profile: 'default',
       paths: resolveAppPaths(root),
-      env: { LARK_BOT_APP_SECRET: 'sk-secret' },
+      env: { LARK_BOT_APP_SECRET: 'sk-secret', LARK_BOT_RETENTION_MSGS: '7' },
       controller,
     });
 
@@ -105,7 +105,9 @@ describe('ServiceManager', () => {
         envFile: join(root, 'service', 'default.env'),
       });
       const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
-      expect(envFile).toContain('LARK_BOT_APP_SECRET="sk-secret"');
+      expect(envFile).toContain('LARK_BOT_RETENTION_MSGS="7"');
+      // It lives in the configuration, where it can be changed.
+      expect(envFile).not.toContain('sk-secret');
       const metadata = JSON.parse(
         await readFile(join(root, 'service', 'default.json'), 'utf8'),
       ) as { profile: string; platform: string; version: string };
@@ -115,6 +117,25 @@ describe('ServiceManager', () => {
         version: ownPackageInfo().version,
       });
       expect((await stat(join(root, 'service', 'default.json'))).mode & 0o777).toBe(0o600);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the key of a provider when the terminal that restarts the service does not have it', async () => {
+    const root = await installedHome();
+    const envFile = join(root, 'service', 'default.env');
+    const managerWith = (env: NodeJS.ProcessEnv): ServiceManager => new ServiceManager({
+      profile: 'default', paths: resolveAppPaths(root), env: { HOME: root, ...env }, controller: new FakeController(),
+    });
+    try {
+      await managerWith({ ACME_API_KEY: 'key' }).install();
+      // What 0.1.0 wrote there must not come back either.
+      await writeFile(envFile, `${await readFile(envFile, 'utf8')}LARK_BOT_APP_SECRET="old"\n`);
+      await managerWith({}).install();
+      const text = await readFile(envFile, 'utf8');
+      expect(text).toContain('ACME_API_KEY="key"');
+      expect(text).not.toContain('LARK_BOT_APP_SECRET');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -27,6 +27,7 @@ import {
   restartGuardianService,
   restartProfileProcess,
 } from '../../upgrade/service.js';
+import { readServiceEnv } from '../../service/env-snapshot.js';
 import { restartInstalledProfileService, type ManagedServiceRestartResult } from '../../service/integration.js';
 import {
   loadUpgradeState,
@@ -101,6 +102,12 @@ async function defaultConfirm(prompt: string): Promise<boolean> {
       resolve(/^y(?:es)?$/i.test(answer.trim()));
     });
   });
+}
+
+/** What this process was started with belongs to the bot it updates for; every other bot keeps its own. */
+async function envOfOtherBot(paths: AppPaths, profile: string, source: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+  const common = Object.entries(source).filter(([key]) => !key.startsWith('LARK_BOT_') || key === 'LARK_BOT_HOME');
+  return { ...Object.fromEntries(common), ...await readServiceEnv(paths.serviceEnvFile(profile)) };
 }
 
 async function resolveTarget(
@@ -352,10 +359,11 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
   if (options.restart) {
     const failed: string[] = [];
     for (const bot of detection.bots) {
+      const env = bot.profile === profile ? source : await envOfOtherBot(paths, bot.profile, source);
       if (bot.process) {
         const restarted = await (options.restartProfileFn ?? restartProfileProcess)(bot.profile, {
           cliEntry: resolveGuardianCliEntry(paths),
-          env: source,
+          env,
         });
         write(out, `${restarted.message}\n`);
         if (!restarted.ok) failed.push(bot.profile);
@@ -363,7 +371,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
       }
       // A service that no longer starts has no process to find; it is brought
       // back here unless the user stopped it. The upgrade itself is done by now.
-      const service = await (options.restartServiceFn ?? restartInstalledProfileService)(bot.profile, { env: source })
+      const service = await (options.restartServiceFn ?? restartInstalledProfileService)(bot.profile, { env })
         .catch((error: unknown): ManagedServiceRestartResult => ({
           installed: true,
           restarted: false,

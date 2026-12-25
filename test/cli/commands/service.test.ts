@@ -32,6 +32,16 @@ describe('service CLI', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('puts the credentials into the configuration before it installs the service', async () => {
+    const steps: string[] = [];
+    const manager = { install: async () => { steps.push('install'); return RUNNING; } } as unknown as ServiceManager;
+    await runServiceCommand('install', { profile: 'work' }, {
+      manager, output: vi.fn(), heartbeat: async () => undefined,
+      ensureConfigured: async ({ profile }) => { steps.push(`configure ${profile}`); },
+    });
+    expect(steps).toEqual(['configure work', 'install']);
+  });
+
   it('delegates stop and reports failures without throwing', async () => {
     const output = vi.fn();
     const manager = { stop: vi.fn().mockRejectedValue(new Error('stop failed')) } as unknown as ServiceManager;
