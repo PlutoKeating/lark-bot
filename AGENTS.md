@@ -24,7 +24,7 @@
 | `bin/` | 命令行入口 `lark-bot.mjs` | 长期 |
 | `src/` | 源码，分工见 `docs/ARCHITECTURE.md` | 长期 |
 | `test/` | vitest 测试与 fixtures，目录与 `src/` 对应 | 长期 |
-| `docs/` | 架构、接口、手册、快速开始；`docs/design/` 是设计决定；`docs/site/` 是官网（VitePress，推送 `main` 后由 `cf-pages.yml` 部署） | 长期 |
+| `docs/` | 架构、接口、手册、快速开始；`docs/design/` 是设计决定；`docs/site/` 是官网（VitePress，Cloudflare Pages 直连本仓库，`main` 更新后自动构建发布） | 长期 |
 | `scripts/` | 发布说明与校验文件 | 长期 |
 | `reference/` | 同类项目的只读克隆，已忽略 | 可随时重克隆 |
 | `dist/` | `pnpm build` 产物，已忽略 | 不手改 |
