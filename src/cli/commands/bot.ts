@@ -2,6 +2,8 @@ import { loadRuntimeEnv } from '../../config/env.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { BotFleetStore, validBotInstanceName } from '../../bot/fleet-store.js';
+import { AgentChoices } from '../../agents/choices.js';
+import { findAgents } from './doctor.js';
 import { ensureBotProfile } from './run.js';
 import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
@@ -15,6 +17,8 @@ export interface BotCommandOptions {
   appSecret?: string;
   tenant?: string;
   workspace?: string;
+  /** `provider/model` the instance starts with. */
+  model?: string;
 }
 
 interface ManagedService {
@@ -29,6 +33,7 @@ export interface BotCommandDeps {
   install?: typeof installApp;
   ensureProfile?: typeof ensureBotProfile;
   serviceFor?: (name: string, env: NodeJS.ProcessEnv) => ManagedService;
+  findAgents?: typeof findAgents;
   waitForIdentity?: typeof waitForBotIdentity;
   identityWaitMs?: number;
 }
@@ -49,6 +54,18 @@ export async function runBotCommand(
   const serviceFor = deps.serviceFor ?? ((name: string, env: NodeJS.ProcessEnv) =>
     new ServiceManager({ profile: name, env, paths }));
 
+  const choicesFor = async (name: string): Promise<AgentChoices> => {
+    const choices = new AgentChoices(paths.profilePath(name, 'agents.json'));
+    await choices.load();
+    return choices;
+  };
+  /** The model of the agent that works where nothing else was chosen. */
+  const modelOf = async (name: string): Promise<string> => {
+    const choices = await choicesFor(name);
+    const agent = choices.defaultAgent();
+    return (agent && choices.models(agent).default()) ?? 'default';
+  };
+
   if (action === 'list') {
     const rows = await Promise.all(fleet.list().map(async (entry) => {
       const status = await serviceFor(entry.name, sourceEnv).status();
@@ -56,10 +73,11 @@ export async function runBotCommand(
         entry.name,
         entry.botName ?? entry.botOpenId ?? 'identity pending',
         status.state,
+        await modelOf(entry.name),
       ].join('\t');
     }));
     output(rows.length > 0
-      ? `name\tbot\tservice\n${rows.join('\n')}\n`
+      ? `name\tbot\tservice\tmodel\n${rows.join('\n')}\n`
       : '尚未添加多机器人实例。使用 `npx lark-bot@latest bot add <name>` 添加。\n');
     return;
   }
@@ -72,7 +90,7 @@ export async function runBotCommand(
   if (action === 'status') {
     if (!current) throw new Error(`机器人实例不存在：${name}`);
     const status = await serviceFor(current.name, sourceEnv).status();
-    output(formatBotStatus(current, status));
+    output(formatBotStatus(current, status, await modelOf(current.name)));
     return;
   }
 
@@ -94,10 +112,20 @@ export async function runBotCommand(
   if (Boolean(options.appId) !== Boolean(options.appSecret)) {
     throw new Error('--app-id 与 --app-secret 必须同时提供；都不提供时使用二维码绑定。');
   }
+  // A model belongs to an agent: it is meant for the one this instance is going to work with.
+  const agent = options.model
+    ? (await (deps.findAgents ?? findAgents)(runtime, paths)).find(({ ok }) => ok)
+    : undefined;
+  if (options.model && !agent) throw new Error('--model 需要先装好一个 agent。');
   if (installedVersion(paths) === undefined) {
     await (deps.install ?? installApp)(paths, ownPackageSpec(sourceEnv), { env: sourceEnv });
   }
   await (deps.ensureProfile ?? ensureBotProfile)(configs, { env: runtime, profileName: name, allowOnboarding: true });
+  if (options.model && agent) {
+    const choices = await choicesFor(name);
+    await choices.setDefaultAgent(agent.id);
+    await choices.models(agent.id).setDefault(options.model);
+  }
   await fleet.add(name);
   const service = serviceFor(name, sourceEnv);
   try {
@@ -147,11 +175,13 @@ function mergeBotEnv(base: NodeJS.ProcessEnv, options: BotCommandOptions): NodeJ
 function formatBotStatus(
   entry: ReturnType<BotFleetStore['get']> & {},
   status: ServiceStatus,
+  model: string,
 ): string {
   return [
     `机器人实例 ${entry.name}`,
     `  bot:     ${entry.botName ?? entry.botOpenId ?? 'identity pending'}`,
     `  service: ${status.state}`,
+    `  model:   ${model}`,
     '',
   ].join('\n');
 }
