@@ -3,7 +3,7 @@ import { resolveAppPaths } from '../../config/app-paths.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { BotFleetStore, validBotInstanceName } from '../../bot/fleet-store.js';
 import { AgentChoices } from '../../agents/choices.js';
-import { findAgents } from './doctor.js';
+import { findAgents, pickAgent } from './doctor.js';
 import { ensureBotProfile } from './run.js';
 import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
@@ -17,7 +17,9 @@ export interface BotCommandOptions {
   appSecret?: string;
   tenant?: string;
   workspace?: string;
-  /** `provider/model` the instance starts with. */
+  /** The agent the instance starts with; the first installed one without it. */
+  agent?: string;
+  /** `provider/model` of that agent the instance starts with. */
   model?: string;
 }
 
@@ -113,18 +115,18 @@ export async function runBotCommand(
     throw new Error('--app-id 与 --app-secret 必须同时提供；都不提供时使用二维码绑定。');
   }
   // A model belongs to an agent: it is meant for the one this instance is going to work with.
-  const agent = options.model
-    ? (await (deps.findAgents ?? findAgents)(runtime, paths)).find(({ ok }) => ok)
+  const agent = options.model || options.agent
+    ? pickAgent(await (deps.findAgents ?? findAgents)(runtime, paths), options.agent)
     : undefined;
   if (options.model && !agent) throw new Error('--model 需要先装好一个 agent。');
   if (installedVersion(paths) === undefined) {
     await (deps.install ?? installApp)(paths, ownPackageSpec(sourceEnv), { env: sourceEnv });
   }
   await (deps.ensureProfile ?? ensureBotProfile)(configs, { env: runtime, profileName: name, allowOnboarding: true });
-  if (options.model && agent) {
+  if (agent) {
     const choices = await choicesFor(name);
     await choices.setDefaultAgent(agent.id);
-    await choices.models(agent.id).setDefault(options.model);
+    if (options.model) await choices.models(agent.id).setDefault(options.model);
   }
   await fleet.add(name);
   const service = serviceFor(name, sourceEnv);
@@ -146,7 +148,7 @@ export async function runBotCommand(
     }
     throw new Error(`机器人实例 ${name} 启动失败，已回滚凭据与 fleet 注册：${errorMessage(error)}`);
   }
-  output(`✅ 机器人实例 ${name} 已添加并启动。\n`);
+  output(`✅ 机器人实例 ${name} 已添加并启动${agent ? `，由 ${agent.name} 干活；在飞书里发 /agent 可以换` : ''}。\n`);
 }
 
 function requiredName(value: string | undefined): string {

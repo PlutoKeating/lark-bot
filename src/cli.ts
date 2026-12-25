@@ -47,8 +47,9 @@ export function buildProgram(): Command {
     program
       .command('setup')
       .description('Create the Feishu/Lark app by QR code (or use an existing one) and run the bot in the background')
+      .option('--agent <id>', 'the agent that does the work (default: the first one installed)')
       .option('--no-guardian', 'do not install the safety-net guardian'),
-  ).action(async (opts: StartOptions & { guardian?: boolean }) => {
+  ).action(async (opts: StartOptions & { agent?: string; guardian?: boolean }) => {
     await runSetup(opts);
   });
 
@@ -175,6 +176,7 @@ export function buildProgram(): Command {
     .option('--app-secret <secret>', 'existing Feishu/Lark app secret')
     .option('--tenant <tenant>', 'feishu or lark')
     .option('--workspace <path>', 'default workspace')
+    .option('--agent <id>', 'the agent that does the work (default: the first one installed)')
     .option('--model <route>', 'default provider/model route')
     .action(async (name: string, opts: BotCommandOptions) => {
       await runBotCommand('add', { name, ...opts });

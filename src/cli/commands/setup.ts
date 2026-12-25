@@ -7,10 +7,13 @@ import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
 import { installApp, ownPackageSpec } from '../../upgrade/app-install.js';
 import type { StartOptions } from '../../cli.js';
-import { findAgents } from './doctor.js';
+import { AgentChoices } from '../../agents/choices.js';
+import { findAgents, pickAgent } from './doctor.js';
 import { ensureBotProfile, mergeStartEnv } from './run.js';
 
 export interface SetupOptions extends StartOptions {
+  /** The agent that works wherever nobody chose another one; the first installed one without it. */
+  agent?: string;
   /**
    * Install the safety-net guardian as a system service. Defaults to true:
    * the guardian is a core, always-installed feature; pass `false` to opt out.
@@ -39,6 +42,9 @@ export async function runSetup(options: SetupOptions = {}, deps: SetupDeps = {})
   const paths = resolveAppPaths(env.home);
   const profileName = options.profile ?? 'default';
 
+  const agents = await findAgents(env, paths, deps.agents);
+  const picked = pickAgent(agents, options.agent);
+
   const spec = ownPackageSpec(source);
   output(`正在安装 ${spec}……\n`);
   await (deps.install ?? installApp)(paths, spec, { env: source });
@@ -46,6 +52,10 @@ export async function runSetup(options: SetupOptions = {}, deps: SetupDeps = {})
   const store = new ConfigStore(paths.configFile);
   await store.load();
   await (deps.ensureProfile ?? ensureBotProfile)(store, { env, profileName, allowOnboarding: true });
+
+  const choices = new AgentChoices(paths.profilePath(profileName, 'agents.json'));
+  await choices.load();
+  if (picked && (options.agent || choices.defaultAgent() === undefined)) await choices.setDefaultAgent(picked.id);
 
   const service = deps.service ?? new ServiceManager({ profile: profileName, env: source, paths });
   const status = await service.install();
@@ -60,14 +70,16 @@ export async function runSetup(options: SetupOptions = {}, deps: SetupDeps = {})
       output('\n注意：guardian 服务未完全启用，请按上方提示手动执行；也可稍后重跑 `npx lark-bot@latest guardian install`。\n');
     }
   }
-  const agents = await findAgents(env, paths, deps.agents);
-  const installed = agents.filter(({ ok }) => ok).map(({ name }) => name);
+  const installed = agents.filter(({ ok }) => ok);
   output(`\n✅ 机器人已在后台运行，电脑重启后会自己启动。\n`);
   output(withGuardian
     ? '安全网守护已默认安装：机器人下线后仍可在飞书发送 /safemode 进入仅核心安全模式自救。\n查看状态：npx lark-bot@latest guardian status\n'
     : '本次未安装安全网守护（--no-guardian）。需要时随时执行 npx lark-bot@latest guardian install。\n');
   output(installed.length > 0
-    ? `这台电脑上找到的 agent：${installed.join('、')}。\n`
+    ? `这台电脑上找到的 agent：${installed.map(({ name }) => name).join('、')}。` +
+      (installed.length > 1
+        ? `默认由 ${agents.find(({ id }) => id === choices.defaultAgent())?.name} 干活，在飞书里发 /agent 可以换。\n`
+        : '\n')
     : `⚠️ 这台电脑上还没有 agent，先装一个：\n${agents.map(({ name, homepage }) => `  ${name}  ${homepage}\n`).join('')}`);
-  output(`在飞书里给它发 /provider 添加模型服务商（已经在电脑上登录过就不用），然后直接说话；发「菜单」看全部功能。\n`);
+  output(`在飞书里给它发 /config 添加模型服务商（已经在电脑上登录过就不用），然后直接说话；发「菜单」看全部功能。\n`);
 }

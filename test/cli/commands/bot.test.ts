@@ -53,6 +53,8 @@ describe('bot instance commands', () => {
       findAgents: async () => [{ id: 'other', name: 'Other', homepage: '', ok: false }, { id: 'test', name: 'Test', homepage: '', ok: true }] as never,
     };
 
+    await expect(runBotCommand('add', { name: 'reviewer', agent: 'other' }, deps)).rejects.toThrow('没有装好 Other');
+    await expect(runBotCommand('add', { name: 'reviewer', agent: 'nobody' }, deps)).rejects.toThrow('可选：other、test');
     await runBotCommand('add', { name: 'reviewer', model: 'gateway/reviewer' }, deps);
     expect(installApp).toHaveBeenCalledOnce();
     expect(serviceFor).toHaveBeenLastCalledWith('reviewer', expect.anything());

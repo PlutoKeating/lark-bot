@@ -28,6 +28,8 @@ npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret> --tenant feishu
 
 这时应用的所有者是管理员。
 
+装了不止一个 agent 时，默认用找到的第一个；加 `--agent <opencode|dsh>` 指定，之后随时用 `/agent` 换。
+
 重复运行 `setup` 是安全的：凭据保留，程序换成这次的版本。
 
 系统服务在 Linux 上是 systemd 用户服务，macOS 上是 launchd，Windows 上是计划任务。没有 systemd 用户服务的 Linux 上，lark-bot 自己看着机器人进程，退出后重启，并在登录桌面时启动；没有桌面登录的机器，开机时运行一次 `lark-bot service start`。这种电脑上守护要自己启动：`lark-bot guardian run`。

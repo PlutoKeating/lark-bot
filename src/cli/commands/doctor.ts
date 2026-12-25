@@ -184,12 +184,23 @@ export async function runDoctorChecks(
   return { lines, critical };
 }
 
+export type FoundAgent = AgentAvailability & Pick<AgentDefinition, 'id' | 'name' | 'homepage'>;
+
+/** The agent somebody named, or else the first one that is installed. */
+export function pickAgent(found: readonly FoundAgent[], id: string | undefined): FoundAgent | undefined {
+  if (id === undefined) return found.find(({ ok }) => ok);
+  const named = found.find((agent) => agent.id === id);
+  if (!named) throw new Error(`没有叫 ${id} 的 agent；可选：${found.map((agent) => agent.id).join('、')}。`);
+  if (!named.ok) throw new Error(`这台电脑上没有装好 ${named.name}：${named.homepage}`);
+  return named;
+}
+
 /** Every agent the bot can work with, and whether it is on this computer. */
 export async function findAgents(
   env: RuntimeEnv,
   paths: AppPaths,
   definitions: readonly AgentDefinition[] = AGENTS,
-): Promise<Array<AgentAvailability & Pick<AgentDefinition, 'id' | 'name' | 'homepage'>>> {
+): Promise<FoundAgent[]> {
   return Promise.all(definitions.map(async ({ id, name, homepage, create }) => {
     const adapter = create({ command: env.agentCommands[id], stateDir: paths.agentDir(id) });
     const availability = await adapter.checkAvailability();

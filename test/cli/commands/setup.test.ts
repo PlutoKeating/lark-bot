@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runSetup, type SetupDeps } from '../../../src/cli/commands/setup.js';
+import { AgentChoices } from '../../../src/agents/choices.js';
+import type { AgentDefinition } from '../../../src/adapters/types.js';
+import { agentStub } from '../../fixtures/agent.js';
 import type { ServiceStatus } from '../../../src/service/types.js';
 
 const roots: string[] = [];
@@ -43,6 +46,27 @@ describe('runSetup', () => {
     expect(output.join('')).toContain('机器人已在后台运行');
     expect(output.join('')).toContain('守护状态已写入');
     expect(output.join('')).toContain('安全网守护已默认安装');
+  });
+
+  it('lets people choose the agent that works by default, and says which one it is', async () => {
+    const agent = (id: string, ok = true) => ({
+      id, name: `Agent ${id}`, homepage: 'https://agent.example',
+      create: () => ({ ...agentStub(), checkAvailability: async () => ({ ok }) }),
+    }) as unknown as AgentDefinition;
+    const { deps, output } = await setup({ agents: [agent('one'), agent('two'), agent('three', false)] });
+    const chosen = async () => {
+      const choices = new AgentChoices(join(deps.env!.LARK_BOT_HOME!, 'profiles', 'default', 'agents.json'));
+      await choices.load();
+      return choices.defaultAgent();
+    };
+    await runSetup({}, deps);
+    expect(await chosen()).toBe('one');
+    await runSetup({ agent: 'two' }, deps);
+    expect(await chosen()).toBe('two');
+    expect(output.join('')).toContain('默认由 Agent two 干活，在飞书里发 /agent 可以换');
+    await runSetup({}, deps);
+    expect(await chosen()).toBe('two');
+    await expect(runSetup({ agent: 'three' }, deps)).rejects.toThrow('没有装好 Agent three');
   });
 
   it('skips the safety-net guardian when it is disabled', async () => {
