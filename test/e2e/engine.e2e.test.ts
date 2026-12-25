@@ -7,11 +7,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startBridgeEngine, type BridgeEngine } from '../../src/cli/commands/run.js';
 import { loadRuntimeEnv } from '../../src/config/env.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
+import { useDshHome } from '../fixtures/dsh-home.js';
 import { useOpenCodeHome } from '../fixtures/opencode-home.js';
 
 type Handler = (event: unknown) => Promise<unknown>;
 
-/** A chat message to the whole bot: engine, tools and the real `opencode`; only Feishu and the model are stand-ins. */
+/** A chat message to the whole bot: engine, tools, the real `opencode` and the real `dsh`; only Feishu and the model are stand-ins. */
 describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', () => {
   let root: string;
   let model: FakeModel;
@@ -88,12 +89,13 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'lark-bot-engine-'));
     model = await startFakeModel();
-    await Promise.all([mkdir(join(root, 'project')), useOpenCodeHome(root, model.url)]);
+    await Promise.all([mkdir(join(root, 'project')), useOpenCodeHome(root, model.url), useDshHome(root, model.url)]);
     await writeFile(join(root, 'project', 'report.txt'), 'all good');
     engine = await startBridgeEngine({
       env: loadRuntimeEnv({
         LARK_BOT_HOME: join(root, 'bot'), LARK_BOT_APP_ID: 'cli_test', LARK_BOT_APP_SECRET: 'secret',
         LARK_BOT_WORKSPACE: join(root, 'project'), LARK_BOT_OPENCODE_COMMAND: process.env.LARK_BOT_OPENCODE_COMMAND ?? 'opencode',
+        LARK_BOT_DSH_COMMAND: process.env.LARK_BOT_DSH_COMMAND ?? 'dsh',
       }),
       profileName: 'default',
       allowOnboarding: false,
@@ -173,4 +175,34 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     await vi.waitFor(() => expect(model.seen.some((text) => text.includes('User answered') && text.includes('Blue'))).toBe(true), { timeout: 15_000 });
     await appears('tok0 tok1 tok2', since);
   }, 40_000);
+
+  it('lets another agent go on in the same chat, with the same approvals, and returns to the first', async () => {
+    // What is handed over holds everything said so far, and the model follows every CALL it reads.
+    const before = shown.length;
+    await say('/new');
+    await say('the word is heron');
+    await appears('tok0 tok1 tok2', before);
+    const since = shown.length;
+    await say('/agent use dsh');
+    await appears('DeepSeek Harness', since);
+    await say(`CALL lark_request_plan_approval {"task":"Make another","summary":"Creates second.txt","plan":"1. write it"} END THEN CALL bash {"command":"echo two > second.txt","description":"write"} END`);
+    const plan = await appears('"cmd":"plan-submit"', since);
+    // The new agent knows what was said to the one before, and the rules of the bot.
+    expect(model.systems.at(-1)).toContain('lark_request_plan_approval');
+    expect(model.seen.some((text) => text.includes('the word is heron') && text.includes('Make another'))).toBe(true);
+    await press(plan, (value) => value.cmd === 'plan-submit' && value.decision === 'approved');
+    const approval = await appears('"cmd":"approve"', since);
+    expect(approval).toContain('second.txt');
+    await press(approval, (value) => value.cmd === 'approve' && value.outcome === 'allow');
+    await vi.waitFor(() => expect(existsSync(join(root, 'project', 'second.txt'))).toBe(true), { timeout: 15_000 });
+    await appears('tok0 tok1 tok2', since);
+
+    await say('/agent use opencode');
+    await say('back again');
+    await vi.waitFor(() => {
+      expect(model.offered.at(-1)).toContain('shell');
+      expect(model.seen.some((text) => text.includes('Make another') && text.includes('back again'))).toBe(true);
+    }, { timeout: 20_000 });
+    await say('/stop');
+  }, 90_000);
 });

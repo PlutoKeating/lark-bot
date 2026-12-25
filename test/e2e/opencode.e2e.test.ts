@@ -82,16 +82,18 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     const id = providers.newProviderId(model.url);
     await providers.setCredential(id, 'gateway-key');
     const added = await providers.connectProvider({ id, baseURL: model.url }, id);
-    expect(added.models).toEqual([{ id: 'first', name: 'first' }, { id: 'brand-new', unserved: true }]);
+    expect(added.models).toEqual([
+      { id: 'fake', name: 'fake' }, { id: 'other', unserved: true }, { id: 'brand-new', unserved: true },
+    ]);
     await expect(providers.useModel(`${id}/brand-new`, false)).rejects.toThrow('管理员');
     expect(await providers.useModel(`${id}/brand-new`, true)).toEqual({ provider: id, model: 'brand-new' });
-    expect((await providers.listProviders()).find((provider) => provider.id === id)?.models.every(({ unserved }) => !unserved)).toBe(true);
+    expect((await providers.listProviders()).find((provider) => provider.id === id)?.models).toContainEqual({ id: 'brand-new', name: 'brand-new' });
     const events = await collect(adapter.run(options('hello gateway', { provider: id, model: 'brand-new' })));
     expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
     expect(model.keys.at(-1)).toBe('Bearer gateway-key');
 
-    expect(await providers.setDefaultModel(`${id}/first`)).toEqual({ provider: id, model: 'first' });
-    await vi.waitFor(async () => expect(await providers.defaultModelSelection()).toEqual({ provider: id, model: 'first' }), 15_000);
+    expect(await providers.setDefaultModel(`${id}/fake`)).toEqual({ provider: id, model: 'fake' });
+    await vi.waitFor(async () => expect(await providers.defaultModelSelection()).toEqual({ provider: id, model: 'fake' }), 15_000);
     await providers.setDefaultModel('fake/fake');
     expect(await providers.removeProvider(id)).toBe(true);
     await vi.waitFor(async () => expect((await providers.listProviders()).map((provider) => provider.id)).not.toContain(id), 15_000);

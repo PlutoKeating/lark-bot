@@ -7,7 +7,7 @@ import { writeFileAtomic } from '../../platform/atomic-write.js';
 import { RunActivity } from '../kit/activity.js';
 import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
-import { ModelsDevCatalog } from '../kit/model-catalog.js';
+import { publicModelCatalog } from '../kit/model-catalog.js';
 import { policyDenialText, toolRisk } from '../../policy/tool-policy.js';
 import type {
   AgentAdapter,
@@ -318,7 +318,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     this.providers = new OpenCodeProviders({
       request: this.api,
       config: new OpenCodeConfigFile(this.environment),
-      catalog: new ModelsDevCatalog(process.env.LARK_BOT_MODEL_CATALOG_URL ? { url: process.env.LARK_BOT_MODEL_CATALOG_URL } : {}),
+      catalog: publicModelCatalog(),
       directory: options.stateDir,
       location: () => this.location(options.stateDir),
       models: async () => this.models(await this.location(options.stateDir)),

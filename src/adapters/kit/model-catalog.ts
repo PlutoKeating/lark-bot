@@ -49,6 +49,14 @@ function parseCatalog(value: unknown): CatalogProvider[] {
   return providers;
 }
 
+let shared: ModelsDevCatalog | undefined;
+
+/** One catalog for every agent: it is large, and says the same to each. */
+export function publicModelCatalog(): ModelsDevCatalog {
+  const url = process.env.LARK_BOT_MODEL_CATALOG_URL;
+  return shared ??= new ModelsDevCatalog(url ? { url } : {});
+}
+
 export class ModelsDevCatalog implements ModelCatalog {
   private readonly url: string;
   private readonly ttlMs: number;
