@@ -22,7 +22,7 @@ import type {
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
 import { OpenCodeServices } from './services.js';
-import { FREE_ACTIONS, startServer, type OpenCodeServer } from './server.js';
+import { FREE_ACTIONS, startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
 interface Rule {
@@ -302,6 +302,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   readonly services: OpenCodeServices;
 
   private readonly command: string;
+  /** For the commands of a session, whatever the server itself was started with. */
   private readonly environment = agentEnvironment();
   private readonly sessions = new Map<string, Session>();
   private readonly parents = new Map<string, string>();
@@ -316,7 +317,10 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly closing = new AbortController();
   private connection: Promise<Connection> | undefined;
 
-  constructor(private readonly options: AgentAdapterOptions) {
+  constructor(
+    private readonly options: AgentAdapterOptions,
+    private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
+  ) {
     this.command = options.command ?? 'opencode';
     this.services = new OpenCodeServices({
       request: this.api,
@@ -507,7 +511,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async launch(): Promise<Connection> {
     this.closing.signal.throwIfAborted();
     await mkdir(this.options.stateDir, { recursive: true });
-    const server = await startServer({ command: this.command, env: this.environment, mcp: this.options.mcp?.() });
+    const server = await startServer({ command: this.command, ...this.launchWith, mcp: this.options.mcp?.() });
     const client = new OpenCodeClient(server.url, server.password);
     const ended = new AbortController();
     void server.exited.then(() => {
