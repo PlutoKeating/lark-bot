@@ -11,7 +11,7 @@ afterEach(async () => {
 });
 
 async function storePath(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-lark-permission-'));
+  const root = await mkdtemp(join(tmpdir(), 'lark-bot-permission-'));
   roots.push(root);
   return join(root, 'permission-policies.json');
 }
@@ -68,7 +68,7 @@ describe('PermissionPolicyStore', () => {
   });
 
   it('rolls back and reports a persistence failure', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-permission-blocked-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-permission-blocked-'));
     roots.push(root);
     const blocker = join(root, 'not-a-directory');
     await writeFile(blocker, 'blocked');

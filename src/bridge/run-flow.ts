@@ -14,7 +14,6 @@ import { ApprovalRegistry } from '../bot/approvals.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { QuestionRegistry } from '../bot/questions.js';
-import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import { bilingualMarkdown } from '../card/i18n.js';
 import { deniedNotice } from '../card/denied-notice.js';
 import { renderApprovalCard } from '../card/approval-card.js';
@@ -57,8 +56,6 @@ export interface RunFlowInput {
   workspaces: WorkspaceStore;
   /** Workspace selected when the inbound batch was queued; immutable for this run. */
   workspaceCwd?: string;
-  /** Where the session of this scope works; the project directory when omitted. */
-  sessionDirectory?: (scope: string, project: string) => Promise<string>;
   activeRuns: ActiveRuns;
   runPolicies?: RunPolicyStore;
   /** Max concurrent runs allowed in the scope (queue enforces; guard is a fallback). */
@@ -67,7 +64,6 @@ export interface RunFlowInput {
   permissionPolicies?: PermissionPolicyStore;
   onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   questions?: QuestionRegistry;
-  plans?: PlanApprovalRegistry;
   densityStore?: DensityStore;
   /** Everyone whose messages the run works on; people who join in later are added. */
   speakers?: Set<string>;
@@ -134,22 +130,21 @@ export async function runAgentBatch(input: RunFlowInput): Promise<RunBatchOutcom
 async function runBatch(input: RunFlowInput): Promise<RunBatchOutcome> {
   const replyOptions = input.replyTo ? { replyTo: input.replyTo } : {};
 
-  // dsh may have started a turn of its own since the message left the queue.
+  // The agent may have started a turn of its own since the message left the queue.
   if (input.maxConcurrency !== undefined) {
     await input.activeRuns.whenBelow(input.scope, input.maxConcurrency);
   }
 
-  const requestedCwd = input.workspaceCwd ??
+  const cwd = input.workspaceCwd ??
     input.workspaces.cwdFor(input.scope) ?? input.defaultWorkspace;
-  const activeInWorkspace = input.activeRuns.countWorkspace(input.scope, requestedCwd);
-  const cwd = await input.sessionDirectory?.(input.scope, requestedCwd) ?? requestedCwd;
-  // Only the first run in this scope+workspace resumes its native dsh session:
+  const activeInWorkspace = input.activeRuns.countWorkspace(input.scope, cwd);
+  // Only the first run in this scope+workspace resumes its native session:
   // concurrent runs in the same workspace get fresh wire session ids, while a
   // sibling workspace may safely resume its own independent binding.
-  const runtimeKey = `${input.scope}\0${requestedCwd ?? ''}`;
+  const runtimeKey = `${input.scope}\0${cwd ?? ''}`;
   const storedSessionId =
     activeInWorkspace === 0
-      ? input.sessions.resumeFor(input.scope, requestedCwd)
+      ? input.sessions.resumeFor(input.scope, cwd)
       : undefined;
   const resuming =
     storedSessionId !== undefined &&
@@ -163,15 +158,15 @@ async function runBatch(input: RunFlowInput): Promise<RunBatchOutcome> {
     }) ?? true);
   const sessionId = resuming ? storedSessionId : undefined;
 
-  let result = await runAttempt(input, cwd, requestedCwd, sessionId, replyOptions);
+  let result = await runAttempt(input, cwd, sessionId, replyOptions);
   if (result.resumeFailed) {
-    // The persisted dsh session cannot be continued. Its history is replayed
+    // The persisted session cannot be continued. Its history is replayed
     // from the bridge's own transcript in a new session.
     await input.channel.sendMarkdown(input.chatId, bilingualMarkdown(
-      'ℹ️ 之前的 dsh 会话无法继续，已带着聊天记录开了新会话。',
-      'ℹ️ The previous dsh session could not be continued, so a new one was started with the chat history.',
+      'ℹ️ 之前的会话无法继续，已带着聊天记录开了新会话。',
+      'ℹ️ The previous session could not be continued, so a new one was started with the chat history.',
     ), replyOptions);
-    result = await runAttempt(input, cwd, requestedCwd, undefined, replyOptions);
+    result = await runAttempt(input, cwd, undefined, replyOptions);
   }
   return outcomeOf(result.outcome);
 }
@@ -186,22 +181,21 @@ interface RunResult {
 
 async function runAttempt(
   input: RunFlowInput,
-  cwd: string,
   workspaceCwd: string,
   sessionId: string | undefined,
   replyOptions: SendOptions,
 ): Promise<RunResult> {
-  // A resumed dsh session already holds the conversation; every other run
+  // A resumed session already holds the conversation; every other run
   // replays the bridge's transcript.
   const history = sessionId !== undefined ? [] : input.sessions.historyFor(input.scope, workspaceCwd);
   const prompt = buildPrompt(history, input.messages, input.role, input.collaborationPeers, input.executionMode ?? 'balanced', input.channelContext);
   const runId = randomUUID();
-  const run = input.adapter.run(runOptions(input, { runId, cwd, workspaceCwd, sessionId, prompt, replyOptions }));
+  const run = input.adapter.run(runOptions(input, { runId, workspaceCwd, sessionId, prompt, replyOptions }));
   return followRun(input, run, { runId, workspaceCwd, sessionId, replyOptions });
 }
 
 /**
- * Run one of dsh's own slash commands in the session of this workspace. Undefined when there is no
+ * Run one of the agent's own slash commands in the session of this workspace. Undefined when there is no
  * session yet and the command does not start one.
  */
 export async function runNativeCommand(
@@ -214,15 +208,14 @@ export async function runNativeCommand(
   const workspaceCwd = input.workspaceCwd ?? input.workspaces.cwdFor(input.scope) ?? input.defaultWorkspace;
   const stored = input.sessions.resumeFor(input.scope, workspaceCwd);
   if (stored === undefined && !create) return undefined;
-  const cwd = await input.sessionDirectory?.(input.scope, workspaceCwd) ?? workspaceCwd;
-  const sessionId = stored ?? `session-${randomUUID().replaceAll('-', '')}`;
+  const sessionId = stored ?? input.adapter.newSessionId();
   // Before the command runs: the turns it starts find their conversation through this binding.
   if (stored === undefined) input.sessions.set(input.scope, sessionId, workspaceCwd);
   onSession(sessionId);
   const replyOptions = input.replyTo ? { replyTo: input.replyTo } : {};
   try {
     return await input.adapter.nativeCommand(
-      { ...runOptions(input, { runId: randomUUID(), cwd, workspaceCwd, sessionId, prompt: '', replyOptions }), sessionId },
+      { ...runOptions(input, { runId: randomUUID(), workspaceCwd, sessionId, prompt: '', replyOptions }), sessionId },
       line,
       stored === undefined,
     );
@@ -234,9 +227,8 @@ export async function runNativeCommand(
 
 function runOptions(
   input: RunFlowInput,
-  { runId, cwd, workspaceCwd, sessionId, prompt, replyOptions }: {
+  { runId, workspaceCwd, sessionId, prompt, replyOptions }: {
     runId: string;
-    cwd: string;
     workspaceCwd: string;
     sessionId: string | undefined;
     prompt: string;
@@ -247,7 +239,7 @@ function runOptions(
     runId,
     runtimeKey: `${input.scope}\0${workspaceCwd}`,
     prompt,
-    cwd,
+    cwd: workspaceCwd,
     sessionId,
     ...(input.provider === undefined ? {} : { provider: input.provider }),
     model: input.model,
@@ -268,7 +260,7 @@ function runOptions(
   };
 }
 
-/** Show a turn that dsh started by itself, such as after a background job finished. */
+/** Show a turn that the agent started by itself, such as after a background job finished. */
 export async function presentFollowUp(
   input: RunFlowInput,
   followUp: { run: AgentRun; sessionId: string; workspaceCwd: string },
@@ -289,7 +281,7 @@ function humanInputHandlers(
   sendOptions: SendOptions,
 ): Pick<AgentRunOptions, 'onApprovalRequest' | 'onUserQuestion'> {
   const task = (sessionId: string | undefined): TaskContext => {
-    // A turn dsh starts by itself reuses these handlers under a run id of its own.
+    // A turn the agent starts by itself reuses these handlers under a run id of its own.
     const runs = input.activeRuns.list(input.scope);
     const run = runs.find((candidate) => candidate.runId === runId) ??
       runs.find((candidate) => sessionId !== undefined && candidate.sessionId?.() === sessionId);
@@ -318,7 +310,7 @@ async function answerUserQuestions(
   request: UserQuestionRequest,
 ): Promise<UserQuestionAnswer[] | undefined> {
   const ask = questionHandlerFor(input);
-  // dsh's own question tool has no field for it; what the agent wrote before asking is the background.
+  // The agent's own question tool has no field for it; what the agent wrote before asking is the background.
   const task = input.task(request.sessionId);
   const background = lastRemark(task);
   const answers: UserQuestionAnswer[] = [];
@@ -423,8 +415,7 @@ async function followRun(
   const waitingForHuman = (): boolean =>
     [runId, activeSessionId].some((owner) => owner !== undefined && Boolean(
       input.approvals?.pendingCount(input.scope, owner) ||
-      input.questions?.pendingCount(input.scope, owner) ||
-      input.plans?.pendingCount(input.scope, owner),
+      input.questions?.pendingCount(input.scope, owner),
     ));
   const timeoutMs = (): number => input.runPolicies?.get(input.scope) ?? input.runTimeoutMs ?? 0;
   const watchdog = new IdleWatchdog(timeoutMs, waitingForHuman);
@@ -433,7 +424,6 @@ async function followRun(
   };
   const unsubscribe = [
     input.questions?.onSettled(input.scope, rearm),
-    input.plans?.onSettled(input.scope, rearm),
     input.approvals?.onSettled(input.scope, rearm),
   ];
 
@@ -470,12 +460,7 @@ async function followRun(
       }
       if (event.type === 'thinking') await checkpoint('thinking');
       if (event.type === 'text' || event.type === 'final_text') await checkpoint('responding');
-      if (event.type === 'tool_use') {
-        await checkpoint('tool', event.name);
-        if (activeSessionId !== undefined) {
-          input.approvals?.recordToolCall(activeSessionId, event.id, event.input);
-        }
-      }
+      if (event.type === 'tool_use') await checkpoint('tool', event.name);
       if (event.type === 'usage' && !cleared()) {
         const { type: _type, ...usage } = event;
         input.sessions.recordUsage(input.scope, workspaceCwd, usage);
@@ -549,9 +534,7 @@ async function followRun(
       if (owner === undefined) continue;
       input.approvals?.settleSession(input.scope, owner, 'cancelled');
       input.questions?.settleSession(input.scope, owner);
-      input.plans?.settleSession(input.scope, owner);
     }
-    if (activeSessionId !== undefined) input.approvals?.clearToolCalls(activeSessionId);
   }
 }
 

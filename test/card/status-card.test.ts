@@ -3,8 +3,8 @@ import { renderStatusCard, type StatusCardInput } from '../../src/card/status-ca
 
 const base: StatusCardInput = {
   scope: 'oc_chat:member:ou_user', isolation: 'member',
-  directory: '~/projects/app', branch: 'main', provider: 'DeepSeek', model: 'deepseek-v4-flash',
-  running: 0, queued: 0, pending: { approvals: 0, questions: 0, plans: 0 }, contextPercent: 32, permission: 'ask',
+  directory: '~/projects/app', branch: 'main', provider: 'Alpha', model: 'fast',
+  running: 0, queued: 0, pending: { approvals: 0, questions: 0 }, contextPercent: 32, permission: 'ask',
 };
 
 /** Everything a person reads on the card, per language. */
@@ -21,8 +21,8 @@ describe('renderStatusCard', () => {
   it('says where you are, with which model and how full the context is, and nothing else', () => {
     const card = shown();
     expect(card.title).toEqual({ zh_cn: '💤 空闲', en_us: '💤 Idle' });
-    expect(card.zh).toEqual(['📁 ~/projects/app（main）', '🤖 DeepSeek · deepseek-v4-flash', '🧠 上下文已用 32%']);
-    expect(card.en).toEqual(['📁 ~/projects/app (main)', '🤖 DeepSeek · deepseek-v4-flash', '🧠 32% of context used']);
+    expect(card.zh).toEqual(['📁 ~/projects/app（main）', '🤖 Alpha · fast', '🧠 上下文已用 32%']);
+    expect(card.en).toEqual(['📁 ~/projects/app (main)', '🤖 Alpha · fast', '🧠 32% of context used']);
     expect(card.controls).toHaveLength(1);
     expect(card.controls[0].behaviors[0].value).toEqual({
       cmd: 'status-refresh', version: expect.stringMatching(/^[0-9a-f]{8}$/u), scope: base.scope, isolation: 'member',
@@ -32,12 +32,12 @@ describe('renderStatusCard', () => {
   it('leaves out what is not known', () => {
     const { branch: _branch, provider: _provider, contextPercent: _context, ...rest } = base;
     const card = renderStatusCard(rest) as Record<string, any>;
-    expect(card.body.elements[0].text.content).toBe('📁 ~/projects/app\n🤖 deepseek-v4-flash');
+    expect(card.body.elements[0].text.content).toBe('📁 ~/projects/app\n🤖 fast');
   });
 
   it('puts what is going on in the title, and what waits for the person first', () => {
     expect(shown({ running: 2 })).toMatchObject({ title: { zh_cn: '⏳ 2 个任务进行中', en_us: '⏳ 2 tasks running' }, color: 'blue' });
-    expect(shown({ running: 1, pending: { approvals: 2, questions: 1, plans: 0 } })).toMatchObject({
+    expect(shown({ running: 1, pending: { approvals: 2, questions: 1 } })).toMatchObject({
       title: { zh_cn: '👉 等你处理：2 个审批、1 个提问', en_us: '👉 Waiting for you: 2 approvals, 1 question' }, color: 'orange',
     });
   });

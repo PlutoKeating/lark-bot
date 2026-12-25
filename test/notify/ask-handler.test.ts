@@ -9,7 +9,7 @@ import { channelStubs } from '../fixtures/channel.js';
 
 describe('buildAskHandler', () => {
   it('routes a session to its chat, sends a question card and returns the answer', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', 'oc_thread', 'topic', 'om_anchor');
@@ -18,7 +18,6 @@ describe('buildAskHandler', () => {
 
     const handler = buildAskHandler({ sessions, tasks: new RunningTasks(new ActiveRuns(), sessions), scopeDirectory: directory, questions, channel: { ...channelStubs(), sendCard } });
     const answerPromise = handler({
-      token: 't',
       sessionId: 'session-1',
       task: '修好登录页',
       background: '两种做法都行',
@@ -46,7 +45,7 @@ describe('buildAskHandler', () => {
   });
 
   it('rejects unknown sessions', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const directory = new ScopeDirectory(':memory:');
     const handler = buildAskHandler({
       sessions, tasks: new RunningTasks(new ActiveRuns(), sessions),
@@ -55,12 +54,12 @@ describe('buildAskHandler', () => {
       channel: { ...channelStubs(), sendCard: vi.fn() },
     });
     await expect(
-      handler({ token: 't', sessionId: 'nope', task: 'T', background: 'B', question: 'Q' }),
+      handler({ sessionId: 'nope', task: 'T', background: 'B', question: 'Q' }),
     ).resolves.toEqual({ ok: false, error: 'unknown session: nope' });
   });
 
   it('settles pending questions when the card cannot be sent', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', undefined);
@@ -73,13 +72,13 @@ describe('buildAskHandler', () => {
       channel: { ...channelStubs(), sendCard },
     });
     await expect(
-      handler({ token: 't', sessionId: 'session-1', task: 'T', background: 'B', question: 'Q' }),
+      handler({ sessionId: 'session-1', task: 'T', background: 'B', question: 'Q' }),
     ).resolves.toEqual({ ok: false, error: 'send failed' });
     expect(questions.pendingCount('chat-a')).toBe(0);
   });
 
   it('cancels the exact pending question when its callback disconnects', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', undefined);
@@ -94,7 +93,7 @@ describe('buildAskHandler', () => {
     const controller = new AbortController();
 
     const result = handler(
-      { token: 't', sessionId: 'session-1', task: 'T', background: 'B', question: 'Q' },
+      { sessionId: 'session-1', task: 'T', background: 'B', question: 'Q' },
       controller.signal,
     );
     await vi.waitFor(() => expect(questions.pendingCount('chat-a')).toBe(1));
@@ -105,7 +104,7 @@ describe('buildAskHandler', () => {
   });
 
   it('does not cancel another session question when one card send fails', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-b', '/tmp/project');
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'oc_group', undefined);
@@ -119,7 +118,7 @@ describe('buildAskHandler', () => {
       channel: { ...channelStubs(), sendCard: vi.fn().mockRejectedValue(new Error('send failed')) },
     });
 
-    await handler({ token: 't', sessionId: 'session-b', task: 'T', background: 'B', question: 'Q2' });
+    await handler({ sessionId: 'session-b', task: 'T', background: 'B', question: 'Q2' });
 
     expect(questions.pendingForMessage('card-a')?.id).toBe(first.id);
     questions.resolve('chat-a', first.id, 'still active');

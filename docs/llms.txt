@@ -1,6 +1,0 @@
-# dsh-lark-bot
-
-> 在飞书 / Lark 里使用本机 DeepSeek Harness (dsh) 的开源桥接插件。
-
-- 完整摘要：https://dsh-lark-bot.arr2018.dpdns.org/llms.txt
-- 源码与文档：https://github.com/PlutoKeating/dsh-lark-bot

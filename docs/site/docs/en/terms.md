@@ -1,16 +1,16 @@
 ---
 layout: info
 title: Terms and Conditions
-description: License, responsibilities and disclaimers for dsh-lark-bot.
+description: License, responsibilities and disclaimers for lark-bot.
 ---
 
-Effective date: December 22, 2026
+Effective date: December 26, 2026
 
-dsh-lark-bot is a small open source tool that runs on your own computer and is maintained by PlutoKeating as an individual. We offer no hosted service and charge no fees. By using the software and this website, you accept these terms.
+lark-bot is a small open source tool that runs on your own computer and is maintained by PlutoKeating as an individual. We offer no hosted service and charge no fees. By using the software and this website, you accept these terms.
 
 ## License
 
-The software is released under the [GNU AGPL-3.0](https://github.com/PlutoKeating/dsh-lark-bot/blob/main/LICENSE). You may use, modify and distribute it under that license. If you distribute a modified version, or let others use your modified version over a network, you must provide the corresponding source code as the license requires. If this page and the license differ, the license prevails. Fonts, dependencies and other third-party materials carry their own licenses.
+The software is released under the [GNU AGPL-3.0](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE). You may use, modify and distribute it under that license. If you distribute a modified version, or let others use your modified version over a network, you must provide the corresponding source code as the license requires. If this page and the license differ, the license prevails. Fonts, dependencies and other third-party materials carry their own licenses.
 
 ## Your responsibilities
 
@@ -21,11 +21,11 @@ The software is released under the [GNU AGPL-3.0](https://github.com/PlutoKeatin
 
 ## Permissions and “Bypass all permissions”
 
-By default, important actions need your confirmation. “Bypass all permissions” turns off plan approval, command approval and the file sandbox, so the agent can run any command without asking. Use it only in an environment you fully trust. You are responsible for the consequences.
+By default, important actions need your confirmation. “Bypass all permissions” turns off every approval, so the agent can run any command without asking. Use it only in an environment you fully trust. You are responsible for the consequences.
 
 ## Third-party services
 
-The software depends on DeepSeek Harness, Feishu or Lark, and the model service you choose. Their providers operate them, and we have no control over their availability, content or changes.
+The software depends on a coding agent such as OpenCode, Feishu or Lark, and the model service you choose. Their providers operate them, and we have no control over their availability, content or changes.
 
 ## No warranty
 
@@ -37,4 +37,4 @@ To the fullest extent permitted by law, PlutoKeating and other contributors are 
 
 ## Changes and contact
 
-When these terms change, we update this page and its effective date. If you have questions, please open an issue on [GitHub](https://github.com/PlutoKeating/dsh-lark-bot/issues).
+When these terms change, we update this page and its effective date. If you have questions, please open an issue on [GitHub](https://github.com/PlutoKeating/lark-bot/issues).

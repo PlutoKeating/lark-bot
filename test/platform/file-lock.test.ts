@@ -11,7 +11,7 @@ afterEach(async () => Promise.all(
 
 describe('withFileLock', () => {
   it('reclaims a dead owner and removes only its own lease', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-file-lock-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-file-lock-'));
     roots.push(root);
     const path = join(root, 'state.lock');
     await mkdir(path);
@@ -26,7 +26,7 @@ describe('withFileLock', () => {
   });
 
   it('reclaims an abandoned owner-initialization directory instead of deadlocking forever', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-file-lock-stale-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-file-lock-stale-'));
     roots.push(root);
     const path = join(root, 'state.lock');
     await mkdir(path);
@@ -36,7 +36,7 @@ describe('withFileLock', () => {
   });
 
   it('keeps concurrent owners out of the same critical section', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-file-lock-concurrent-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-file-lock-concurrent-'));
     roots.push(root);
     const path = join(root, 'state.lock');
     let active = 0;

@@ -8,7 +8,6 @@ import type { ScopeDirectory } from '../bridge/scope-directory.js';
 import type { SendOptions } from '../bridge/send-options.js';
 
 export interface AskPayload {
-  token: string;
   sessionId: string;
   /** The task this belongs to, in one line. */
   task: string;
@@ -38,7 +37,7 @@ export interface AskHandlerDeps {
 
 /**
  * Route one `lark_ask_user` tool request to a Feishu/Lark question card and
- * wait for the human answer. The runtime tool identifies itself by its dsh
+ * wait for the human answer. The tool call identifies itself by its
  * session id, which the bridge records per scope at run start; the scope is
  * resolved to the chat/thread the card is sent to.
  */

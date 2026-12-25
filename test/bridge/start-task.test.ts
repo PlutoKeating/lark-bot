@@ -89,7 +89,7 @@ describe('lark_start_task', () => {
       }) as unknown as CommandContext,
     });
     const call = (sessionId: string, name?: string) =>
-      handler({ token: 't', sessionId, task: { title: 'T', request: 'R', ...(name ? { project: name } : {}) } });
+      handler({ sessionId, task: { title: 'T', request: 'R', ...(name ? { project: name } : {}) } });
     return { call, start, world };
   }
 

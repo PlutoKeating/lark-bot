@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { INSTALL, REPO, START, useText } from '../i18n';
+import { INSTALL, REPO, useText } from '../i18n';
 import ArrowIcon from './ArrowIcon.vue';
 import CellRail from './CellRail.vue';
 import ChatStage from './ChatStage.vue';
@@ -31,7 +31,6 @@ const t = useText();
       <h2 class="monument">{{ t.close.title }}</h2>
       <p class="section-lead">{{ t.close.note }}</p>
       <CommandLine :command="INSTALL" />
-      <CommandLine :command="START" />
       <div class="actions"><a class="button-line" :href="`${t.prefix}/guide/quickstart`">{{ t.close.docs }}<ArrowIcon /></a></div>
     </div>
   </section>

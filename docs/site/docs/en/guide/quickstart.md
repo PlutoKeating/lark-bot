@@ -1,43 +1,60 @@
 ---
 title: Quick start
-description: Connect DeepSeek Harness to Feishu or Lark with two commands and a QR code, then use it from your chats.
+description: One command, one QR code, one API key in a chat card, and you can direct a coding agent from Feishu or Lark.
 ---
 
 # Quick start
 
-Install it, start it, scan a code, and give it work the way you would message a colleague.
+Install it, scan a code, enter an API key, and give it work the way you would message a colleague.
 
 ## Before you start
 
 - Node.js `^24.22.3 || >=26.13.1`. Run `node -v` to see your version.
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (the `dsh` command) 0.3, with a model already configured. Check in a terminal that it can answer a question.
+- A coding agent: [OpenCode](https://opencode.ai) 2, or [Ultra Code](https://ultracode.plutokeating.beer), which is built on it.
+- An API key from a model provider such as DeepSeek. You can skip this if the agent on your computer already answers.
 - A Feishu or Lark account, with the app on your phone.
 
 Linux, macOS and Windows are supported. Your computer connects out to Feishu or Lark, so you need no public address, domain or server.
 
-## Install
+No agent yet? Ultra Code installs OpenCode along with itself:
 
 ```bash
-npx dsh-lark-bot@latest setup --profile dsh-lark
+curl -fsSL https://ultracode.plutokeating.beer/install.sh | bash
 ```
 
-This adds the plugin to a dsh profile named `dsh-lark` and installs a small guardian process. If dsh breaks, the guardian answers you in chat instead. To skip the guardian, add `--no-guardian`.
-
-## Start and scan
+## Install and scan
 
 ```bash
-dsh --profile dsh-lark
+npx lark-bot@latest setup
 ```
 
-1. The first time you start it, the terminal shows a QR code.
-2. Scan it with the Feishu or Lark app, then create or choose a bot app when prompted.
-3. Once it is connected, search for the bot’s name in Feishu or Lark and open a direct chat.
+1. The terminal shows a QR code. Scan it with the Feishu or Lark app, then create or choose a bot app. The person who scans becomes an admin.
+2. The bot is installed as a background service and started. It comes back on its own after a crash or a reboot.
+3. Search for the bot’s name in Feishu or Lark and open a direct chat.
 
-The person who scans becomes an admin. The connection is saved on your computer, so you only scan once.
+If you already have an app, skip the code. The owner of the app becomes the admin:
+
+```bash
+npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret>
+```
+
+For a Lark app, add `--tenant lark`.
+
+## Enter an API key
+
+In the direct chat, send:
+
+```text
+/provider
+```
+
+Type the name of the provider, for example DeepSeek, and paste the API key into the password field of the card. The bot tries it at once and then uses that provider’s newest model.
+
+Skip this step if the agent on your computer is already signed in.
 
 ## Send your first message
 
-In the direct chat, say what you want done:
+Say what you want done:
 
 ```text
 Take a look at this project and tell me what it does in three sentences
@@ -53,32 +70,20 @@ The bot creates a group named after the project, with you in it. Say what you wa
 
 Send “menu” to open the console, where the common actions live. Next, read [Everyday use](/en/guide/features).
 
-## Keep it online
-
-The bot goes offline when you close the terminal. To start it whenever you log in to your computer, stop dsh in the terminal and install it as a background service:
-
-```bash
-npx dsh-lark-bot@latest service install --profile dsh-lark
-```
-
-It cannot receive messages while the computer is asleep or offline. It reconnects on its own afterwards.
-
 ## Update
 
 An admin can send `/upgrade` in chat and confirm. The bot updates and restarts itself. You can also update from a terminal:
 
 ```bash
-npx dsh-lark-bot@latest upgrade --profile dsh-lark --yes --restart
+npx lark-bot@latest upgrade
 ```
 
-Restarting interrupts running tasks. Settings and sessions are kept. If you are coming from 0.19, read the [upgrade notes](https://github.com/PlutoKeating/dsh-lark-bot/blob/main/docs/UPGRADE.md) (in Chinese) first, because Node.js and dsh both need to be updated beforehand.
+Restarting interrupts running tasks. The bot tells you which ones; send “continue” to carry on.
 
 ## Uninstall
 
 ```bash
-npx dsh-lark-bot@latest service uninstall --profile dsh-lark
-npx dsh-lark-bot@latest guardian uninstall
-dsh plugin --profile dsh-lark remove dsh-lark-bot
+npx lark-bot@latest service uninstall
 ```
 
-Skip the first command if you never installed the background service. Sessions and settings stay in `~/.dsh-lark`. Delete that folder when you no longer need them.
+Sessions and settings stay in `~/.lark-bot`. Delete that folder when you no longer need them.

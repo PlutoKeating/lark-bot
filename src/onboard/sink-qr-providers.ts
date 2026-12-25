@@ -29,7 +29,7 @@ export class QqQrProvider implements SinkQrProvider {
   private readonly sessions = new Map<string, QqSession>();
 
   constructor(
-    private readonly portalHost = process.env.DSH_LARK_QQ_PORTAL_HOST ?? 'q.qq.com',
+    private readonly portalHost = process.env.LARK_BOT_QQ_PORTAL_HOST ?? 'q.qq.com',
     private readonly fetchImpl: FetchLike = fetch,
     private readonly genKey: () => string = () => randomBytes(32).toString('base64'),
   ) {}
@@ -54,7 +54,7 @@ export class QqQrProvider implements SinkQrProvider {
     this.sessions.set(sessionId, { taskId, aesKey });
     const qrUrl =
       `https://q.qq.com/qqbot/openclaw/connect.html?task_id=${encodeURIComponent(taskId)}` +
-      '&_wv=2&source=dsh-lark-bot';
+      '&_wv=2&source=lark-bot';
     return { providerType: this.type, sessionId, qrUrl, expireIn: 600 };
   }
 
@@ -122,7 +122,7 @@ export class WeChatQrProvider implements SinkQrProvider {
   private readonly sessions = new Map<string, WeChatSession>();
 
   constructor(
-    private readonly baseUrl = process.env.DSH_LARK_WECHAT_ILINK_URL ?? 'https://ilinkai.weixin.qq.com',
+    private readonly baseUrl = process.env.LARK_BOT_WECHAT_ILINK_URL ?? 'https://ilinkai.weixin.qq.com',
     private readonly fetchImpl: FetchLike = fetch,
   ) {}
 

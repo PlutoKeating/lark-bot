@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 describe('redactSecrets', () => {
-  it('redacts bearer tokens, deepseek keys and api_key assignments', () => {
+  it('redacts bearer tokens, provider keys and api_key assignments', () => {
     expect(redactSecrets('Authorization: Bearer abc.def-gh_ij')).toBe(
       'Authorization: [redacted]',
     );
@@ -41,7 +41,7 @@ describe('redactEmails', () => {
 
 describe('isPathWithin', () => {
   it('accepts descendants and rejects escapes', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-sec-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-sec-'));
     tempDirs.push(root);
     expect(isPathWithin(root, join(root, 'a', 'b'))).toBe(true);
     expect(isPathWithin(root, root)).toBe(true);
@@ -49,7 +49,7 @@ describe('isPathWithin', () => {
   });
 
   it('accepts a missing descendant through an alias of the same root', async () => {
-    const parent = await mkdtemp(join(tmpdir(), 'dsh-sec-alias-'));
+    const parent = await mkdtemp(join(tmpdir(), 'lark-bot-sec-alias-'));
     tempDirs.push(parent);
     const root = join(parent, 'root');
     const alias = join(parent, 'root-alias');
@@ -59,8 +59,8 @@ describe('isPathWithin', () => {
   });
 
   it('rejects symlink escapes when the target exists', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-sec-link-'));
-    const outside = await mkdtemp(join(tmpdir(), 'dsh-sec-out-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-sec-link-'));
+    const outside = await mkdtemp(join(tmpdir(), 'lark-bot-sec-out-'));
     tempDirs.push(root, outside);
     await writeFile(join(outside, 'secret.txt'), 'secret');
     const link = join(root, 'escape');

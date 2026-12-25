@@ -11,16 +11,16 @@ The bot can read and write files and run commands on your computer, so decide wh
 
 Send “menu” and pick Permissions under More. You can change this conversation or the global default. Only admins can do this. Changes apply immediately, including to a running task.
 
-| Permission | Plan approval | Approval for each action | File sandbox |
-| --- | --- | --- | --- |
-| Ask every time (default) | Required | Asks you about risky actions | On |
-| Allow automatically | Required | Approved automatically | On |
-| Always deny | Tools are blocked | Tools are blocked | On |
-| Bypass all permissions | Skipped | Skipped | Off |
+| Permission | Running commands and changing files |
+| --- | --- |
+| Ask every time (default) | Sends an approval card and waits |
+| Allow automatically | Goes ahead |
+| Always deny | Does not do it |
+| Bypass all permissions | Goes ahead, with no limits at all |
 
-The file sandbox is a protection built into dsh that limits where commands can make changes.
+Reading files and searching code never asks. What your own OpenCode configuration forbids stays forbidden, except under “Bypass all permissions”.
 
-The agent follows the same setting when it changes the bot’s settings. Ask every time: it sends a card first. Auto-allow: it changes them directly, except permissions, the allowlist, model services, keys and notification channels, which still need your approval. Bypass: it never asks. Always deny: it can’t change anything. Settings reserved for admins still need an admin.
+The agent follows the same setting when it changes the bot’s settings. Ask every time: it sends a card first. Auto-allow: it changes them directly, except permissions, the allowlist and notification channels, which still need your approval. Bypass: it never asks. Always deny: it can’t change anything. Settings reserved for admins still need an admin.
 
 The matching commands are `/permission ask`, `allow`, `deny` and `bypass`. Add `global` to change the global default. `/permission default` makes this conversation follow the global default again.
 
@@ -38,7 +38,7 @@ If you need it:
 
 ## What to check when approving
 
-With “Ask every time”, the bot shows a plan first and begins only after you approve it. For a risky command it sends another card with the tool, its arguments and the reason.
+An approval card shows the tool, its arguments and the reason.
 
 - “Allow” covers that one action.
 - After a rejection, the bot drops the action and finds another way that fits your request.
@@ -66,24 +66,24 @@ Changes take effect at once, without a restart.
 
 `/notify list` shows the conversations and group IDs the bot knows.
 
-If you have never scanned a code and only supplied app credentials through environment variables, the bot has no admin, and anyone who can find it can message it directly. Fill in `allowedUsers` and `admins` under `access` for your profile in `~/.dsh-lark/config.json`, then restart.
+If you installed with an existing app and scanned nothing, the owner of that app in Feishu or Lark is the admin.
 
 ## Where keys are stored
 
 | Item | Location |
 | --- | --- |
-| Feishu or Lark app secret | `~/.dsh-lark` |
-| Credentials for notifications to other apps | `~/.dsh-lark` |
-| Model keys | `~/.dsh/.credentials.yaml` |
+| Feishu or Lark app secret | `~/.lark-bot` |
+| Credentials for notifications to other apps | `~/.lark-bot` |
+| Model API keys | The agent’s own credential store; for OpenCode, `~/.local/share/opencode` |
 
 On Linux and macOS, only your system account can read these files.
 
-When you add a model key with `/key set` or from Switch model in the console, a password form opens. What you enter travels through Feishu or Lark to your computer. It is not sent to the model or written to sessions, logs or diagnostics. Never paste a key straight into the chat.
+When you enter an API key with `/provider`, a password form opens. What you enter travels through Feishu or Lark to your computer and goes straight to the agent. It is not sent to the model or written to sessions, logs or diagnostics. Commands the agent runs cannot see the bot’s credentials either. Never paste a key straight into the chat.
 
 ## Download only from official channels
 
-- Source code: [github.com/PlutoKeating/dsh-lark-bot](https://github.com/PlutoKeating/dsh-lark-bot)
-- npm packages: [dsh-lark-bot](https://www.npmjs.com/package/dsh-lark-bot) and [dsh-feishu-bot](https://www.npmjs.com/package/dsh-feishu-bot), with identical contents
+- Source code: [github.com/PlutoKeating/lark-bot](https://github.com/PlutoKeating/lark-bot)
+- npm package: [lark-bot](https://www.npmjs.com/package/lark-bot)
 
 ::: warning There is no .exe installer
 This project never offers an .exe or any “download and run” installer. If you come across one that uses this project’s name, do not run it.

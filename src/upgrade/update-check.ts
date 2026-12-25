@@ -1,12 +1,12 @@
-import { ownPackageInfo } from '../adapters/dsh/own-package.js';
+import { ownPackageInfo, PACKAGE_NAME } from '../platform/own-package.js';
 import { latestPublishedVersion } from './npm.js';
 import { compareVersions } from './versions.js';
 
 /**
  * Cheap, cached npm-latest lookup shared by the `/version` command and the
- * bridge update notifier (issue #15). The result is cached in memory so a
+ * bridge update notifier. The result is cached in memory so a
  * user-triggered `/version` and the periodic notifier never hammer the
- * registry. `DSH_LARK_UPGRADE_CHECK=0` disables probing entirely.
+ * registry. `LARK_BOT_UPGRADE_CHECK=0` disables probing entirely.
  */
 
 export const UPDATE_CHECK_CACHE_MS = 60 * 60_000;
@@ -16,7 +16,7 @@ export const UPDATE_CHECK_CACHE_MS = 60 * 60_000;
  * A transient registry blip (e.g. a cold npm `/latest` response crossing the
  * per-request timeout) must never be misreported as an outage for the full
  * success cache window, or `/version` would keep saying "unavailable" for an
- * hour even though the registry is reachable (issue #110).
+ * hour even though the registry is reachable.
  */
 export const UPDATE_CHECK_FAILURE_CACHE_MS = 15_000;
 
@@ -32,29 +32,23 @@ interface UpdateCheckCache {
 let cache: UpdateCheckCache | undefined;
 
 export function upgradeCheckEnabled(): boolean {
-  return (process.env.DSH_LARK_UPGRADE_CHECK ?? '1') !== '0';
+  return (process.env.LARK_BOT_UPGRADE_CHECK ?? '1') !== '0';
 }
 
-/**
- * The version of the running package. Returns an empty string when the running
- * version cannot be resolved (never a misleading sentinel like `'unknown'`),
- * so callers can treat "unknown current" explicitly and never compare it as a
- * real version.
- */
+/** The version installed on disk, which an update may have replaced under this process. */
 export function currentVersion(): string {
-  return ownPackageInfo().version ?? '';
+  return ownPackageInfo().version;
 }
 
 /** True when `latest` is a strictly newer release than `current`. */
 export function isNewer(latest: string | undefined, current: string): boolean {
   if (latest === undefined) return false;
-  if (current === '') return false; // unknown current: never claim an update
   return compareVersions(latest, current) > 0;
 }
 
 /**
  * Resolve the npm latest version, honoring the in-memory cache and the
- * `DSH_LARK_UPGRADE_CHECK` switch. Returns undefined when disabled,
+ * `LARK_BOT_UPGRADE_CHECK` switch. Returns undefined when disabled,
  * unreachable or unknown — callers must treat it as "unknown", never fatal.
  */
 export async function latestVersion(
@@ -70,7 +64,7 @@ export async function latestVersion(
     // An explicit `cacheMs` (e.g. `/new`'s `0`) is honored literally so callers
     // that want a fresh probe re-run it (+ asynchronously refreshes the cache).
     // Otherwise a failure is remembered only briefly while a success keeps the
-    // full window — a registry hiccup must not stick as "unavailable" (issue #110).
+    // full window — a registry hiccup must not stick as "unavailable".
     const ttl =
       options.cacheMs !== undefined
         ? options.cacheMs
@@ -80,7 +74,7 @@ export async function latestVersion(
     if (now - cache.at < ttl) return cache.latest;
   }
   const probe = options.probe ?? ((name: string) => latestPublishedVersion(name));
-  const latest = await probe(options.packageName ?? ownPackageInfo().name);
+  const latest = await probe(options.packageName ?? PACKAGE_NAME);
   cache = {
     at: now,
     latest,

@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdir, open, readFile, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { ownPackageInfo } from '../adapters/dsh/own-package.js';
+import { dirname } from 'node:path';
 import { log } from '../core/logger.js';
 import { writeFileAtomic } from '../platform/atomic-write.js';
 
@@ -17,7 +16,7 @@ export interface RestartRoute {
 export type RestartDecision = 'cancelled' | 'stale' | 'started';
 
 export interface ChannelRestartOptions {
-  /** The dsh profile that runs the bot. */
+  /** The profile that runs the bot. */
   profile: string;
   /** Remembers across the restart who has to hear about it. */
   file: string;
@@ -96,13 +95,13 @@ export class ChannelRestart {
 }
 
 /** Runs `service restart` in a process of its own: this one ends in the middle of it. */
-export async function restartServiceDetached(dshProfile: string, logFile: string): Promise<void> {
+export async function restartServiceDetached(cliJsPath: string, profile: string, logFile: string): Promise<void> {
   const log = await open(logFile, 'w', 0o600);
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
       const child = spawn(
         process.execPath,
-        [join(ownPackageInfo().root, 'dist', 'cli.js'), 'service', 'restart', '--profile', dshProfile],
+        [cliJsPath, 'service', 'restart', '--profile', profile],
         { detached: process.platform !== 'win32', stdio: ['ignore', log.fd, log.fd], windowsHide: true },
       );
       child.once('error', reject);

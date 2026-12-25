@@ -1,55 +1,52 @@
-# AGENTS.md — dsh-lark-bot
+# AGENTS.md — lark-bot
 
 > 全局规范见 `.agents/AGENTS.md`。开工前先读它，再读本文件。
 
-本文件上半是项目卡；`---` 以下是仓库原有规范全文（原标题为 `# AGENT.md`），一字未改。
+本文件上半是项目卡；`---` 以下是通用开发规范（原标题为 `# AGENT.md`）。
 
 ## 这个仓库是什么
 
-把 DeepSeek Harness（`dsh`）接进飞书 / Lark 的桥接插件：扫码 30 秒装好，然后在手机、群聊、话题里指挥本机 dsh coding agent，dsh 崩溃时飞书侧仍能回复；给在自己机器上跑 dsh 的个人开发者和小团队用。
+把飞书 / Lark 变成所有 coding agent 的界面：一个独立的机器人进程，跑在用户自己的电脑上，在手机、群聊、话题里指挥本机的 agent。首个接入的 agent 是 OpenCode。源自 dsh-lark-bot 0.24.0，是全新产品，没有历史用户，不写兼容旧版的代码。
 
 ## 命令
 
-- 安装：`pnpm install --frozen-lockfile`（CI 同款，pnpm 10.33.0，Node `^24.22.3 || >=26.13.1`）；用户侧安装是 `npx dsh-lark-bot@latest setup --profile dsh-lark`
-- 验证：`pnpm typecheck && pnpm test && pnpm build`（CI 三步）；全量本地校验 `pnpm ci:local`；发布前 `pnpm release:check`
-- 本地运行：`pnpm dev`（tsup watch）；或用 `node bin/dsh-lark-bot.mjs start`、`node dist/cli.js setup --profile dsh-lark` 走本地构建产物
+- 安装：`pnpm install --frozen-lockfile`（pnpm 10.33.0，Node `^24.22.3 || >=26.13.1`）；用户侧是 `npx lark-bot@latest setup`
+- 验证：`pnpm typecheck && pnpm test && pnpm build`（CI 同款）；全量 `pnpm ci:local`
+- 端到端：`LARK_BOT_E2E=1 pnpm vitest run test/e2e`，需要本机装有 `opencode`，用假模型
+- 本地运行：`pnpm dev`（tsup watch）；`LARK_BOT_HOME=<临时目录> node bin/lark-bot.mjs start`
+- 本地包试装：`LARK_BOT_SETUP_PACKAGE=<tgz 路径> node bin/lark-bot.mjs setup`
 
 ## 目录
 
 | 目录 | 装什么 | 生命周期 |
 |---|---|---|
-| `.github/` | CI、Release、dsh 上游探测、Cloudflare Pages 工作流 | 长期 |
-| `bin/` | CLI 入口 `dsh-lark-bot.mjs`（npm `bin` 指向这里） | 长期 |
-| `src/` | TypeScript 源码：bridge、session、workspace、adapters、card、cli、commands 等 | 长期 |
-| `test/` | vitest 测试与 fixtures | 长期 |
-| `docs/` | 架构、快速开始、命令手册、兼容性、发布与生态文档 | 长期 |
-| `scripts/` | 构建、发布、兼容性探测、上游与仿冒仓库巡检脚本 | 长期 |
-| `release-highlights/` | 各版本亮点 Markdown | 长期 |
-| `reference/` | 上游与同类项目的只读克隆（各自带 `.git`，被 `reference/.gitignore` 全部忽略） | 本地参考缓存，可随时重克隆 |
-| `dist/` | `pnpm build`（tsup）产物，npm 包 `files` 里发布的就是它 | 构建生成，已忽略，不手改 |
-| `node_modules/` | pnpm 依赖 | 安装生成，已忽略 |
+| `.github/` | CI 与 Release 工作流 | 长期 |
+| `bin/` | 命令行入口 `lark-bot.mjs` | 长期 |
+| `src/` | 源码，分工见 `docs/ARCHITECTURE.md` | 长期 |
+| `test/` | vitest 测试与 fixtures，目录与 `src/` 对应 | 长期 |
+| `docs/` | 架构、接口、手册、快速开始；`docs/design/` 是设计决定；`docs/site/` 是官网（VitePress，Cloudflare Pages 直连本仓库，`main` 更新后自动构建发布） | 长期 |
+| `scripts/` | 发布说明与校验文件 | 长期 |
+| `reference/` | 同类项目的只读克隆，已忽略 | 可随时重克隆 |
+| `dist/` | `pnpm build` 产物，已忽略 | 不手改 |
 
 ## 文档地图
 
-- 架构：`docs/ARCHITECTURE.md`
-- 快速开始：`docs/QUICK_START.md`
-- 全量命令：`docs/MANUAL.md`
-- API：`docs/API.md`
-- 兼容性与升级：`docs/COMPATIBILITY.md`、`docs/UPGRADE.md`
-- 生态交付标准：`docs/ECOSYSTEM.md`
-- 版本亮点：`release-highlights/`
+- 架构：`docs/ARCHITECTURE.md`；设计决定：`docs/design/`
+- 快速开始：`docs/QUICK_START.md`；全量命令：`docs/MANUAL.md`
+- 命令行、本地文件与适配器契约：`docs/API.md`
 
 ## 本地硬约束
 
-- `dist/` 由 tsup 生成，不手改；改 `src/` 后跑 `pnpm typecheck && pnpm test && pnpm build`。
-- dsh 兼容基线钉在 `0.3.0-rc.4`（`src/config/dsh-compat.ts`、`package.json` 的依赖版本与 `dshWorkshop.compatibility`）；动基线要跑 `pnpm release:check`。
-- 卡片与命令文案中英成对；`/help` 是命令权威清单，加命令要同步 `docs/MANUAL.md`。
+- `src/bridge/`、`src/card/`、`src/commands/` 不出现按 agent 名字分支的代码；可选能力看适配器是否实现了对应方法。
+- 密钥归 agent 保存；飞书里填的 key 只经过 `AgentAdapter.services`，不落盘、不写日志、不回显。
+- 卡片：同一行最多一个按钮；不显示内部标识；次要文字从少。按钮与分栏只在 `src/card/kit.ts` 构造。
+- 卡片与命令文案中英成对；`/help` 是命令权威清单，加减命令要同步 `docs/MANUAL.md`。
+- 测试里涉及系统服务、npm 和更新的一律注入替身，不碰真实的服务与 `~/.lark-bot`。
 - 不提交 `.env`、`dist/`、`node_modules/`、`reference/` 下的克隆、仓库根目录的 `.*.tmp`。
-- 原有规范 §4 的分支流（`feature/*` → `staging` → `main`）继续有效，见本文件下半部分。
 
 ## 谁能授权
 
-- 生产发布：人类 owner；推送 / 合并 `main`、打 `v*` tag（触发 `.github/workflows/release.yml`）必须当下显式授权，`feature/*` 与 `staging` 按原有规范可自行推送。
+- 生产发布：人类 owner；推送 / 合并 `main`、打 `v*` tag（触发 `.github/workflows/release.yml`）必须当下显式授权，`feature/*` 与 `staging` 可自行推送。
 - 改仓库可见性：仓库所有者 `PlutoKeating`（个人仓库），只能在 GitHub 仓库设置里改。
 
 ---

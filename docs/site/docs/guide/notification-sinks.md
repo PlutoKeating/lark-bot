@@ -116,5 +116,5 @@ description: 把任务完成、失败和等待审批的通知，转发到 Telegr
 4. 在日志里查找 `sink:` 开头的记录，里面有失败原因：
 
 ```bash
-npx dsh-lark-bot@latest service logs --profile dsh-lark -n 200
+npx lark-bot@latest service logs -n 200
 ```

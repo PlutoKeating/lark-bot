@@ -16,7 +16,6 @@ import { log } from '../core/logger.js';
 import type { SessionStore } from '../session/store.js';
 
 export interface ConfigurePayload {
-  token: string;
   sessionId: string;
   /** Slash command lines to run; without any the current settings are returned. */
   commands?: string[];

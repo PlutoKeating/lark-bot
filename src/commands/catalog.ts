@@ -176,34 +176,17 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: [''] },
   },
   {
-    names: ['/config'],
-    area: 'configuration', zh: '模型 / Provider / 凭据管理卡片（`/model`、`/provider(s)`、`/key` 为同一张卡片的别名）', en: 'model / provider / credential management card (`/model`, `/provider(s)`, `/key` are aliases of the same card)',
-    title: { zh: '模型与服务商', en: 'Models and providers' },
-    agent: { direct: 'all' },
-  },
-  {
-    names: ['/model'],
-    area: 'configuration', zh: '`[use|default|reset|add|remove …]` — 查询与管理模型', en: '`[use|default|reset|add|remove …]` — query and manage models',
+    names: ['/model', '/config'],
+    area: 'configuration', zh: '`[use <模型>|reset|default <模型>]` — 切换模型，`default` 设默认（管理员）', en: '`[use <model>|reset|default <model>]` — switch models; `default` sets the default (admin)',
     title: { zh: '模型', en: 'Model' },
     agent: { direct: [''] },
   },
   {
-    names: ['/providers', '/provider'],
-    area: 'configuration', zh: '`[add|update|remove …]` — 查询与管理 provider', en: '`[add|update|remove …]` — query and manage providers',
-    title: { zh: '服务商', en: 'Provider' },
-    agent: { direct: [''], guarded: true },
-  },
-  {
-    names: ['/key'],
-    area: 'configuration', zh: '`list|set <引用名>|remove <引用名>` — 凭据引用；值用安全表单', en: '`list|set <reference>|remove <reference>` — credential references; values use a secure form',
-    title: { zh: '凭据', en: 'Credential' },
-    agent: { direct: ['', 'list', 'set'], guarded: true },
-  },
-  {
-    names: ['/secret'],
-    area: 'configuration', zh: '`status|set|remove <目标> <引用>` — 安全采集或删除密钥（管理员）', en: '`status|set|remove <target> <reference>` — securely collect or remove secrets (admin)',
-    title: { zh: '密钥', en: 'Secret' },
-    agent: { direct: ['status', 'set'], guarded: true },
+    names: ['/provider', '/key'],
+    area: 'configuration', zh: '添加模型服务商：选一家，填 API key（管理员）', en: 'add a model provider: pick one, paste an API key (admin)',
+    title: { zh: '模型服务商', en: 'Model providers' },
+    // The form asks the person; the agent never sees the key.
+    agent: { direct: 'all' },
   },
   {
     names: ['/language'],
@@ -232,16 +215,10 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
 ] as const;
 
 export function renderCommandHelp(locale: 'zh' | 'en'): string {
-  const title = locale === 'zh' ? '**dsh-lark-bot 命令**' : '**dsh-lark-bot commands**';
+  const title = locale === 'zh' ? '**lark-bot 命令**' : '**lark-bot commands**';
   return [title, '', ...COMMAND_CATALOG.map((entry) =>
     `- ${entry.names.map((name) => `\`${name}\``).join(' ')} — ${locale === 'zh' ? entry.zh : entry.en}`,
   )].join('\n');
-}
-
-export function renderSkillCommandIndex(): string {
-  return COMMAND_CATALOG.map((entry) =>
-    `- ${entry.names.map((name) => `\`${name}\``).join(' ')}: ${entry.en}`,
-  ).join('\n');
 }
 
 export function assertCommandCatalogMatches(handlerNames: readonly string[]): void {

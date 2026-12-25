@@ -9,7 +9,7 @@ afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recur
 
 describe('BotHandoffGuard', () => {
   it('counts globally across instances, deduplicates delivery and resets on any human message', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-handoff-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-handoff-'));
     roots.push(root);
     const path = join(root, 'handoffs.json');
     const a = new BotHandoffGuard(path);

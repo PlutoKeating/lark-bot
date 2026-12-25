@@ -12,13 +12,13 @@ afterEach(async () => {
 
 describe('BotFleetStore', () => {
   it('persists isolated instances and reloads peer identities across processes', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-fleet-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-fleet-'));
     roots.push(root);
     const file = join(root, 'fleet.json');
     const first = new BotFleetStore(file);
     await first.load();
-    await first.add({ name: 'developer', bridgeProfile: 'developer', dshProfile: 'dsh-lark-developer', dshHome: join(root, 'developer') });
-    await first.add({ name: 'reviewer', bridgeProfile: 'reviewer', dshProfile: 'dsh-lark-reviewer', dshHome: join(root, 'reviewer') });
+    await first.add('developer');
+    await first.add('reviewer');
     await first.registerIdentity('reviewer', { openId: 'ou_reviewer', name: 'Reviewer Bot' });
 
     const second = new BotFleetStore(file);
@@ -32,26 +32,26 @@ describe('BotFleetStore', () => {
   });
 
   it('removes only the selected registry row and validates stable names', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-fleet-remove-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-fleet-remove-'));
     roots.push(root);
     const store = new BotFleetStore(join(root, 'fleet.json'));
     await store.load();
-    await store.add({ name: 'pm', bridgeProfile: 'pm', dshProfile: 'dsh-lark-pm', dshHome: join(root, 'pm') });
-    await store.add({ name: 'dev-2', bridgeProfile: 'dev-2', dshProfile: 'dsh-lark-dev-2', dshHome: join(root, 'dev-2') });
+    await store.add('pm');
+    await store.add('dev-2');
 
     await store.remove('pm');
     expect(store.list().map((entry) => entry.name)).toEqual(['dev-2']);
     expect(validBotInstanceName('Bad_Name')).toBe(false);
-    await expect(store.add({ name: '../bad', bridgeProfile: 'x', dshProfile: 'x', dshHome: join(root, 'bad') })).rejects.toThrow();
+    await expect(store.add('../bad')).rejects.toThrow();
   });
 
   it('rejects two enabled instances bound to the same bot identity', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-fleet-identity-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-fleet-identity-'));
     roots.push(root);
     const store = new BotFleetStore(join(root, 'fleet.json'));
     await store.load();
-    await store.add({ name: 'pm', bridgeProfile: 'pm', dshProfile: 'dsh-lark-pm', dshHome: join(root, 'pm') });
-    await store.add({ name: 'dev', bridgeProfile: 'dev', dshProfile: 'dsh-lark-dev', dshHome: join(root, 'dev') });
+    await store.add('pm');
+    await store.add('dev');
     await store.registerIdentity('pm', { openId: 'ou_same' });
     await expect(store.registerIdentity('dev', { openId: 'ou_same' })).rejects.toThrow(
       '拒绝启动重复连接',

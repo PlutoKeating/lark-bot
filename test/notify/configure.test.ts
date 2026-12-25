@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
@@ -6,25 +6,22 @@ import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
 import { ModelStore } from '../../src/bot/model-store.js';
 import { PermissionControl } from '../../src/bot/permission-control.js';
 import { PermissionPolicyStore, type PermissionPolicy } from '../../src/bot/permission-policy-store.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { RoleStore } from '../../src/bot/role-store.js';
 import { RunningTasks } from '../../src/bot/running-tasks.js';
 import { RunPolicyStore } from '../../src/bot/run-policy.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
 import type { CommandContext } from '../../src/commands/index.js';
-import { buildConfigureHandler, type ConfigurePayload } from '../../src/notify/configure-handler.js';
-import { apply } from '../../src/notify/configure-tool.js';
-import type { RawToolDefinition } from '../../src/notify/raw-tool.js';
-import { NotifyServer } from '../../src/notify/server.js';
+import { buildConfigureHandler } from '../../src/notify/configure-handler.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
+import { modelsOf } from '../fixtures/agent.js';
 import { channelStubs } from '../fixtures/channel.js';
 
 const SCOPE = 'chat-a';
 const SESSION = 'session-1';
 
 async function setup(policy: PermissionPolicy) {
-  const sessions = new SessionStore(':memory:');
+  const sessions = new SessionStore(':memory:', 'test');
   sessions.set(SCOPE, SESSION, '/tmp/project');
   const scopeDirectory = new ScopeDirectory(':memory:');
   scopeDirectory.register(SCOPE, SCOPE, undefined, 'p2p', 'msg-1');
@@ -34,7 +31,7 @@ async function setup(policy: PermissionPolicy) {
   const store = new PermissionPolicyStore(':memory:');
   await store.set(SCOPE, policy);
   const permissions = new PermissionControl({
-    store, activeRuns, approvals, plans: new PlanApprovalRegistry(), adapter: {},
+    store, activeRuns, approvals, adapter: {},
   });
   const channel = channelStubs();
   const models = new ModelStore();
@@ -55,21 +52,15 @@ async function setup(policy: PermissionPolicy) {
         roleStore: new RoleStore(':memory:'),
         defaultScopeConcurrency: 1,
         defaultRunTimeoutMs: 0,
-        defaultModel: 'p/standard',
+        resolveDefaultModel: async () => 'p/standard',
         defaultWorkspace: '/tmp/project',
         accessManager: { isAdmin: (id: string | undefined) => id === 'admin' },
-        dshConfig: {
-          useModel: async (model: string) => model.includes('/')
-            ? { provider: model.split('/')[0]!, model: model.split('/')[1]! }
-            : undefined,
-          listProviders: async () => [{ id: 'p', models: [{ id: 'standard' }, { id: 'large' }] }],
-          defaultModelSelection: async () => ({ provider: 'p', model: 'standard' }),
-        },
+        modelDirectory: modelsOf([{ id: 'p', name: 'P', models: [{ id: 'standard', name: 'Standard' }, { id: 'large', name: 'Large' }] }]),
       } as unknown as CommandContext;
     },
   });
   const configure = (commands?: string[], signal?: AbortSignal) => handler({
-    token: 't', sessionId: SESSION, description: '换个更强的模型', ...(commands ? { commands } : {}),
+    sessionId: SESSION, description: '换个更强的模型', ...(commands ? { commands } : {}),
   }, signal);
   /** Press a button on the request card. */
   const press = async (outcome: 'allowed-once' | 'rejected', actorId: string): Promise<string> => {
@@ -207,40 +198,5 @@ describe('lark_configure', () => {
     expect(result).toContain('models: p/standard, p/large');
     expect(result).toContain('/mode | /effort');
     expect(result).not.toContain('/stop');
-  });
-});
-
-describe('configure tools', () => {
-  let server: NotifyServer | undefined;
-  afterEach(() => server?.stop());
-
-  it('carry a request from the runtime to the bridge under the conversation it belongs to', async () => {
-    const payloads: ConfigurePayload[] = [];
-    const started: unknown[] = [];
-    server = new NotifyServer({
-      token: 'secret', resolve: () => undefined, send: async () => {}, rootSessionId: () => 'root',
-      configure: async (payload) => { payloads.push(payload); return { ok: true, result: 'done' }; },
-      startTask: async ({ task }) => { started.push(task); return { ok: true }; },
-    });
-    await server.start();
-    const tools = new Map<string, RawToolDefinition>();
-    const mount = (token: string) => apply(
-      { tools: { register: (tool: RawToolDefinition) => { tools.set(tool.name, tool); } } } as never,
-      { endpoint: server!.configureUrl!, token },
-    );
-    mount('secret');
-    const exec = { agent: { session: { id: 'child' } } };
-    expect(await tools.get('lark_settings')!.execute({}, exec)).toEqual({ ok: true, result: 'done' });
-    await tools.get('lark_configure')!.execute({ commands: ['/mode deep'], description: 'why' }, exec);
-    expect(payloads).toEqual([
-      { token: 'secret', sessionId: 'root' },
-      { token: 'secret', sessionId: 'root', commands: ['/mode deep'], description: 'why' },
-    ]);
-    expect(() => tools.get('lark_configure')!.execute({ commands: [], description: 'why' }, exec)).toThrow(/empty/u);
-    await tools.get('lark_start_task')!.execute({ title: 'T', request: 'R' }, exec);
-    expect(started).toEqual([{ title: 'T', request: 'R' }]);
-    mount('wrong');
-    expect(await tools.get('lark_settings')!.execute({}, exec)).toMatchObject({ ok: false });
-    expect(payloads).toHaveLength(2);
   });
 });

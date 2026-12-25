@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: Commands you can use with dsh-lark-bot in chat and in a terminal.
+description: Commands you can use with lark-bot in chat and in a terminal.
 ---
 
 # Commands
@@ -62,11 +62,10 @@ Only admins, the group owner and group admins can change `/replies` settings.
 
 | Command | What it does |
 | --- | --- |
-| `/config` | Open the card for models, model services and keys |
-| `/model [use\|default\|reset\|add\|remove …]` | View and switch models |
-| `/providers`, `/provider [add\|update\|remove …]` | View and manage model services |
-| `/key list\|set\|remove <name>` | Manage keys. You enter the value in a secure form |
-| `/secret status\|set\|remove <target> <name>` | Collect or remove other secrets (admin) |
+| `/provider` | Add a model provider or replace an API key (admin) |
+| `/model` | Open the model card: switch, reset, set the default |
+| `/model use <model>` | Switch the model of this conversation |
+| `/model default <model>` | Set the default model (admin) |
 | `/role list\|show\|set\|clear\|save\|remove …` | Manage roles. Saving and removing need an admin |
 
 Anyone can change the model for the current conversation with `/model use`. Changing the default model, model services and keys needs an admin.
@@ -102,19 +101,16 @@ Everything here except viewing needs an admin. See [Security and permissions](/e
 | `/doctor` | Export diagnostics with sensitive details removed (admin) |
 | `/language …` | Set the language of notices and answers. Changes need an admin |
 
-`/safemode` works only when dsh is offline and the guardian has taken over. See [Troubleshooting](/en/guide/troubleshooting).
-
 ## Terminal commands
 
-Run these on the computer that runs the bot, with `npx dsh-lark-bot@latest` in front:
+Run these on the computer that runs the bot, with `npx lark-bot@latest` in front:
 
 | Command | What it does |
 | --- | --- |
-| `setup --profile dsh-lark` | Install |
-| `upgrade --profile dsh-lark --yes` | Update. Add `--restart` to restart right away |
+| `setup` | Install |
+| `upgrade` | Update and restart. Add `--check` to only look for a new version |
 | `doctor` | Check the installation and connection |
 | `service install\|status\|logs\|restart\|stop\|start\|uninstall` | Manage the background service |
-| `guardian install\|status\|uninstall` | Manage the guardian process |
 | `bot add\|list\|status\|remove` | Manage additional bots |
 
-For every option, see the [full manual](https://github.com/PlutoKeating/dsh-lark-bot/blob/main/docs/MANUAL.md) (in Chinese).
+For every option, see the [full manual](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md) (in Chinese).

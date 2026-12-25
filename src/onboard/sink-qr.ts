@@ -1,7 +1,7 @@
 import type { SinkType } from '../notify/sinks/types.js';
 
 /**
- * Unified QR-scan onboarding for outbound notification sinks (issue #113).
+ * Unified QR-scan onboarding for outbound notification sinks.
  *
  * The goal: establishing ANY IM notification channel (WeChat / QQ priority,
  * Telegram / WhatsApp / DingTalk optional) requires only that the user scan a

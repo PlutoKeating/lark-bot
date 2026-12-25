@@ -39,7 +39,7 @@ describe('scope isolation', () => {
   });
 
   it('persists mode changes without touching any session data', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-isolation-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-isolation-'));
     roots.push(root);
     const path = join(root, 'isolation.json');
     const store = new IsolationStore(path);

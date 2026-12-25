@@ -4,7 +4,6 @@ import type { SessionStore } from '../session/store.js';
 import type { ConfigureResult } from './configure-handler.js';
 
 export interface StartTaskPayload {
-  token: string;
   sessionId: string;
   task: { title: string; request: string; project?: string };
 }

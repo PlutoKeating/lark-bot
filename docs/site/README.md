@@ -1,6 +1,6 @@
-# dsh-lark-bot 官网
+# lark-bot 官网
 
-官网首页、使用指南和站点信息页，中英文各一份。推送到 `main` 且改动 `docs/**` 时，`.github/workflows/cf-pages.yml` 自动构建并部署到 Cloudflare Pages（项目名 `dsh-lark-bot`）。
+官网首页、使用指南和站点信息页，中英文各一份。由 Cloudflare Pages 直连 GitHub 仓库构建：`main` 上 `docs/site/` 有改动就自动发布（项目名 `lark-bot`，根目录 `docs/site`，命令 `pnpm build`，输出 `.vitepress/dist`）。
 
 ## 技术栈
 
@@ -33,7 +33,7 @@ pnpm typecheck    # 检查配置和主题的类型
 docs/
   index.md          中文首页
   about.md  privacy.md  terms.md
-  guide/            中文使用指南，7 篇
+  guide/            中文使用指南，6 篇
   en/               英文页面，结构与中文相同
   public/           原样发布的文件，如 logo.svg、llms.txt、robots.txt
 ```

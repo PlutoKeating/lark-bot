@@ -1,8 +1,8 @@
+import { agentStub } from '../fixtures/agent.js';
 import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AgentAdapter,
-  AgentAvailability,
   AgentEvent,
   AgentRun,
   AgentRunOptions,
@@ -11,7 +11,6 @@ import { taskOf } from '../../src/bot/running-tasks.js';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import type { PermissionPolicyStore } from '../../src/bot/permission-policy-store.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import {
   IdleWatchdog,
@@ -36,14 +35,7 @@ afterEach(async () => {
 
 function fakeAdapter(events: AgentEvent[]): AgentAdapter {
   return {
-    id: 'dsh',
-    displayName: 'DeepSeek Harness',
-    async isAvailable() {
-      return true;
-    },
-    async checkAvailability(): Promise<AgentAvailability> {
-      return { ok: true, error: undefined, version: 'test' };
-    },
+    ...agentStub(),
     run(): AgentRun {
       return {
         runId: 'run-1',
@@ -83,21 +75,18 @@ function makeChannel(): {
 }
 
 describe('runAgentBatch', () => {
-  it('injects secret-free channel context on every turn', async () => {
-    const adapterId = 'dsh-sdk';
+  it('injects the channel context on every turn', async () => {
     let prompt = '';
-    const base = fakeAdapter([{ type: 'done', sessionId: `session-${adapterId}`, terminationReason: 'normal' }]);
-    const adapter = { ...base, id: adapterId, run: (options: Parameters<AgentAdapter['run']>[0]) => { prompt = options.prompt; return base.run(options); } } as AgentAdapter;
+    const base = fakeAdapter([{ type: 'done', sessionId: 'session-context', terminationReason: 'normal' }]);
+    const adapter = { ...base, run: (options: Parameters<AgentAdapter['run']>[0]) => { prompt = options.prompt; return base.run(options); } } as AgentAdapter;
     await runAgentBatch({
       scope: 'chat-context', chatId: 'chat-context', messages: ['hello'], adapter,
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
-      channelContext: { channel: 'dsh-lark-bot', tenant: 'feishu', chatType: 'p2p', scope: 'chat-context', bridgeProfile: 'default', adapter: adapterId, tools: ['lark_request_secret'], language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' }, secretCollection: 'available' },
+      channelContext: { chatType: 'p2p', scope: 'chat-context', language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' } },
     });
     expect(prompt).toContain('[Channel context — trusted bridge metadata]');
-    expect(prompt).toContain(`adapter: ${adapterId}`);
-    expect(prompt).toContain('lark_request_secret');
-    expect(prompt).not.toContain('sentinel-secret');
+    expect(prompt).toContain('scope: chat-context');
   });
 
   it.each([
@@ -117,7 +106,7 @@ describe('runAgentBatch', () => {
 
     await runAgentBatch({
       scope: 'chat-mode', chatId: 'chat-mode', messages: ['handle this'], executionMode,
-      adapter, sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      adapter, sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
     });
 
@@ -138,7 +127,7 @@ describe('runAgentBatch', () => {
         { type: 'final_text', content: 'complete' },
         { type: 'done', sessionId: 'session-ledger', terminationReason: 'normal' },
       ]),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
       onCheckpoint: async (checkpoint) => { checkpoints.push(checkpoint); },
     });
@@ -161,7 +150,7 @@ describe('runAgentBatch', () => {
         { type: 'final_text', content: 'complete' },
         { type: 'done', sessionId: 'session-ledger', terminationReason: 'normal' },
       ]),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns, channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
       onCheckpoint: vi.fn().mockRejectedValue(new Error('disk unavailable')),
     });
@@ -171,15 +160,12 @@ describe('runAgentBatch', () => {
   });
 
   it('resumes each workspace independently across A to B to A switches', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const observed: Array<{ cwd: string; sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
-      id: 'workspace-test',
-      displayName: 'workspace test',
+      ...agentStub(),
       resumeCapable: true,
-      async isAvailable() { return true; },
-      async checkAvailability() { return { ok: true, error: undefined, version: 'test' }; },
       run(options): AgentRun {
         const cwd = options.cwd ?? '';
         observed.push({ cwd, sessionId: options.sessionId });
@@ -228,7 +214,7 @@ describe('runAgentBatch', () => {
     const fake = makeChannel();
     await runAgentBatch({
       scope: 'chat-peers', chatId: 'chat-peers', messages: ['handoff after completion'],
-      adapter, sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      adapter, sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: fake.channel, defaultWorkspace: '/tmp/project',
       collaborationPeers: [
         { name: 'reviewer', openId: 'ou_reviewer_bot', displayName: 'Reviewer Bot' },
@@ -243,9 +229,7 @@ describe('runAgentBatch', () => {
     const approvals = new ApprovalRegistry();
     const stop = vi.fn().mockResolvedValue(undefined);
     const adapter: AgentAdapter = {
-      id: 'dsh', displayName: 'dsh',
-      async isAvailable() { return true; },
-      async checkAvailability() { return { ok: true, error: undefined, version: 'test' }; },
+      ...agentStub(),
       run(): AgentRun {
         return {
           runId: 'run-callback', stop, waitForExit: async () => true,
@@ -267,7 +251,7 @@ describe('runAgentBatch', () => {
     const fake = makeChannel();
     await runAgentBatch({
       scope: 'chat-callback-timeout', chatId: 'chat-callback-timeout', messages: ['run'],
-      adapter, sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      adapter, sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), approvals, channel: fake.channel,
       defaultWorkspace: '/tmp/project', runTimeoutMs: 20,
     });
@@ -290,7 +274,7 @@ describe('runAgentBatch', () => {
         { type: 'system', sessionId: 'session-b', cwd: '/tmp/project', model: 'm' },
         { type: 'done', sessionId: 'session-b', terminationReason: 'normal' },
       ]),
-      sessions: new SessionStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       approvals,
@@ -321,7 +305,7 @@ describe('runAgentBatch', () => {
         { type: 'system', sessionId: 'session-b', cwd: '/tmp/project', model: 'm' },
         { type: 'done', sessionId: 'session-b', terminationReason: 'normal' },
       ]),
-      sessions: new SessionStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       questions,
@@ -349,7 +333,7 @@ describe('runAgentBatch', () => {
         { type: 'final_text', content: '**Final answer**' },
         { type: 'done', sessionId: 's-final', terminationReason: 'normal' },
       ]),
-      sessions: new SessionStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       channel: fake.channel,
@@ -370,7 +354,7 @@ describe('runAgentBatch', () => {
         { type: 'final_text', content: 'batched answer' },
         { type: 'done', sessionId: 's-batched', terminationReason: 'normal' },
       ]),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: fake.channel, defaultWorkspace: '/tmp/project',
       replyTo: 'm-source', deliverFinalReply,
     });
@@ -384,7 +368,7 @@ describe('runAgentBatch', () => {
       { type: 'text', delta: 'hello' },
       { type: 'done', sessionId: 'session-1', terminationReason: 'normal' },
     ];
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const fake = makeChannel();
@@ -408,7 +392,7 @@ describe('runAgentBatch', () => {
   });
 
   it('records real usage and context events for the current scope session', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     await runAgentBatch({
       scope: 'chat-metrics',
       chatId: 'chat-metrics',
@@ -460,10 +444,7 @@ describe('runAgentBatch', () => {
     const bContextReady = new Promise<void>((resolve) => { markBContextReady = resolve; });
     let runNumber = 0;
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      async isAvailable() { return true; },
-      async checkAvailability() { return { ok: true, error: undefined, version: 'test' }; },
+      ...agentStub(),
       run(options): AgentRun {
         runNumber += 1;
         const current = runNumber;
@@ -491,7 +472,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const activeRuns = new ActiveRuns();
     const shared = {
       scope: 'chat-concurrent',
@@ -538,14 +519,7 @@ describe('runAgentBatch', () => {
     });
 
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
+      ...agentStub(),
       run(): AgentRun {
         return {
           runId: 'run-timeout',
@@ -559,7 +533,7 @@ describe('runAgentBatch', () => {
       },
     };
 
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const fake = makeChannel();
@@ -583,27 +557,24 @@ describe('runAgentBatch', () => {
     expect(activeRuns.count('chat-timeout')).toBe(0);
   });
 
-  it('pauses the idle watchdog while a plan decision is pending', async () => {
+  it('pauses the idle watchdog while a question is pending', async () => {
     let release: (() => void) | undefined;
     const stopped = new Promise<void>((resolve) => { release = resolve; });
     const stop = vi.fn(async () => { release?.(); });
-    const plans = new PlanApprovalRegistry();
-    const gate = plans.register('chat-plan', 'session-plan');
+    const questions = new QuestionRegistry();
+    const gate = questions.register('chat-ask', { kind: 'text', question: '?' }, 'session-ask');
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      isAvailable: async () => true,
-      checkAvailability: async () => ({ ok: true, error: undefined, version: 'test' }),
+      ...agentStub(),
       run: () => ({
-        runId: 'run-plan',
+        runId: 'run-ask',
         events: (async function* () {
           yield {
             type: 'system',
-            sessionId: 'session-plan',
+            sessionId: 'session-ask',
             cwd: '/tmp/project',
             model: undefined,
           };
-          yield { type: 'text', delta: 'planning' };
+          yield { type: 'text', delta: 'asking' };
           await stopped;
         })(),
         stop,
@@ -611,19 +582,19 @@ describe('runAgentBatch', () => {
       }),
     };
     setTimeout(() => {
-      plans.resolve('chat-plan', gate.id, { decision: 'approved' });
+      questions.resolve('chat-ask', gate.id, 'yes');
     }, 35);
     const started = Date.now();
     const fake = makeChannel();
     await runAgentBatch({
-      scope: 'chat-plan',
-      chatId: 'chat-plan',
+      scope: 'chat-ask',
+      chatId: 'chat-ask',
       messages: ['large task'],
       adapter,
-      sessions: new SessionStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
-      plans,
+      questions,
       channel: fake.channel,
       defaultWorkspace: '/tmp/project',
       runTimeoutMs: 10,
@@ -632,15 +603,12 @@ describe('runAgentBatch', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it('does not cancel or inherit another concurrent session plan gate', async () => {
-    const plans = new PlanApprovalRegistry();
-    const otherGate = plans.register('chat-plan', 'session-a');
+  it('does not cancel or inherit a question of another concurrent session', async () => {
+    const questions = new QuestionRegistry();
+    const otherGate = questions.register('chat-ask', { kind: 'text', question: '?' }, 'session-a');
     const stop = vi.fn(async () => undefined);
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      isAvailable: async () => true,
-      checkAvailability: async () => ({ ok: true, error: undefined, version: 'test' }),
+      ...agentStub(),
       run: () => ({
         runId: 'run-b',
         events: (async function* () {
@@ -658,36 +626,29 @@ describe('runAgentBatch', () => {
     };
 
     await runAgentBatch({
-      scope: 'chat-plan',
-      chatId: 'chat-plan',
+      scope: 'chat-ask',
+      chatId: 'chat-ask',
       messages: ['second task'],
       adapter,
-      sessions: new SessionStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
-      plans,
+      questions,
       channel: makeChannel().channel,
       defaultWorkspace: '/tmp/project',
       runTimeoutMs: 10,
     });
 
     expect(stop).toHaveBeenCalledOnce();
-    expect(plans.pendingCount('chat-plan', 'session-a')).toBe(1);
-    plans.resolve('chat-plan', otherGate.id, { decision: 'approved' });
-    await expect(otherGate.promise).resolves.toEqual({ decision: 'approved' });
+    expect(questions.pendingCount('chat-ask', 'session-a')).toBe(1);
+    questions.resolve('chat-ask', otherGate.id, 'yes');
+    await expect(otherGate.promise).resolves.toBe('yes');
   });
 
   it('keeps a run alive while events keep arriving and only stops after idle', async () => {
     const stop = vi.fn(async () => {});
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
+      ...agentStub(),
       run(): AgentRun {
         return {
           runId: 'run-busy',
@@ -708,7 +669,7 @@ describe('runAgentBatch', () => {
       },
     };
 
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const fake = makeChannel();
@@ -740,15 +701,8 @@ describe('runAgentBatch', () => {
     let observedPrompt: string | undefined;
     let observedSessionId: string | undefined;
     const adapter: AgentAdapter = {
-      id: 'dsh-sdk',
-      displayName: 'DeepSeek Harness (SDK)',
+      ...agentStub(),
       resumeCapable: true,
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
       run(options): AgentRun {
         observedPrompt = options.prompt;
         observedSessionId = options.sessionId;
@@ -769,7 +723,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
     sessions.set('chat-a', 'session-1', '/tmp/project');
 
@@ -795,15 +749,8 @@ describe('runAgentBatch', () => {
     const calls: Array<{ prompt: string; sessionId: string | undefined }> = [];
     let first = true;
     const adapter: AgentAdapter = {
-      id: 'dsh-sdk',
-      displayName: 'DeepSeek Harness (SDK)',
+      ...agentStub(),
       resumeCapable: true,
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
       run(options): AgentRun {
         calls.push({ prompt: options.prompt, sessionId: options.sessionId });
         if (first) {
@@ -834,7 +781,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
     sessions.set('chat-a', 'session-1', '/tmp/project');
     const fake = makeChannel();
@@ -873,16 +820,9 @@ describe('runAgentBatch', () => {
     let observedPrompt = '';
     let observedSessionId: string | undefined;
     const adapter: AgentAdapter = {
-      id: 'dsh-sdk',
-      displayName: 'DeepSeek Harness (SDK)',
+      ...agentStub(),
       resumeCapable: true,
       canResume: () => false,
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
       run(options): AgentRun {
         observedPrompt = options.prompt;
         observedSessionId = options.sessionId;
@@ -903,7 +843,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
     sessions.set('chat-a', 'session-from-dead-runtime', '/tmp/project');
 
@@ -927,15 +867,8 @@ describe('runAgentBatch', () => {
   it('terminalizes a resumed run when its first error is not session-related', async () => {
     const calls: Array<{ sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
-      id: 'dsh-sdk',
-      displayName: 'DeepSeek Harness (SDK)',
+      ...agentStub(),
       resumeCapable: true,
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
       run(options): AgentRun {
         calls.push({ sessionId: options.sessionId });
         return {
@@ -943,7 +876,7 @@ describe('runAgentBatch', () => {
           events: (async function* () {
             yield {
               type: 'error',
-              message: 'DeepSeek model "vision-exp" does not accept image input.',
+              message: 'Model "vision-exp" does not accept image input.',
               terminationReason: 'failed',
             };
           })(),
@@ -952,7 +885,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/project');
     const fake = makeChannel();
 
@@ -978,15 +911,8 @@ describe('runAgentBatch', () => {
 
   it('terminalizes a resumed run when a non-session error is thrown before activity', async () => {
     const adapter: AgentAdapter = {
-      id: 'dsh-sdk',
-      displayName: 'DeepSeek Harness (SDK)',
+      ...agentStub(),
       resumeCapable: true,
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
       run(options): AgentRun {
         return {
           runId: options.runId,
@@ -998,7 +924,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.set('chat-a', 'session-1', '/tmp/project');
     const fake = makeChannel();
 
@@ -1024,15 +950,8 @@ describe('runAgentBatch', () => {
   it('does not fall back when a resumed run errors after real activity', async () => {
     const calls: Array<{ sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
-      id: 'dsh-sdk',
-      displayName: 'DeepSeek Harness (SDK)',
+      ...agentStub(),
       resumeCapable: true,
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
       run(options): AgentRun {
         calls.push({ sessionId: options.sessionId });
         return {
@@ -1056,7 +975,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
     sessions.set('chat-a', 'session-1', '/tmp/project');
     const fake = makeChannel();
@@ -1081,17 +1000,10 @@ describe('runAgentBatch', () => {
     expect(sessions.resumeFor('chat-a', '/tmp/project')).toBe('session-1');
   });
 
-  it('resolves the run cwd through the workspace manager when present', async () => {
+  it('runs in the project of the group, whatever the default directory is', async () => {
     let observedCwd: string | undefined;
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
+      ...agentStub(),
       run(options): AgentRun {
         observedCwd = options.cwd;
         return {
@@ -1104,36 +1016,28 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessionDirectory = vi.fn(async () => '/tmp/worktrees/chat-a');
+    const workspaces = new WorkspaceStore(':memory:');
+    workspaces.bindProject({ chatId: 'chat-a', name: 'shop', cwd: '/work/shop', members: ['ou'], lastOpened: 1 });
 
     await runAgentBatch({
       scope: 'chat-a',
       chatId: 'chat-a',
       messages: ['work on the feature'],
       adapter,
-      sessions: new SessionStore(':memory:'),
-      workspaces: new WorkspaceStore(':memory:'),
-      sessionDirectory,
+      sessions: new SessionStore(':memory:', 'test'),
+      workspaces,
       activeRuns: new ActiveRuns(),
       channel: makeChannel().channel,
       defaultWorkspace: '/tmp/project',
     });
 
-    expect(sessionDirectory).toHaveBeenCalledWith('chat-a', '/tmp/project');
-    expect(observedCwd).toBe('/tmp/worktrees/chat-a');
+    expect(observedCwd).toBe('/work/shop');
   });
 
   it('includes persisted conversation history in the next prompt', async () => {
     let observedPrompt: string | undefined;
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
+      ...agentStub(),
       run(options): AgentRun {
         observedPrompt = options.prompt;
         return {
@@ -1147,7 +1051,7 @@ describe('runAgentBatch', () => {
         };
       },
     };
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     sessions.recordExchange('chat-a', '/tmp/project', ['my name is Bob'], 'Nice to meet you.');
 
     await runAgentBatch({
@@ -1174,7 +1078,7 @@ describe('runAgentBatch', () => {
   });
 
   it('gives concurrent runs in one scope fresh sessions and tracks both', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const requestedSessions: Array<string | undefined> = [];
@@ -1185,14 +1089,7 @@ describe('runAgentBatch', () => {
 
     const makeAdapter = (sessionId: string) => {
       const adapter: AgentAdapter = {
-        id: 'dsh',
-        displayName: 'DeepSeek Harness',
-        async isAvailable() {
-          return true;
-        },
-        async checkAvailability() {
-          return { ok: true, error: undefined, version: 'test' };
-        },
+        ...agentStub(),
         run(options): AgentRun {
           requestedSessions.push(options.sessionId);
           return {
@@ -1248,7 +1145,7 @@ describe('runAgentBatch', () => {
   });
 
   it('waits for a free slot instead of refusing the message', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     const run = vi.fn().mockReturnValue({
@@ -1260,10 +1157,7 @@ describe('runAgentBatch', () => {
       waitForExit: async () => true,
     });
     const adapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      isAvailable: async () => true,
-      checkAvailability: async () => ({ ok: true, error: undefined, version: 'test' }),
+      ...agentStub(),
       run,
     } as unknown as AgentAdapter;
     activeRuns.set('chat-a', { runId: 'run-0', workspaceCwd: '/tmp/project', stop: vi.fn() });
@@ -1290,10 +1184,9 @@ describe('runAgentBatch', () => {
   });
 
   it('does not write a run into a conversation the user cleared meanwhile', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const adapter = {
-      id: 'dsh', displayName: 'DeepSeek Harness', isAvailable: async () => true,
-      checkAvailability: async () => ({ ok: true, error: undefined, version: 'test' }),
+      ...agentStub(),
       run: () => ({
         runId: 'run-1',
         events: (async function* () {
@@ -1316,19 +1209,12 @@ describe('runAgentBatch', () => {
   });
 
   it('injects role persona/rules into the prompt and keeps the model route', async () => {
-    const sessions = new SessionStore(':memory:');
+    const sessions = new SessionStore(':memory:', 'test');
     const workspaces = new WorkspaceStore(':memory:');
     const activeRuns = new ActiveRuns();
     let prompt = '';
     const adapter: AgentAdapter = {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
+      ...agentStub(),
       run(options): AgentRun {
         prompt = options.prompt;
         return {
@@ -1358,7 +1244,7 @@ describe('runAgentBatch', () => {
         id: 'docs',
         name: 'Documentation Writer',
         persona: 'You write precise docs.',
-        model: 'deepseek-v4-flash',
+        model: 'fast',
         tools: 'fs,search',
         agentsMd: 'Never invent APIs.',
         createdAt: '',
@@ -1376,7 +1262,7 @@ describe('runAgentBatch', () => {
 });
 
 describe('what a card says about its run', () => {
-  it('quotes the request and explains a dsh question with what the agent wrote before it', async () => {
+  it('quotes the request and explains a question of the agent with what the agent wrote before it', async () => {
     const questions = new QuestionRegistry();
     const fake = makeChannel();
     const cards: string[] = [];
@@ -1390,8 +1276,7 @@ describe('what a card says about its run', () => {
       },
     };
     const adapter = {
-      id: 'dsh', displayName: 'DeepSeek Harness', isAvailable: async () => true,
-      checkAvailability: async () => ({ ok: true, error: undefined, version: 'test' }),
+      ...agentStub(),
       run: (options: AgentRunOptions) => ({
         runId: options.runId,
         events: (async function* () {
@@ -1410,7 +1295,7 @@ describe('what a card says about its run', () => {
     } as unknown as AgentAdapter;
     await runAgentBatch({
       scope: 'chat-a', chatId: 'chat-a', messages: ['清理支付模块'], adapter, questions,
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'), activeRuns: new ActiveRuns(),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'), activeRuns: new ActiveRuns(),
       channel, defaultWorkspace: '/work/shop',
     });
     const card = cards.find((content) => content.includes('question-submit'));
@@ -1418,7 +1303,7 @@ describe('what a card says about its run', () => {
   });
 });
 
-describe('what a turn dsh starts by itself is about', () => {
+describe('what a turn the agent starts by itself is about', () => {
   it('keeps the request and its later additions, and drops what the agent said before them', async () => {
     const activeRuns = new ActiveRuns();
     const seen: Array<ReturnType<typeof taskOf>> = [];
@@ -1427,8 +1312,7 @@ describe('what a turn dsh starts by itself is about', () => {
       runId, events: steps(), stop: vi.fn(), waitForExit: async () => true,
     });
     const adapter = {
-      id: 'dsh', displayName: 'DeepSeek Harness', isAvailable: async () => true,
-      checkAvailability: async () => ({ ok: true, error: undefined, version: 'test' }),
+      ...agentStub(),
       run: ({ runId }: AgentRunOptions) => runOf(runId, async function* () {
         yield { type: 'system', sessionId: 's1', cwd: '/w', model: 'm' };
         activeRuns.list('chat-a')[0]!.doing = '修登录页';
@@ -1438,7 +1322,7 @@ describe('what a turn dsh starts by itself is about', () => {
     } as unknown as AgentAdapter;
     const input = {
       scope: 'chat-a', chatId: 'chat-a', messages: ['修登录页'], adapter, activeRuns,
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'), workspaces: new WorkspaceStore(':memory:'),
       channel: makeChannel().channel, defaultWorkspace: '/w',
     };
     await runAgentBatch(input);
@@ -1605,17 +1489,10 @@ describe('questionHandlerFor', () => {
   });
 });
 
-describe('interim text bubbles (issue #95)', () => {
+describe('interim text bubbles', () => {
   function makeGenAdapter(events: AgentEvent[]): AgentAdapter {
     return {
-      id: 'dsh',
-      displayName: 'DeepSeek Harness',
-      async isAvailable() {
-        return true;
-      },
-      async checkAvailability() {
-        return { ok: true, error: undefined, version: 'test' };
-      },
+      ...agentStub(),
       run(): AgentRun {
         return {
           runId: 'run-interim',
@@ -1639,7 +1516,7 @@ describe('interim text bubbles (issue #95)', () => {
       chatId: scope,
       messages: ['do the work'],
       adapter: makeGenAdapter(events),
-      sessions: new SessionStore(':memory:'),
+      sessions: new SessionStore(':memory:', 'test'),
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
       channel,

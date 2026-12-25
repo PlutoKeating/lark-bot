@@ -31,13 +31,12 @@ export function buildSystemdUnit(spec: ServiceSpec): string {
   const exec = posixServiceCommand(spec).map(quoteSystemdArg).join(' ');
   return [
     '[Unit]',
-    `Description=dsh-lark-bot managed dsh profile (${spec.profile})`,
+    `Description=lark-bot (${spec.profile})`,
     'After=network-online.target',
     'Wants=network-online.target',
     '',
     '[Service]',
     'Type=simple',
-    `EnvironmentFile=${quoteSystemdArg(spec.envFile)}`,
     `ExecStart=${exec}`,
     'Restart=always',
     'RestartSec=5',

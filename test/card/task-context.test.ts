@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planSettledText } from '../../src/card/settled-card.js';
+import { approvalSettledText } from '../../src/card/settled-card.js';
 import { taskReminder } from '../../src/card/task-context.js';
 
 const quote = (request: string) => taskReminder({ cwd: '/w', request }, 'zh_cn');
@@ -12,14 +12,14 @@ describe('taskReminder', () => {
     expect(quote('```\n**加粗** src/*.ts')).toBe('要求是：“加粗 src/＊.ts”');
   });
 
-  it('hides secrets also in what a finished plan leaves behind', () => {
+  it('hides secrets also in what a decided request leaves behind', () => {
     expect(quote('密码：hunter2hunter2')).toContain('[redacted]');
     for (const text of ['**password**: abc12345', '密码：`abc12345`', '{"password":"abc12345"}']) {
       expect(quote(text)).not.toContain('abc12345');
     }
     expect(quote('app_secret=AbC123456789')).toContain('[redacted]');
     expect(quote('password: required')).toContain('required');
-    expect(planSettledText({ decision: 'approved' }, '用 sk-abcdefghijkl1234 部署').zh).not.toContain('sk-abc');
+    expect(approvalSettledText('bash', { command: 'deploy --key sk-abcdefghijkl1234' }, 'allowed-once').zh).not.toContain('sk-abc');
   });
 
   it('adds what people said later', () => {

@@ -28,7 +28,7 @@ export interface PermissionUpgrade {
 }
 
 /**
- * Apps created by older versions lack permissions that newer ones ask for.
+ * An app may lack permissions, for example one that existed before the bot.
  * Feishu lets the owner add them on a page that this class provides a link to;
  * they work at once, without publishing or reconnecting.
  */
@@ -55,7 +55,7 @@ export class AppPermissions {
   upgrade(): Promise<PermissionUpgrade> {
     this.pending ??= new Promise<PermissionUpgrade>((resolve, reject) => {
       const granted = this.register({
-        source: 'dsh-lark-bot',
+        source: 'lark-bot',
         appId: this.appId,
         addons: APP_ADDONS,
         signal: this.stopped.signal,

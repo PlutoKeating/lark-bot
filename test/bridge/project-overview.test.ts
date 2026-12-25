@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { ProjectActivities } from '../../src/bot/project-activity.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ProjectOverview } from '../../src/bridge/project-overview.js';
@@ -18,10 +17,9 @@ function activities() {
   const activeRuns = new ActiveRuns();
   const approvals = new ApprovalRegistry();
   const questions = new QuestionRegistry();
-  const plans = new PlanApprovalRegistry();
   const onChange = vi.fn();
   const clock = { now: 0 };
-  const all = new ProjectActivities({ workspaces, activeRuns, approvals, questions, plans }, onChange, () => clock.now);
+  const all = new ProjectActivities({ workspaces, activeRuns, approvals, questions }, onChange, () => clock.now);
   const start = (scope: string, runId: string) => {
     const run = { runId, workspaceCwd: '/w', request: runId, stop: async () => {} };
     activeRuns.set(scope, run);
@@ -29,25 +27,25 @@ function activities() {
   };
   const states = (person = 'ou_me') => all.of(person).map(({ project, state, waitingFor, running }) =>
     [project.name, waitingFor ?? state, running]);
-  return { all, activeRuns, approvals, questions, plans, onChange, clock, start, states, workspaces };
+  return { all, activeRuns, approvals, questions, onChange, clock, start, states, workspaces };
 }
 
 describe('ProjectActivities', () => {
   it('puts what waits for a person first and leaves idle projects out', async () => {
-    const { activeRuns, all, onChange, plans, questions, start, states, workspaces } = activities();
+    const { activeRuns, all, approvals, onChange, questions, start, states, workspaces } = activities();
     const done = start('oc_api', 'a');
     done.outcome = 'completed';
     activeRuns.delete('oc_api', 'a');
     start('oc_web', 'b');
     start('oc_web:omt_1', 'c');
     start('oc_shop:omt_1', 'd');
-    const plan = plans.register('oc_shop:omt_1', 'session');
-    expect(states()).toEqual([['shop', 'plan', 1], ['web', 'running', 2], ['api', 'completed', 0]]);
+    void approvals.register('oc_shop:omt_1', { id: 'a', sessionId: 'session', toolName: 'bash', reason: undefined, options: [] });
+    expect(states()).toEqual([['shop', 'approval', 1], ['web', 'running', 2], ['api', 'completed', 0]]);
     expect(all.of('ou_me')[0]!.task?.request).toBe('d');
     expect(all.waitingChats()).toEqual(['oc_shop']);
 
     onChange.mockClear();
-    plans.resolve('oc_shop:omt_1', plan.id, { decision: 'approved' });
+    approvals.resolve('oc_shop:omt_1', 'a', 'allowed-once');
     expect(onChange).toHaveBeenCalled();
     questions.register('oc_web', { kind: 'text', question: '?' });
     expect(states()).toEqual([['web', 'question', 2], ['shop', 'running', 1], ['api', 'completed', 0]]);
@@ -86,7 +84,7 @@ describe('ProjectActivities', () => {
 
 describe('ProjectOverview', () => {
   let root: string;
-  beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'dsh-lark-overview-')); });
+  beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'lark-bot-overview-')); });
   afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
   function setup() {

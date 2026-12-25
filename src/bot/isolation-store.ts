@@ -9,7 +9,7 @@ interface IsolationData {
   chats: Record<string, ScopeIsolationMode>;
 }
 
-/** Persistent per-chat scope isolation policy. Missing entries preserve the legacy topic behavior. */
+/** Persistent per-chat scope isolation policy. Chats without an entry separate sessions by topic. */
 export class IsolationStore {
   private data: IsolationData = { schemaVersion: 1, chats: {} };
   private saving: Promise<void> = Promise.resolve();

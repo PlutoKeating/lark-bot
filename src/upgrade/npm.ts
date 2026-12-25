@@ -1,27 +1,21 @@
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { captureOutput } from '../guardian/process.js';
+import { captureOutput } from '../platform/capture-output.js';
 import { fetchNpmLatestVersionOnce, OFFICIAL_REGISTRY, parseVersion, registryOverride } from './versions.js';
 
-/** Node refuses to spawn npm's `.cmd` shims, so on Windows run the scripts behind them. */
+/** Node refuses to spawn npm's `.cmd` shim, so on Windows run the script behind it. */
 export function npmCommand(
-  tool: 'npm' | 'npx',
   platform: NodeJS.Platform = process.platform,
   nodeBin: string = process.execPath,
 ): { command: string; prefix: string[] } {
   return platform === 'win32'
-    ? { command: nodeBin, prefix: [join(dirname(nodeBin), 'node_modules', 'npm', 'bin', `${tool}-cli.js`)] }
-    : { command: tool, prefix: [] };
+    ? { command: nodeBin, prefix: [join(dirname(nodeBin), 'node_modules', 'npm', 'bin', 'npm-cli.js')] }
+    : { command: 'npm', prefix: [] };
 }
 
-/**
- * Settings for npm and for the pnpm it leads to, which reads `npm_config_*` up
- * to version 10 and `pnpm_config_*` since. Unlike `HTTPS_PROXY`, these do not
- * reach the Feishu connection of a bot restarted from this environment.
- */
-function packageManagerEnv(settings: Record<string, string>): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(settings).flatMap(([key, value]) =>
-    [[`npm_config_${key}`, value], [`pnpm_config_${key}`, value]]));
+/** Unlike `HTTPS_PROXY`, these do not reach the Feishu connection of a bot restarted from this environment. */
+function npmEnv(settings: Record<string, string>): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(settings).map(([key, value]) => [`npm_config_${key}`, value]));
 }
 
 export interface NpmRoute {
@@ -36,10 +30,10 @@ export interface NpmRoute {
  */
 export function npmRoutes(env: NodeJS.ProcessEnv = process.env): NpmRoute[] {
   const override = registryOverride(env);
-  const proxy = env.DSH_LARK_UPGRADE_PROXY;
-  const proxied = proxy ? { ...env, ...packageManagerEnv({ https_proxy: proxy, proxy }) } : env;
+  const proxy = env.LARK_BOT_UPGRADE_PROXY;
+  const proxied = proxy ? { ...env, ...npmEnv({ https_proxy: proxy, proxy }) } : env;
   const route = (registry: string | undefined, base: NodeJS.ProcessEnv): NpmRoute => registry
-    ? { registryArgs: ['--registry', registry], env: { ...base, ...packageManagerEnv({ registry }) } }
+    ? { registryArgs: ['--registry', registry], env: base }
     : { registryArgs: [], env: base };
   return [
     route(override, proxied),
@@ -56,7 +50,7 @@ export async function latestPublishedVersion(
 ): Promise<string | undefined> {
   const direct = await probe(packageName);
   if (direct !== undefined) return direct;
-  const { command, prefix } = npmCommand('npm');
+  const { command, prefix } = npmCommand();
   const { registryArgs, env } = npmRoutes()[0]!;
   const result = await run(
     command,

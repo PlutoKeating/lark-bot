@@ -5,7 +5,7 @@ import { isNewer, latestVersion, markNotified } from './update-check.js';
  * #15). Checks npm latest at a configurable interval, dedupes per version and
  * either pushes a Feishu notification to a configured chat or logs the update
  * (or both). Never throws: a registry hiccup only means "no update this
- * round". `DSH_LARK_UPGRADE_CHECK=0` disables the probe (handled by
+ * round". `LARK_BOT_UPGRADE_CHECK=0` disables the probe (handled by
  * `latestVersion`).
  */
 export interface UpdateNotifierOptions {
@@ -65,7 +65,7 @@ export class UpdateNotifier {
           this.options.notifyChat,
           [
             `⬆️ **发现新版本 ${latest}**（当前 ${this.options.current}）`,
-            '管理员可执行 `dsh-lark-bot upgrade` 一键更新（配置 / 会话 / 凭据不受影响）。',
+            '管理员可发送 `/upgrade` 更新，会话和设置都保留。',
           ].join('\n'),
         );
       } catch {

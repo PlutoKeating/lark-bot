@@ -5,7 +5,7 @@ export interface WizardData {
 }
 
 export interface WizardState<D extends WizardData = WizardData> {
-  /** Wizard flow id (e.g. `provider-add`). */
+  /** Wizard flow id (e.g. `model-find`). */
   flow: string;
   /** Index of the next step to ask; steps beyond the last are finalization. */
   step: number;
@@ -16,8 +16,7 @@ export interface WizardState<D extends WizardData = WizardData> {
 export const WIZARD_TTL_MS = 30 * 60_000;
 
 /**
- * In-memory per-scope multi-turn wizard state for the interactive
- * provider / model / key management flows (BotFather-style dialogs).
+ * In-memory state of card dialogs with several steps, one per scope.
  */
 export class WizardStore {
   private readonly wizards = new Map<string, WizardState>();

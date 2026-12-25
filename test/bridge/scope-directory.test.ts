@@ -6,7 +6,7 @@ import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
 
 describe('ScopeDirectory', () => {
   it('registers and resolves scope destinations', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-scopes-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-scopes-'));
     const path = join(root, 'scopes.json');
     try {
       const dir = new ScopeDirectory(path);

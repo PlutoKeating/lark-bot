@@ -6,7 +6,7 @@ import { RoleStore } from '../../src/bot/role-store.js';
 
 describe('RoleStore', () => {
   it('persists roles and scope bindings across reloads', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-roles-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-roles-'));
     const path = join(root, 'roles.json');
     try {
       const store = new RoleStore(path);
@@ -15,7 +15,7 @@ describe('RoleStore', () => {
         id: 'pm',
         name: 'Product Manager',
         persona: 'You are the PM.',
-        model: 'deepseek-v4-pro',
+        model: 'alpha/strong',
         tools: 'fs,search',
         agentsMd: '1. Focus on scope.',
       });
@@ -27,7 +27,7 @@ describe('RoleStore', () => {
       await reloaded.load();
       const role = reloaded.roleForScope('chat-a');
       expect(role?.name).toBe('Product Manager');
-      expect(role?.model).toBe('deepseek-v4-pro');
+      expect(role?.model).toBe('alpha/strong');
       expect(reloaded.list()).toHaveLength(1);
     } finally {
       await rm(root, { recursive: true, force: true });

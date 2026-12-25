@@ -12,7 +12,7 @@ afterEach(async () => {
 
 describe('ExecutionModeStore', () => {
   it('persists per-scope modes with balanced as the default', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-mode-'));
+    const dir = await mkdtemp(join(tmpdir(), 'lark-bot-mode-'));
     tempDirs.push(dir);
     const path = join(dir, 'execution-modes.json');
     const store = new ExecutionModeStore(path);
@@ -36,7 +36,7 @@ describe('ExecutionModeStore', () => {
   });
 
   it('rolls back the in-memory selection when durable persistence fails', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-mode-failure-'));
+    const dir = await mkdtemp(join(tmpdir(), 'lark-bot-mode-failure-'));
     tempDirs.push(dir);
     const blocked = join(dir, 'blocked');
     await writeFile(blocked, 'not a directory');

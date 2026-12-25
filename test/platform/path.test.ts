@@ -8,7 +8,7 @@ import { nodeLaunchCommand, sanitizeServicePath } from '../../src/platform/path.
 describe('sanitizeServicePath', () => {
   it('prepends the node bin dir and drops transient npm/npx bins', () => {
     const path = sanitizeServicePath('/opt/node/bin/node', [
-      '/tmp/guardian/update-worker/npm-cache/request/_npx/hash/node_modules/.bin',
+      '/home/user/.npm/_npx/hash/node_modules/.bin',
       '/workspace/node_modules/.bin',
       '/opt/node/bin',
       '/home/user/.local/bin',
@@ -40,7 +40,7 @@ describe('sanitizeServicePath', () => {
 
 describe.skipIf(process.platform === 'win32')('nodeLaunchCommand', () => {
   it('starts the installing Node, and the next one on PATH once that is gone', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-lark-node-'));
+    const root = await mkdtemp(join(tmpdir(), 'lark-bot-node-'));
     const fakeNode = async (version: string): Promise<string> => {
       const bin = join(root, version, 'bin');
       await mkdir(bin, { recursive: true });
