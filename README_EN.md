@@ -1,6 +1,6 @@
 # lark-bot
 
-[中文](README.md)
+[Website](https://lark-bot.plutokeating.beer/en/) · [中文](README.md)
 
 Turn Feishu / Lark into the interface of every coding agent: the agent runs on your own computer, and you direct it from your phone, group chats and threads.
 

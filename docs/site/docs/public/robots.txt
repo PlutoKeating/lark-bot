@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lark-bot.plutokeating.beer/sitemap.xml

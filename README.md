@@ -1,6 +1,6 @@
 # lark-bot
 
-[English](README_EN.md)
+[官网](https://lark-bot.plutokeating.beer) · [English](README_EN.md)
 
 把飞书 / Lark 变成所有 coding agent 的界面：agent 跑在你自己的电脑上，你在手机、群聊和话题里指挥它。
 
