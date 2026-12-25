@@ -1,7 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawn } from 'cross-spawn';
 import { resolveDshHome } from './config/dsh-runtime.js';
+import type { RuntimeLaunchSpec } from './managed-profile.js';
 
 /**
  * Core-only "safe mode" dsh profile provisioning.
@@ -125,13 +127,8 @@ export async function ensureSafeProfile(
 }
 
 export interface SafeProfileProbeOptions {
-  /** Absolute dsh bin (`@deepseek-ai/dsh/lib/bin.js`) or the `dsh` launcher. */
-  bin: string;
-  /** dsh profile name whose safe variant is probed. */
-  dshProfile: string;
-  /** OS home used to resolve `~/.dsh`. */
-  home: string;
-  env?: NodeJS.ProcessEnv;
+  /** How dsh starts with the safe profile. */
+  launch: RuntimeLaunchSpec;
   /** Injectable runner for tests. */
   run?: (
     command: string,
@@ -150,7 +147,6 @@ async function defaultRun(
   command: string,
   args: readonly string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const { spawn } = await import('node:child_process');
   return new Promise((resolve) => {
     const child = spawn(command, [...args], { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
@@ -180,8 +176,8 @@ export async function probeSafeProfile(
   options: SafeProfileProbeOptions,
 ): Promise<SafeProfileProbeResult> {
   const run = options.run ?? defaultRun;
-  const profile = safeProfileName(options.dshProfile);
-  const result = await run(options.bin, ['--profile', profile, '--dump-config']);
+  const { command, args, profile } = options.launch;
+  const result = await run(command, [...args, '--dump-config']);
   if (result.code === 0) {
     return { ok: true, stdout: result.stdout, stderr: result.stderr };
   }

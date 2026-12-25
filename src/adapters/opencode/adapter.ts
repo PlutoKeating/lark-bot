@@ -25,7 +25,7 @@ import type {
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
 import { OpenCodeConfigFile } from './config-file.js';
 import { OpenCodeProviders, type ModelInfo } from './providers.js';
-import { startServer, type OpenCodeServer } from './server.js';
+import { startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
 interface Rule {
@@ -299,6 +299,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   readonly providers: OpenCodeProviders;
 
   private readonly command: string;
+  /** For the commands of a session, whatever the server itself was started with. */
   private readonly environment = agentEnvironment();
   private readonly sessions = new Map<string, Session>();
   private readonly parents = new Map<string, string>();
@@ -313,7 +314,10 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly closing = new AbortController();
   private connection: Promise<Connection> | undefined;
 
-  constructor(private readonly options: AgentAdapterOptions) {
+  constructor(
+    private readonly options: AgentAdapterOptions,
+    private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
+  ) {
     this.command = options.command ?? 'opencode';
     this.providers = new OpenCodeProviders({
       request: this.api,
@@ -486,7 +490,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     const authorizationFile = join(this.options.stateDir, 'mcp-authorization');
     if (mcp) await writeFileAtomic(authorizationFile, `Bearer ${mcp.token}`, { mode: 0o600 });
     const server = await startServer({
-      command: this.command, env: this.environment, mcp: mcp && { url: mcp.url, authorizationFile },
+      command: this.command, ...this.launchWith, mcp: mcp && { url: mcp.url, authorizationFile },
     });
     const client = new OpenCodeClient(server.url, server.password);
     const ended = new AbortController();

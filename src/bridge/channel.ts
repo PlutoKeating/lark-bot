@@ -1,4 +1,4 @@
-import { answerCardActions } from './card-callbacks.js';
+import { answerCardActions, toast } from './card-callbacks.js';
 import { AppPermissions } from '../onboard/permissions.js';
 import { ProjectGroups } from '../workspace/project-groups.js';
 import { ProjectActivities } from '../bot/project-activity.js';
@@ -698,6 +698,9 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           case 'busy':
             settle(updateProgressText(outcome.targetVersion, outcome.startedAt));
             return toast('info', '已有更新正在进行', 'An update is already running');
+          case 'failed':
+            settle({ zh: '⚠️ 更新没能开始，请发送 /doctor 检查', en: '⚠️ The update could not start; send /doctor to check' });
+            return toast('error', '更新启动失败', 'Failed to start the update');
           case 'cancelled':
             settle({ zh: '已取消更新', en: 'Update cancelled' });
             return toast('info', '已取消', 'Cancelled');
@@ -1114,10 +1117,3 @@ const EMPTY_ISOLATION_STORE: Pick<IsolationStore, 'get' | 'set'> = {
   get: () => 'topic',
   set: () => {},
 };
-
-type ToastType = 'success' | 'info' | 'error';
-
-/** Feishu shows each person the toast in the language of their client. */
-function toast(type: ToastType, zh: string, en: string) {
-  return { toast: { type, content: zh, i18n: { zh_cn: zh, en_us: en } } };
-}

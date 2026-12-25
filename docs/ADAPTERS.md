@@ -54,6 +54,16 @@ agent 要能被别的程序驱动。逐条对照，缺一条就先找它的办�
 - 工具调用用 `toolRisk()` 标出风险后交给 `onApprovalRequest`，拒绝理由用 `policyDenialText()` 原样交给模型。
 - 不支持的能力就不实现对应的可选方法，界面会自己收起。
 
+## 安全模式与后台环境
+
+`AgentDefinition` 上两个可选成员，机器人倒下时和装后台服务时用到：
+
+- `diagnose(options)`：给 `doctor` 的几行，说明人装在 agent 里的插件有哪些真正载入、没载入的原因。
+- `safeMode(options)`：机器人起不来时，守护用它启动 agent 来修电脑。`start()` 以最小配置启动，去掉人装的插件与扩展，保留模型与登录信息，并在返回之前证明能用；有更简单的备用运行方式就自己退回去，把差别写进 `note`。失败时抛出人能照着处理的原因，不留下进程。审批照常问人。`extensions()` 列出被去掉的扩展，每条一行，不带可能含密钥的参数。守护没有工具端点，所以 `options` 里没有它。
+- `serviceEnv(env)`：agent 依赖哪些终端变量，例如服务商的 key 与配置目录。后台服务不从终端启动，安装时按这些名字把值带走。
+
+OpenCode 的实现在 `src/adapters/opencode/safe-mode.ts`。
+
 ## 接口测试
 
 ```bash

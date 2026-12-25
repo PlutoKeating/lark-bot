@@ -18,7 +18,7 @@ export interface DshAdapterOptions {
 type DshChild = ChildProcess;
 
 /** One official `dsh --profile headless` process per message; the guardian's last resort in safe mode. */
-export class DshAdapter implements Pick<AgentAdapter, 'checkAvailability' | 'run'> {
+export class DshAdapter implements Pick<AgentAdapter, 'checkAvailability' | 'run' | 'dispose'> {
   private readonly command: string;
   private readonly args: string[];
   private readonly stopGraceMs: number;
@@ -31,6 +31,11 @@ export class DshAdapter implements Pick<AgentAdapter, 'checkAvailability' | 'run
 
   checkAvailability(): Promise<AgentAvailability> {
     return commandAvailability(this.command, [...this.args.slice(0, this.args.indexOf('--profile')), '--version']);
+  }
+
+  /** Nothing runs between messages. */
+  dispose(): Promise<void> {
+    return Promise.resolve();
   }
 
   run(options: AgentRunOptions): AgentRun {

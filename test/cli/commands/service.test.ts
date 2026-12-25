@@ -19,11 +19,16 @@ afterEach(() => {
 });
 
 describe('service CLI', () => {
-  it('prints lifecycle status', async () => {
+  it('prints lifecycle status with the heartbeat age', async () => {
     const output = vi.fn();
     const manager = { status: vi.fn().mockResolvedValue(RUNNING) } as unknown as ServiceManager;
-    await runServiceCommand('status', {}, { manager, output });
+    await runServiceCommand('status', {}, {
+      manager,
+      output,
+      heartbeat: async () => ({ pid: 1, startedAt: new Date().toISOString(), ts: Date.now() - 1_250 }),
+    });
     expect(output).toHaveBeenCalledWith(expect.stringContaining('pid:       42'));
+    expect(output).toHaveBeenCalledWith(expect.stringMatching(/heartbeat: 12\d\dms/u));
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -49,7 +54,7 @@ describe('service CLI', () => {
 
 describe('formatServiceStatus', () => {
   it('renders platform, pid and restart counters', () => {
-    const text = formatServiceStatus(RUNNING);
+    const text = formatServiceStatus(RUNNING, undefined);
     expect(text).toContain('platform:  linux-systemd');
     expect(text).toContain('pid:       42');
     expect(text).toContain('restarts:  1');

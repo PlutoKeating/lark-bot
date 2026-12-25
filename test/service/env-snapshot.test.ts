@@ -35,14 +35,23 @@ describe('snapshotServiceEnv', () => {
   it('remembers the proxy of the installation for upgrades only', () => {
     const installed = snapshotServiceEnv({ https_proxy: 'http://127.0.0.1:1' });
     expect(installed).toEqual({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:1' });
-    expect(snapshotServiceEnv({}, installed)).toEqual(installed);
-    expect(snapshotServiceEnv({ HTTPS_PROXY: 'http://127.0.0.1:2' }, installed))
+    expect(snapshotServiceEnv({}, [], installed)).toEqual(installed);
+    expect(snapshotServiceEnv({ HTTPS_PROXY: 'http://127.0.0.1:2' }, [], installed))
       .toEqual({ LARK_BOT_UPGRADE_PROXY: 'http://127.0.0.1:2' });
+  });
+
+  it('captures configured provider credential keys without broad env leakage', () => {
+    const env = snapshotServiceEnv(
+      { CUSTOM_PROVIDER_TOKEN: 'secret', UNRELATED_SECRET: 'nope' },
+      ['CUSTOM_PROVIDER_TOKEN'],
+    );
+    expect(env).toEqual({ CUSTOM_PROVIDER_TOKEN: 'secret' });
   });
 
   it('preserves existing managed values unless the current shell overrides them', () => {
     const env = snapshotServiceEnv(
       { LARK_BOT_RETENTION_MSGS: 'shell-model', PATH: '/usr/bin' },
+      [],
       {
         LARK_BOT_AGENT: 'opencode',
         LARK_BOT_RETENTION_MSGS: 'saved-model',

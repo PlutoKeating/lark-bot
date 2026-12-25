@@ -104,6 +104,8 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 | `/doctor` | 导出去除敏感信息的诊断包（管理员） |
 | `/language …` | 设置提示语言和回答语言，修改需要管理员 |
 
+`/safemode` 只在机器人停掉、守护进程接管后有效，见[排障](/guide/troubleshooting)。
+
 ## 终端命令
 
 在运行机器人的电脑上执行，每条前面加 `npx lark-bot@latest`：
@@ -111,9 +113,10 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 | 命令 | 作用 |
 | --- | --- |
 | `setup` | 安装 |
-| `upgrade` | 更新并重启，加 `--check` 只查看有没有新版本 |
+| `upgrade` | 更新，加 `--restart` 立即重启生效，加 `--check` 只查看有没有新版本，`--rollback` 退回上一版 |
 | `doctor` | 检查安装和连接 |
 | `service install\|status\|logs\|restart\|stop\|start\|uninstall` | 管理后台服务 |
+| `guardian install\|status\|logs\|restart\|stop\|uninstall` | 管理守护进程 |
 | `bot add\|list\|status\|remove` | 管理更多机器人 |
 
 参数细节见[完整手册](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md)。

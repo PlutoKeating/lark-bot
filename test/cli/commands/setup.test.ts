@@ -27,6 +27,7 @@ async function setup(overrides: Partial<SetupDeps> = {}) {
     install: vi.fn(async () => { steps.push('package'); }),
     ensureProfile: vi.fn(async () => { steps.push('app'); return true; }),
     service: { install: vi.fn(async () => { steps.push('service'); return status('running'); }) },
+    installGuardian: vi.fn(async () => { steps.push('guardian'); return { ok: true, messages: ['守护状态已写入'] }; }),
     ...overrides,
   };
   return { deps, steps, output };
@@ -36,9 +37,25 @@ describe('runSetup', () => {
   it('installs the package, binds the Feishu app and starts the service', async () => {
     const { deps, steps, output } = await setup();
     await runSetup({ profile: 'work' }, deps);
-    expect(steps).toEqual(['package', 'app', 'service']);
+    expect(steps).toEqual(['package', 'app', 'service', 'guardian']);
     expect(deps.ensureProfile).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ profileName: 'work', allowOnboarding: true }));
+    expect(deps.installGuardian).toHaveBeenCalledWith(expect.objectContaining({ profile: 'work' }));
     expect(output.join('')).toContain('机器人已在后台运行');
+    expect(output.join('')).toContain('守护状态已写入');
+    expect(output.join('')).toContain('安全网守护已默认安装');
+  });
+
+  it('skips the safety-net guardian when it is disabled', async () => {
+    const { deps, output } = await setup();
+    await runSetup({ guardian: false }, deps);
+    expect(deps.installGuardian).not.toHaveBeenCalled();
+    expect(output.join('')).toContain('未安装安全网守护（--no-guardian）');
+  });
+
+  it('finishes with a hint when the guardian cannot be registered', async () => {
+    const { deps, output } = await setup({ installGuardian: async () => ({ ok: false, messages: ['请手动执行'] }) });
+    await runSetup({}, deps);
+    expect(output.join('')).toContain('guardian 服务未完全启用');
   });
 
   it('uses the credentials it is given, and only a complete pair', async () => {

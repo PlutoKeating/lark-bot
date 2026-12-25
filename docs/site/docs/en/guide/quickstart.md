@@ -75,7 +75,7 @@ Send “menu” to open the console, where the common actions live. Next, read [
 An admin can send `/upgrade` in chat and confirm. The bot updates and restarts itself. You can also update from a terminal:
 
 ```bash
-npx lark-bot@latest upgrade
+npx lark-bot@latest upgrade --restart
 ```
 
 Restarting interrupts running tasks. The bot tells you which ones; send “continue” to carry on.

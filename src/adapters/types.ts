@@ -323,6 +323,33 @@ export interface AgentDefinition {
   readonly homepage: string;
   /** Creating an adapter starts nothing. The agent starts when it is needed for the first time. */
   create(options: AgentAdapterOptions): AgentAdapter;
+  /**
+   * The agent reduced to its own core, for repairing the computer from the chat while the bot is down.
+   * Absent when it cannot be started without the extensions people installed.
+   */
+  safeMode?(options: AgentAdapterOptions): AgentSafeMode;
+  /**
+   * Variables of the shell the agent depends on, such as the keys of its providers. A background service
+   * is not started from that shell, so its installation takes them along.
+   */
+  serviceEnv?(env: NodeJS.ProcessEnv): readonly string[];
+  /** Lines for `doctor` about what people installed into the agent: what the bot really loads, and why not. */
+  diagnose?(options: AgentAdapterOptions): Promise<string[]>;
+}
+
+/** How the guardian works with an agent whose usual setup, or the bot itself, may be broken. */
+export interface AgentSafeMode {
+  /**
+   * Prepare what the reduced agent needs and prove that it starts, falling back on its own to a simpler way of
+   * running when there is one. Rejects with a reason people can act on; nothing keeps running then.
+   */
+  start(): Promise<{
+    adapter: Pick<AgentAdapter, 'run' | 'dispose'>;
+    /** What people should know about how it runs now, for example that answers do not stream. */
+    note?: { zh: string; en: string };
+  }>;
+  /** What people installed into the agent and safe mode leaves out, one short line each. */
+  extensions(): Promise<string[]>;
 }
 
 /**

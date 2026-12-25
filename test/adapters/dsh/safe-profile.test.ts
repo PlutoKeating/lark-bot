@@ -47,13 +47,12 @@ describe('safe profile provisioning', () => {
   it('probes the safe profile with dsh --dump-config', async () => {
     const run = vi.fn().mockResolvedValue({ code: 0, stdout: 'rows', stderr: '' });
     const result = await probeSafeProfile({
-      bin: '/fake/bin.js',
-      dshProfile: 'lark-bot',
-      home: '/tmp',
+      launch: { command: 'node', args: ['/fake/bin.js', '--profile', 'lark-bot-safe'], profile: 'lark-bot-safe' },
       run,
     });
     expect(result.ok).toBe(true);
-    expect(run).toHaveBeenCalledWith('/fake/bin.js', [
+    expect(run).toHaveBeenCalledWith('node', [
+      '/fake/bin.js',
       '--profile',
       'lark-bot-safe',
       '--dump-config',
@@ -67,9 +66,7 @@ describe('safe profile provisioning', () => {
       stderr: 'boom\ncannot resolve bundle @deepseek-ai/dsh-headless\n',
     });
     const result = await probeSafeProfile({
-      bin: '/fake/bin.js',
-      dshProfile: 'lark-bot',
-      home: '/tmp',
+      launch: { command: 'node', args: ['/fake/bin.js', '--profile', 'lark-bot-safe'], profile: 'lark-bot-safe' },
       run,
     });
     expect(result.ok).toBe(false);

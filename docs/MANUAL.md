@@ -135,7 +135,7 @@ npx lark-bot@latest bot remove reviewer
 
 每个机器人有自己的飞书应用、会话和后台服务，共用同一份程序。同一个群里的机器人可以互相 @ 交接，连续 6 轮后停下等人说话。`bot remove` 保留会话数据。
 
-飞书里的 `/upgrade` 更新共用的程序并重启当前机器人，其他机器人各自重启后换新；`npx lark-bot@latest upgrade` 一次重启全部。
+`/upgrade` 与 `npx lark-bot@latest upgrade --restart` 都更新共用的程序，并重启本机所有在后台运行的机器人。守护只看守一个机器人，默认是 `default`；其他机器人由各自的后台服务重启。
 
 ## 9. 飞书应用权限
 
@@ -155,6 +155,30 @@ npx lark-bot@latest bot remove reviewer
 
 ## 10. 环境变量
 
-运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*`、`PATH` 和 `HOME` 存进后台服务的环境快照。其他变量不进快照：agent 的密钥要存在它自己的登录信息里，只写在终端环境里的，后台服务读不到。
+运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*`、`PATH` 和 `HOME` 存进后台服务的环境快照。agent 需要的变量也一起存：OpenCode 的配置位置、配置文件里用 `{env:…}` 引用的变量，以及以 `_API_KEY` 结尾的变量。换了 key 之后重新运行 `service install`。
 
 完整清单与默认值见 [`.env.example`](../.env.example)。
+
+## 11. 机器人没有回应时
+
+`setup` 默认装一个守护。它是单独的进程，平时不出声；机器人停止响应后，它先试着重启，起不来就接管飞书。这时给机器人发消息，会收到「守护已接管」的说明，管理员可以用：
+
+| 命令 | 作用 |
+| --- | --- |
+| `/safemode` | 启动安全模式：agent 不加载任何插件，直接说要修什么 |
+| `/safemode status` | 机器人、守护与安全模式的状态 |
+| `/safemode plugins` | 列出 agent 装了哪些扩展 |
+| `/safemode stop` | 停止正在做的任务，也可以点卡片上的停止 |
+| `/safemode exit` | 退出安全模式，重启机器人 |
+
+安全模式里 agent 要执行命令或改文件时照样发审批卡。同一个会话一次只做一件事。机器人恢复后，守护自动退回，不用做别的。用 `service stop` 停掉的机器人不会被拉起来。
+
+在电脑上：
+
+```bash
+npx lark-bot@latest guardian status
+npx lark-bot@latest guardian install --profile default
+npx lark-bot@latest guardian uninstall
+```
+
+更新后出问题，运行 `npx lark-bot@latest upgrade --rollback --restart` 回到上一版。

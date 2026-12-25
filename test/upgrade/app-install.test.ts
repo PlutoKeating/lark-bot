@@ -67,6 +67,36 @@ describe('installApp', () => {
     expect(installedVersion(paths)).toBe('0.1.0');
   });
 
+  it('keeps what is downloaded for the next attempt, but not a cache it may not write', async () => {
+    for (const [stderr, kept] of [['npm error code E503', true], ['npm error code EACCES', false]] as const) {
+      const paths = await home();
+      const run = vi.fn(async (_command: string, args: readonly string[]) => {
+        await mkdir(args[args.indexOf('--cache') + 1]!, { recursive: true });
+        return { code: 1, stdout: '', stderr };
+      });
+      await expect(installApp(paths, 'lark-bot@0.2.0', { run, env: {} })).rejects.toThrow();
+      const cache = access(`${paths.appDir}.npm-cache`);
+      await (kept ? expect(cache).resolves.toBeUndefined() : expect(cache).rejects.toThrow());
+    }
+  });
+
+  it('shares its time among all attempts', async () => {
+    const paths = await home();
+    const run = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return { code: 1, stdout: '', stderr: 'npm error code ETIMEDOUT' };
+    });
+    await expect(installApp(paths, 'lark-bot@0.2.0', { run, env: {}, timeoutMs: 20 })).rejects.toMatchObject({ code: 'registry-unavailable' });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('gives the package to its owner alone', async () => {
+    const paths = await home();
+    const run = fakeNpm('0.1.0');
+    await installApp(paths, 'lark-bot@0.1.0', { run, env: {} });
+    expect(run.mock.calls[0]).toContainEqual(expect.objectContaining({ umask: 0o077 }));
+  });
+
   it('keeps the working version when the new one does not start', async () => {
     const paths = await home();
     await writePackage(paths.appDir, '0.1.0');

@@ -6,10 +6,12 @@ describe('bridge readiness ordering', () => {
     const source = await readFile(new URL('../../src/cli/commands/run.ts', import.meta.url), 'utf8');
     const tools = source.indexOf('await toolServer.start()');
     const channel = source.indexOf('await startChannel(');
-    const report = source.indexOf('channelUpdates.deliver()');
+    const heartbeat = source.indexOf('const heartbeat = startHeartbeat(');
+    const report = source.indexOf('updateHandoff.reconcile(runningVersion)');
 
     expect(tools).toBeGreaterThan(0);
     expect(channel).toBeGreaterThan(tools);
-    expect(report).toBeGreaterThan(channel);
+    expect(heartbeat).toBeGreaterThan(channel);
+    expect(report).toBeGreaterThan(heartbeat);
   });
 });

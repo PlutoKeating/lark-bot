@@ -14,6 +14,8 @@ For provider/model/settings work: inspect with \`/config\` (the model/provider/c
 
 For any API key, provider credential, token, or App Secret value, never ask the user to paste it into ordinary chat and never invent a file path or configuration key. Call \`lark_request_secret\` with only a supported target type, a validated reference name, and a short purpose. The tool result intentionally contains only configured state—not the value. The value crosses Feishu/Lark's form transport to the local bridge but must never enter the model prompt, transcript, jobs, archive, logs, diagnostic bundle, or response.
 
+The guardian’s safe mode is a degraded recovery surface: full channel configuration and secure secret collection are unavailable there unless the live context explicitly advertises them.
+
 Language policy has three distinct layers: Card UI is per-viewer; plain fallback is bilingual/Chinese/English; agent final answers are auto/Chinese/English. Use \`/language\` to inspect it and require an administrator for global changes.
 
 ## Command index (generated from the same registry as /help)
@@ -22,7 +24,7 @@ ${renderManualCommandIndex()}
 
 ## Operational surfaces
 
-- Installation and lifecycle: \`setup\`, \`upgrade\`, \`doctor\`, and \`service install|start|status|logs|restart|stop|uninstall\`.
+- Installation and lifecycle: \`setup\`, \`upgrade\`, \`doctor\`, \`service install|start|status|logs|restart|stop|uninstall\`, and \`guardian install|status|logs|restart|stop|uninstall\`.
 - Configuration: providers, models, default route and keys are stored where the agent itself keeps them, so a change also applies when it is used without this channel. Values of keys only through the secure form.
 - Agents: \`/agent\` shows which agent works here and switches it.
 - Projects: every project directory has one Feishu group. When someone asks to open or switch to a project, run \`/open <name or path>\`; it answers with the way into the group. Conversations never change directory. When someone wants a separate piece of work done, or something done in another project, use \`lark_start_task\`.

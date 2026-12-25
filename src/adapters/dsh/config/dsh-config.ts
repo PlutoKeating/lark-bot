@@ -315,6 +315,11 @@ export class DshProviderManager implements ProviderManager {
     return nonEmpty(this.deepseekSection().apiKeyEnv) ?? DEEPSEEK_DEFAULT_API_KEY_ENV;
   }
 
+  /** Every credential name the configuration refers to. */
+  referencedCredentials(): string[] {
+    return [this.deepseekKeyRef(), ...Object.values(this.piAiProviders()).flatMap(({ apiKeyEnv }) => nonEmpty(apiKeyEnv) ?? [])];
+  }
+
   /** Models written in the configuration by provider, whatever the provider offers. */
   async writtenModels(): Promise<Map<string, string[]>> {
     const sections = { [DEEPSEEK_PROVIDER]: this.deepseekSection(), ...this.piAiProviders() };

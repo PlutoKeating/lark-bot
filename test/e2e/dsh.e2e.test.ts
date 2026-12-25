@@ -10,9 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 import { DshAdapter } from '../../src/adapters/dsh/adapter.js';
 import { dsh } from '../../src/adapters/dsh/index.js';
-import { ensureSafeProfile, probeSafeProfile, safeProfileName } from '../../src/adapters/dsh/safe-profile.js';
-import { SdkDshAdapter } from '../../src/adapters/dsh/sdk-adapter.js';
-import { DEFAULT_SAFE_SDK_PROFILE, ensureSdkProfile, resolveSdkLaunch } from '../../src/adapters/dsh/sdk-runtime.js';
+import { safeProfileName } from '../../src/adapters/dsh/safe-profile.js';
 import type { AgentAdapter, AgentRunOptions } from '../../src/adapters/types.js';
 import { installPlugin, useDshHome } from '../fixtures/dsh-home.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
@@ -32,6 +30,11 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('DeepSeek Harness adapter', () 
     runId: prompt, runtimeKey: 'scope', prompt, cwd: join(root, 'a'), sessionId: undefined,
     provider: 'fake', model: 'fake', images: undefined, stopGraceMs: undefined, ...extra,
   });
+  /** The model is whatever people set as the default. */
+  const asUsual = (prompt: string): AgentRunOptions => {
+    const { provider: _provider, ...rest } = options(prompt);
+    return { ...rest, model: undefined };
+  };
   const dshFile = (...path: string[]): string => join(root, 'home', '.dsh', ...path);
 
   beforeAll(async () => {
@@ -124,18 +127,16 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('DeepSeek Harness adapter', () 
   }, 30_000);
 
   it('answers on the core of dsh alone, over the SDK and one process at a time', async () => {
-    const home = join(root, 'home');
-    const safe = { home, command, args: ['--profile', DEFAULT_SAFE_SDK_PROFILE], profile: DEFAULT_SAFE_SDK_PROFILE, bridgeTools: false };
-    expect(await ensureSdkProfile(safe)).toMatchObject({ ok: true });
-    const official = new SdkDshAdapter({ launch: () => resolveSdkLaunch(safe), providers: () => adapter.providers, bridgeServer: false });
-    expect(textOf(await collect(official.run(options('hello'))))).toContain('tok0 tok1 tok2');
+    // This profile has no models of its own, so it takes those of all of dsh.
+    await adapter.providers.upsertProvider({ id: 'fake', displayName: 'Fake again' });
+    await adapter.providers.setDefaultModel('fake/fake');
+    const safe = dsh.safeMode!({ command, stateDir: join(root, 'state') });
+    expect(await safe.extensions()).toEqual(['asking 1.0.0 (web)']);
+    const { adapter: official, note } = await safe.start();
+    expect(note).toBeUndefined();
+    expect(textOf(await collect(official.run(asUsual('hello'))))).toContain('tok0 tok1 tok2');
     await official.dispose();
 
-    // This profile has no models of its own, so it takes those of all of dsh.
-    await adapter.providers!.upsertProvider({ id: 'fake', displayName: 'Fake again' });
-    await adapter.providers!.setDefaultModel('fake/fake');
-    await ensureSafeProfile({ home, dshProfile: 'lark-bot' });
-    expect(await probeSafeProfile({ bin: command, home, dshProfile: 'lark-bot' })).toMatchObject({ ok: true });
     const headless = new DshAdapter({ command, args: ['--profile', safeProfileName('lark-bot')] });
     expect(await collect(headless.run(options('hello')))).toMatchObject([
       { type: 'system' }, { type: 'final_text', content: 'tok0 tok1 tok2' }, { type: 'done', terminationReason: 'normal' },

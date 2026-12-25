@@ -104,6 +104,8 @@ Everything here except viewing needs an admin. See [Security and permissions](/e
 | `/doctor` | Export diagnostics with sensitive details removed (admin) |
 | `/language …` | Set the language of notices and answers. Changes need an admin |
 
+`/safemode` works only when the bot is down and the guardian has taken over. See [Troubleshooting](/en/guide/troubleshooting).
+
 ## Terminal commands
 
 Run these on the computer that runs the bot, with `npx lark-bot@latest` in front:
@@ -111,9 +113,10 @@ Run these on the computer that runs the bot, with `npx lark-bot@latest` in front
 | Command | What it does |
 | --- | --- |
 | `setup` | Install |
-| `upgrade` | Update and restart. Add `--check` to only look for a new version |
+| `upgrade` | Update. Add `--restart` to restart right away, `--check` to only look for a new version, `--rollback` to return to the previous one |
 | `doctor` | Check the installation and connection |
 | `service install\|status\|logs\|restart\|stop\|start\|uninstall` | Manage the background service |
+| `guardian install\|status\|logs\|restart\|stop\|uninstall` | Manage the guardian process |
 | `bot add\|list\|status\|remove` | Manage additional bots |
 
 For every option, see the [full manual](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md) (in Chinese).

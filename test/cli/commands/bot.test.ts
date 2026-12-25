@@ -2,6 +2,7 @@ import { access, mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentChoices } from '../../../src/agents/choices.js';
 import { runBotCommand } from '../../../src/cli/commands/bot.js';
 import type { ServiceStatus } from '../../../src/service/types.js';
 
@@ -49,14 +50,22 @@ describe('bot instance commands', () => {
         LARK_BOT_APP_SECRET: 'primary-secret',
       }, output: (text: string) => output.push(text),
       install: installApp, ensureProfile, serviceFor, waitForIdentity: vi.fn().mockResolvedValue(undefined),
+      findAgents: async () => [{ id: 'other', name: 'Other', homepage: '', ok: false }, { id: 'test', name: 'Test', homepage: '', ok: true }] as never,
     };
 
-    await runBotCommand('add', { name: 'reviewer' }, deps);
+    await runBotCommand('add', { name: 'reviewer', model: 'gateway/reviewer' }, deps);
     expect(installApp).toHaveBeenCalledOnce();
     expect(serviceFor).toHaveBeenLastCalledWith('reviewer', expect.anything());
     expect(serviceEnvs[0]?.LARK_BOT_APP_ID).toBeUndefined();
     expect(ensureProfile.mock.calls[0]?.[1].env.appId).toBeUndefined();
     expect(JSON.parse(await readFile(join(root, 'fleet.json'), 'utf8')).bots.reviewer).toMatchObject({ name: 'reviewer', enabled: true });
+    await runBotCommand('list', {}, deps);
+    expect(output.join('')).toMatch(/^reviewer\t.*\tgateway\/reviewer$/mu);
+    await runBotCommand('status', { name: 'reviewer' }, deps);
+    expect(output.join('')).toContain('model:   gateway/reviewer');
+    const choices = new AgentChoices(join(root, 'profiles', 'reviewer', 'agents.json'));
+    await choices.load();
+    expect(choices.defaultAgent()).toBe('test');
     await mkdir(join(root, 'profiles', 'reviewer', 'archives'), { recursive: true });
 
     await runBotCommand('remove', { name: 'reviewer' }, deps);

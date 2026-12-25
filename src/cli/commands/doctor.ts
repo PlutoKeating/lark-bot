@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { AGENTS } from '../../adapters/index.js';
+import { errorMessage } from '../../adapters/kit/errors.js';
 import type { AgentAvailability, AgentDefinition } from '../../adapters/types.js';
 import { WorkspaceStore } from '../../workspace/store.js';
 import { AppPermissions } from '../../onboard/permissions.js';
@@ -10,6 +11,15 @@ import { ConfigStore } from '../../config/profile-store.js';
 import { PACKAGE_NAME } from '../../platform/own-package.js';
 import { compareVersions, fetchNpmLatestVersionOnce } from '../../upgrade/versions.js';
 import type { StartOptions } from '../../cli.js';
+import { homedir } from 'node:os';
+import {
+  channelHealthLabel,
+  heartbeatAgeMs,
+  isHeartbeatFresh,
+  readHeartbeat,
+} from '../../guardian/heartbeat.js';
+import { readGuardianUnit } from '../../guardian/install.js';
+import { loadUpgradeState, upgradeStatePath } from '../../upgrade/state.js';
 import { ServiceManager } from '../../service/manager.js';
 import { mergeStartEnv } from './run.js';
 
@@ -18,6 +28,8 @@ export interface DoctorOptions extends StartOptions {
   output?: (text: string) => void;
   /** Injectable npm-latest probe (tests); defaults to a short best-effort fetch. */
   probeLatestFn?: (packageName: string) => Promise<string | undefined>;
+  /** Root for the guardian service entry (tests; defaults to homedir). */
+  guardianRoot?: string;
   /** Injectable background service (tests). */
   service?: Pick<ServiceManager, 'readMetadata' | 'status'>;
   /** Injectable agents (tests). */
@@ -59,7 +71,7 @@ export async function runDoctorChecks(
       if (latest !== undefined) {
         lines.push(
           compareVersions(latest, options.version) > 0
-            ? `upgrade: 有新版本 ${latest}（当前 ${options.version}）；执行 npx lark-bot@latest upgrade 更新`
+            ? `upgrade: 有新版本 ${latest}（当前 ${options.version}）；执行 npx lark-bot@latest upgrade --restart 更新`
             : `upgrade: 已是最新（${latest}）`,
         );
       }
@@ -67,6 +79,14 @@ export async function runDoctorChecks(
       // Best effort — the reminder must never fail doctor.
     }
   }
+  const unit = await readGuardianUnit(process.platform, options.guardianRoot ?? homedir());
+  lines.push(
+    unit === undefined
+      ? 'guardian: ⚠️ 没有安装，机器人掉线后无法在飞书里自救；执行 npx lark-bot@latest guardian install 安装'
+      : /_npx[\\/]/.test(unit)
+        ? 'guardian: ⚠️ 服务单元指向 npx 缓存路径（npm 清缓存后可能失效）；请重新执行 npx lark-bot@latest guardian install'
+        : 'guardian: ok (服务单元路径稳定)',
+  );
   try {
     const service = options.service ?? new ServiceManager({ profile: profileName, paths });
     if (await service.readMetadata()) {
@@ -82,6 +102,22 @@ export async function runDoctorChecks(
     }
   } catch (error) {
     lines.push(`service: ⚠️ 状态检查失败（${error instanceof Error ? error.message : String(error)}）`);
+  }
+  // The heartbeat also carries the state of the WebSocket, so doctor can tell
+  // "engine alive" apart from "Feishu channel ready".
+  const heartbeat = await readHeartbeat(paths.profilePath(profileName, 'guardian', 'heartbeat.json'));
+  const running = isHeartbeatFresh(heartbeat, env.guardianStaleMs);
+  if (heartbeat && !running) {
+    lines.push(`channel: ⚠️ 机器人没有在运行（最后一次心跳在 ${String(Math.round(heartbeatAgeMs(heartbeat) / 60_000))} 分钟前）`);
+  } else {
+    lines.push(`channel: ${channelHealthLabel(heartbeat?.channel)}`);
+  }
+  if (running && heartbeat?.channel && !heartbeat.channel.ready) {
+    lines.push('channel: ⚠️ 机器人进程存活但通道未就绪（半开/重连/失败）；请检查网络，或执行 npx lark-bot@latest service restart');
+  }
+  const last = (await loadUpgradeState(upgradeStatePath(paths.root)))?.lastUpgrade;
+  if (last?.pendingRestart && !(heartbeat && Date.parse(heartbeat.startedAt) > Date.parse(last.at))) {
+    lines.push('upgrade: 上次升级未自动重启（如尚未重启，请执行 npx lark-bot@latest service restart 以加载新版本）。');
   }
   let critical = false;
 
@@ -130,8 +166,16 @@ export async function runDoctorChecks(
   }
 
   const agents = await findAgents(env, paths, options.agents);
-  lines.push(...agents.map(({ id, name, homepage, ok, version, error }) =>
-    ok ? `agent ${id}: ok (${name} ${version ?? ''})` : `agent ${id}: ${error ?? 'unavailable'} — ${name}: ${homepage}`));
+  for (const { id, name, homepage, ok, version, error } of agents) {
+    if (!ok) {
+      lines.push(`agent ${id}: ${error ?? 'unavailable'} — ${name}: ${homepage}`);
+      continue;
+    }
+    lines.push(`agent ${id}: ok (${name} ${version ?? ''})`);
+    const definition = (options.agents ?? AGENTS).find((agent) => agent.id === id)!;
+    const report = definition.diagnose?.({ command: env.agentCommands[id], stateDir: paths.agentDir(id) });
+    lines.push(...await (report ?? Promise.resolve([])).catch((problem: unknown) => [`plugin: ⚠️ ${errorMessage(problem)}`]));
+  }
   if (!agents.some(({ ok }) => ok)) {
     lines.push('agent: ⚠️ 一个可用的都没有，至少装一个');
     critical = true;

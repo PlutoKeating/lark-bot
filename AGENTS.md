@@ -12,7 +12,7 @@
 
 - 安装：`pnpm install --frozen-lockfile`（pnpm 10.33.0，Node `^24.22.3 || >=26.13.1`）；用户侧是 `npx lark-bot@latest setup`
 - 验证：`pnpm typecheck && pnpm test && pnpm build`（CI 同款）；全量 `pnpm ci:local`
-- 真实 agent 测试：`LARK_BOT_E2E=1 pnpm vitest run test/contract test/e2e`，需要本机装有 `opencode` 与 `dsh`，用假模型，不联网
+- 真实 agent 测试：`LARK_BOT_E2E=1 pnpm vitest run test/contract test/e2e`，需要本机装有 `opencode` 与 `dsh`，用假模型，不联网；其中 `runtime.e2e` 用真实进程跑 `dist/`，先 `pnpm build`
 - 本地运行：`pnpm dev`（tsup watch）；`LARK_BOT_HOME=<临时目录> node bin/lark-bot.mjs start`
 - 本地包试装：`LARK_BOT_SETUP_PACKAGE=<tgz 路径> node bin/lark-bot.mjs setup`
 
@@ -42,7 +42,7 @@
 - 密钥归 agent 保存；飞书里填的 key 只经过 `AgentAdapter.services`，不落盘、不写日志、不回显。
 - 卡片：同一行最多一个按钮；不显示内部标识；次要文字从少。按钮与分栏只在 `src/card/kit.ts` 构造。
 - 卡片与命令文案中英成对；`/help` 是命令权威清单，加减命令要同步 `docs/MANUAL.md`。
-- 测试里涉及系统服务、npm 和更新的一律注入替身，不碰真实的服务与 `~/.lark-bot`。
+- 测试里涉及系统服务、npm 和更新的一律注入替身，不碰真实的服务与 `~/.lark-bot`；`test/global-setup.ts` 另把 HOME 换成临时目录并断开用户级 systemd。
 - 不提交 `.env`、`dist/`、`node_modules/`、`reference/` 下的克隆、仓库根目录的 `.*.tmp`。
 
 ## 谁能授权

@@ -11,6 +11,8 @@ import { npmCommand, npmRoutes } from './npm.js';
  * they neither depend on the npx cache, which npm may clear, nor need the
  * rights to install packages globally.
  */
+
+/** Covers every attempt together; the handoff gives up on the worker after 35 minutes. */
 const INSTALL_TIMEOUT_MS = 30 * 60_000;
 
 function packageDir(prefix: string): string {
@@ -35,7 +37,15 @@ export function packageSpec(version: string): string {
   return `${PACKAGE_NAME}@${version}`;
 }
 
-export type InstallErrorCode = 'filesystem-access' | 'registry-unavailable' | 'version-unavailable' | 'npm-unavailable' | 'failed';
+export type InstallErrorCode =
+  | 'filesystem-access'
+  | 'registry-unavailable'
+  | 'version-unavailable'
+  | 'npm-unavailable'
+  | 'failed';
+
+/** `interrupted` left no result; with `upgrade-failed` the new version is there, but not everything after it went well. */
+export type UpdateErrorCode = InstallErrorCode | 'interrupted' | 'upgrade-failed';
 
 export class InstallError extends Error {
   constructor(readonly code: InstallErrorCode, message: string) {
@@ -46,6 +56,7 @@ export class InstallError extends Error {
 export interface InstallDeps {
   run?: typeof captureOutput;
   env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
 }
 
 /** Install beside the current copy and swap, so an attempt that fails or is cut off leaves the working one in place. */
@@ -60,22 +71,26 @@ async function install(paths: AppPaths, spec: string, deps: InstallDeps): Promis
   const previous = `${paths.appDir}.previous`;
   const cache = `${paths.appDir}.npm-cache`;
   const { command, prefix } = npmCommand();
+  const deadline = Date.now() + (deps.timeoutMs ?? INSTALL_TIMEOUT_MS);
   let failure: InstallError | undefined;
   for (const { registryArgs, env } of npmRoutes(deps.env)) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
     await rm(next, { recursive: true, force: true });
     await mkdir(next, { recursive: true });
     const result = await run(
       command,
       [...prefix, 'install', '--prefix', next, '--cache', cache, '--no-audit', '--no-fund', ...registryArgs, spec],
-      INSTALL_TIMEOUT_MS,
-      { cwd: next, env },
+      remaining,
+      { cwd: next, env, umask: 0o077 },
     );
     failure = result.code === 0 ? undefined : installFailure(result);
     if (failure === undefined || (failure.code !== 'registry-unavailable' && failure.code !== 'version-unavailable')) break;
   }
   if (failure) {
-    // The cache stays, so the next attempt resumes the download.
     await rm(next, { recursive: true, force: true });
+    // Otherwise the cache stays, so the next attempt resumes the download.
+    if (failure.code === 'filesystem-access') await rm(cache, { recursive: true, force: true });
     throw failure;
   }
   const started = await run(process.execPath, [join(packageDir(next), 'dist', 'cli.js'), '--version'], 30_000);
@@ -109,7 +124,7 @@ function installFailure({ code, stdout, stderr }: { code: number; stdout: string
   return new InstallError('failed', reason);
 }
 
-export function installFailureHint(code: InstallErrorCode | 'interrupted'): { zh: string; en: string } {
+export function updateFailureHint(code: UpdateErrorCode): { zh: string; en: string } {
   switch (code) {
     case 'filesystem-access':
       return { zh: '数据目录没有写权限，请检查后重新发送 `/upgrade`。', en: 'The data directory is not writable. Check its permissions, then send `/upgrade` again.' };
@@ -120,7 +135,9 @@ export function installFailureHint(code: InstallErrorCode | 'interrupted'): { zh
     case 'npm-unavailable':
       return { zh: '无法启动 npm；请检查电脑上的 Node.js 与 npm。', en: 'npm could not start. Check Node.js and npm on the computer.' };
     case 'interrupted':
-      return { zh: '更新中途被打断，可能是机器人或电脑重启了；请重新发送 `/upgrade`。', en: 'The update was cut off, perhaps by a restart of the bot or the computer. Send `/upgrade` again.' };
+      return { zh: '更新中途被打断，可能是机器人或电脑重启了；已下载的部分会保留，请重新发送 `/upgrade`。', en: 'The update was cut off, perhaps by a restart of the bot or the computer. What is already downloaded is kept; send `/upgrade` again.' };
+    case 'upgrade-failed':
+      return { zh: '新版本已装好，但守护进程或重启没有完成；请发送 `/doctor` 检查。', en: 'The new version is installed, but the guardian or the restart did not finish. Send `/doctor` to check.' };
     case 'failed':
       return { zh: '新版本没有装好，仍在运行原来的版本。', en: 'The new version could not be installed; the current one keeps running.' };
   }

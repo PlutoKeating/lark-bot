@@ -75,7 +75,7 @@ Lark 的应用再加上 `--tenant lark`。
 管理员在飞书里发 `/upgrade`，确认后自动更新并重启。也可以在终端里执行：
 
 ```bash
-npx lark-bot@latest upgrade
+npx lark-bot@latest upgrade --restart
 ```
 
 重启会中断正在进行的任务，机器人会告诉你是哪一件，发“继续”就能接着做。

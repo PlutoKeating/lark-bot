@@ -10,7 +10,7 @@
 
 ## 决定
 
-1. **独立进程。** `lark-bot start` 自己就是完整的机器人，由系统服务（systemd / launchd / 计划任务）托管和重启。不再寄生在某个 agent 里，也不再需要另一个守护进程。
+1. **独立进程。** `lark-bot start` 自己就是完整的机器人，由系统服务（systemd / launchd / 计划任务）托管和重启，没有 systemd 用户服务时由自带的托管进程负责。不再寄生在某个 agent 里。系统服务只能重启，坏掉的版本或配置重启多少次都起不来，所以另有一个守护进程：机器人倒下时接管飞书，让人从手机上修好它。
 2. **主力 agent 用原生接口，长尾用 ACP。** 首个适配器是 OpenCode V2 的 HTTP / SSE；Ultra Code 是 OpenCode 的插件，用同一个适配器。ACP v1 没有后台续跑的边界，实测停不住 `/goal`，所以不当主路线。
 3. **agent 是会话的属性。** 会话记录里存 `agent`；项目群、话题、卡片、队列都不认识具体 agent。
 4. **模型和密钥归 agent 存，在飞书里填。** 用户在卡片里选服务商、填 key，适配器交给 agent 的凭据库并当场验证；lark-bot 不留副本。agent 不支持从外部写 key 时，才需要在电脑上登录。
@@ -27,7 +27,8 @@
 飞书 ── bridge/（通道、队列、卡片、项目群）
               │  AgentAdapter（src/adapters/types.ts）
               ├── adapters/opencode/   启动并连接 opencode serve
-              └── （以后）acp/、codex/、claude/、dsh/
+              ├── adapters/dsh/        通过官方 SDK 驱动 dsh
+              └── （以后）acp/、codex/、claude/
 agent ── MCP ── notify/（工具端点）── bridge/
 ```
 

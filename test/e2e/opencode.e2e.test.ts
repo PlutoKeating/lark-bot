@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OpenCodeAdapter } from '../../src/adapters/opencode/adapter.js';
+import { safeMode } from '../../src/adapters/opencode/safe-mode.js';
 import { OpenCodeClient } from '../../src/adapters/opencode/client.js';
 import type { AgentRunOptions } from '../../src/adapters/types.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
@@ -54,6 +55,29 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     });
     expect(await adapter.providers.defaultModelSelection()).toEqual({ provider: 'fake', model: 'fake' });
   }, 30_000);
+
+  it('starts without the plugins of the user and with their models in safe mode', async () => {
+    const config = join(root, 'home', '.config', 'opencode');
+    const plugin = join(config, 'plugins', 'broken.js');
+    const loaded = join(root, 'loaded');
+    await mkdir(join(config, 'plugins'));
+    await writeFile(plugin, `import { appendFileSync } from 'node:fs';
+      export default { id: 'broken', async setup() { appendFileSync(${JSON.stringify(loaded)}, process.env.OPENCODE_CONFIG_DIR ? 'safe ' : 'usual '); } };`);
+    const safe = safeMode({ command, stateDir: join(root, 'safe') });
+    expect(await safe.extensions()).toEqual([join(config, 'approving'), plugin]);
+
+    const { adapter: repair, note } = await safe.start();
+    expect(note).toBeUndefined();
+    const { provider: _provider, ...asUsual } = options('hello');
+    expect(await collect(repair.run({ ...asUsual, model: undefined }))).toContainEqual(expect.objectContaining({ delta: expect.stringContaining('tok0') }));
+    await repair.dispose!();
+
+    const usual = new OpenCodeAdapter({ command, stateDir: join(root, 'usual') });
+    await collect(usual.run(options('hello')));
+    await usual.dispose();
+    expect(new Set((await readFile(loaded, 'utf8')).trim().split(' '))).toEqual(new Set(['usual']));
+    await rm(plugin);
+  }, 60_000);
 
   it('adds a provider it ships with nothing but a key, replaces the key, and forgets it', async () => {
     const { providers } = adapter;

@@ -16,6 +16,12 @@ describe('loadRuntimeEnv', () => {
     expect(env.botHandoffMax).toBe(6);
     expect(env.notificationDefault).toBe('off');
     expect(env.permissionDefault).toBe('ask');
+    expect(env.heartbeatMs).toBe(5_000);
+    expect(env.guardianDisabled).toBe(false);
+    expect(env.guardianProfile).toBe('default');
+    expect(env.guardianPollMs).toBe(2_000);
+    expect(env.guardianStaleMs).toBe(15_000);
+    expect(env.guardianEngineDeadMs).toBe(120_000);
   });
 
   it('parses the defaults for concurrency and notifications', () => {
@@ -55,6 +61,30 @@ describe('loadRuntimeEnv', () => {
     expect(() => loadRuntimeEnv({ LARK_BOT_STOP_GRACE_MS: 'invalid' })).toThrow(
       /LARK_BOT_STOP_GRACE_MS/,
     );
+    expect(() => loadRuntimeEnv({ LARK_BOT_GUARDIAN_POLL_MS: '0' })).toThrow(
+      /LARK_BOT_GUARDIAN_POLL_MS/,
+    );
+  });
+
+  it('parses guardian tuning variables', () => {
+    const env = loadRuntimeEnv({
+      LARK_BOT_GUARDIAN_DISABLED: '1',
+      LARK_BOT_GUARDIAN_PROFILE: 'demo',
+      LARK_BOT_GUARDIAN_POLL_MS: '3000',
+      LARK_BOT_GUARDIAN_STALE_MS: '20000',
+      LARK_BOT_GUARDIAN_ENGINE_DEAD_MS: '180000',
+      LARK_BOT_GUARDIAN_SAFE_TIMEOUT_MS: '60000',
+      LARK_BOT_GUARDIAN_CARD_DENSITY: 'compact',
+      LARK_BOT_HEARTBEAT_MS: '10000',
+    });
+    expect(env.guardianDisabled).toBe(true);
+    expect(env.guardianProfile).toBe('demo');
+    expect(env.guardianPollMs).toBe(3_000);
+    expect(env.guardianStaleMs).toBe(20_000);
+    expect(env.guardianEngineDeadMs).toBe(180_000);
+    expect(env.guardianSafeTimeoutMs).toBe(60_000);
+    expect(env.guardianCardDensity).toBe('compact');
+    expect(env.heartbeatMs).toBe(10_000);
   });
 
   it('listens without a mention outside project groups only on request', () => {

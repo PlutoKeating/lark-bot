@@ -15,6 +15,8 @@ export interface OpenCodeServerOptions {
   command: string;
   env: NodeJS.ProcessEnv;
   mcp: McpAccess | undefined;
+  /** Settings that would otherwise come from the user's own configuration. */
+  config?: Readonly<Record<string, unknown>>;
 }
 
 export interface OpenCodeServer {
@@ -37,8 +39,8 @@ const MCP_CALL_TIMEOUT_MS = 24 * 60 * 60_000;
 const POLICIES = [{ action: 'experimental.tool.auto', resource: '*', effect: 'deny' }];
 
 /** Added on top of the user's own configuration for this process only; no file changes. */
-function configContent(mcp: McpAccess | undefined): string {
-  return JSON.stringify({ policies: POLICIES, ...(mcp === undefined ? {} : {
+function configContent({ mcp, config }: OpenCodeServerOptions): string {
+  return JSON.stringify({ ...config, policies: POLICIES, ...(mcp === undefined ? {} : {
     mcp: {
       servers: {
         [MCP_SERVER]: {
@@ -65,7 +67,7 @@ export function startServer(options: OpenCodeServerOptions): Promise<OpenCodeSer
     env: {
       ...options.env,
       OPENCODE_PASSWORD: password,
-      OPENCODE_CONFIG_CONTENT: configContent(options.mcp),
+      OPENCODE_CONFIG_CONTENT: configContent(options),
       // A running bot must not have its agent replaced underneath it.
       OPENCODE_DISABLE_AUTOUPDATE: '1',
     },

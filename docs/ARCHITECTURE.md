@@ -3,7 +3,8 @@
 设计决定与取舍见 [0001 独立进程，接多种 coding agent](design/0001-standalone-multi-agent.md) 与 [0002 所有 agent 都是后端](design/0002-agents-as-backends.md)。本文说明代码怎么分工。
 
 ```
-系统服务 ── lark-bot start --profile <名>
+系统服务 ─┬─ lark-bot start --profile <名>   机器人
+          └─ lark-bot guardian run            守护：机器人倒下时接管飞书
                 │
 飞书 ── bridge/ ┼── commands/、card/        命令与卡片
                 ├── bot/、session/、workspace/   状态
@@ -26,8 +27,9 @@
 | `src/notify/` | 提供给 agent 的工具、提醒与外部通知渠道 |
 | `src/bot/` | 运行中的任务、审批、提问、权限、角色、队列与任务账本 |
 | `src/session/`、`src/workspace/` | 会话记录与归档；项目与项目群 |
-| `src/service/` | systemd、launchd、Windows 计划任务 |
-| `src/upgrade/` | 查询新版本、安装与重启后报告 |
+| `src/service/` | 后台服务：systemd、launchd、Windows 计划任务，以及没有 systemd 用户服务时的 `portable.ts` |
+| `src/guardian/` | 守护：心跳、判死、接管与交还、安全模式、更新交接 |
+| `src/upgrade/` | 查询新版本、安装、回滚、重启与重启后报告 |
 | `src/onboard/` | 扫码建应用、补权限、同步 `/` 面板 |
 
 ## 一条消息的经过
@@ -35,7 +37,7 @@
 1. `bridge/channel.ts` 收到事件，校验新鲜度、白名单与 @，算出 scope（私聊、群、话题或成员），再判断是命令、对提问的回答，还是任务。
 2. 任务先写入 `jobs.json`。同一 scope 有任务在跑时，按设置插话、排队或打断。
 3. `agents/hub.ts` 给出这个 scope 的 agent，`bridge/run-flow.ts` 按 scope 与目录续接会话，调用 `AgentAdapter.run()`，把事件交给 `run-presenter.ts` 展示。
-4. 审批与提问由 agent 通过 `onApprovalRequest`、`onUserQuestion` 提出，发成卡片，等人处理时空闲计时暂停。要不要问只由飞书里的权限决定：OpenCode 启动时带上 `experimental.tool.auto` 策略，全局装的插件（例如 Ultra Code）不会替人放行；项目自己的配置若写了相反的策略，以项目为准。
+4. 审批与提问由 agent 通过 `onApprovalRequest`、`onUserQuestion` 提出，发成卡片，等人处理时空闲计时暂停。要不要问只由飞书里的权限决定：OpenCode 启动时带上 `experimental.tool.auto` 策略，插件（例如 Ultra Code）和项目配置都不会替人放行。每次工具调用都标出风险，先过计划门禁，再按权限策略裁决。
 5. agent 自行继续的轮次（后台任务完成、目标续跑）从 `onFollowUp` 进来，发回原会话。
 
 ## 约束
@@ -46,10 +48,27 @@
 - 一次任务包含它派出的子代理：子代理还在跑，任务就没有结束，`/stop` 一起停。
 - 工具端点只监听 `127.0.0.1`，令牌每次启动重新生成。调用属于哪个会话由适配器的 `toolCallSession()` 从请求元数据里取。
 
-## 服务与更新
+## 服务
 
-- 后台服务运行 `~/.lark-bot/app/node_modules/lark-bot/dist/cli.js`。崩溃重启与开机自启都由操作系统负责。
+- 后台服务运行 `~/.lark-bot/app/node_modules/lark-bot/dist/cli.js`。有 systemd 用户服务、launchd 或计划任务时，由它们负责崩溃重启与开机自启。
+- 没有 systemd 用户服务的 Linux（容器、WSL、OpenRC 等）由 `lark-bot service-supervise` 托管：进程退出后等 5 秒重启，连续失败时逐次加倍，最多等 30 秒；登录桌面时从 `~/.config/autostart` 自启。元数据记住装的是哪一种，之后一直用它。
+- 环境快照 `service/<名>.env` 收下 `LARK_BOT_*`、`PATH`、`HOME`，以及各 agent 用 `AgentDefinition.serviceEnv` 声明的变量。
+- `service stop` 把意图写进 `service/<名>.intent.json`，守护与更新都不会把停掉的机器人拉起来。
+- 同一个机器人只运行一个进程：安装或启动服务时发现前台进程在跑就报错；那是守护拉起的，就由服务接手。
+
+## 守护
+
+守护是单独的进程（`guardian run`），每台电脑一个，看守一个机器人。它的意义在于：机器人起不来的时候，人仍然能从飞书里把它修好。
+
+- 机器人每 5 秒写 `profiles/<名>/guardian/heartbeat.json`，带上飞书通道的状态。守护每 2 秒看一次。心跳停了 15 秒且进程不在，或者进程还在但心跳停了 120 秒，才算倒下。
+- 飞书的长连接同一时间只由一个进程持有。守护先重启机器人（有后台服务就通过服务，冷却 60 秒，给 15 秒就绪），起不来才接管；机器人恢复心跳后，守护立即断开并交还。从没见过机器人在线，或心跳还新鲜时，守护保持安静。
+- 接管后只听管理员的话。`/safemode` 启动安全模式：agent 只带自身核心，不加载插件，用来修电脑上的问题。怎样以最小配置启动由 agent 自己实现（`AgentDefinition.safeMode`），`src/guardian/` 不认识具体 agent。先试默认 agent，不行再试其他的。
+- 状态存在 `~/.lark-bot/guardian.json`。守护重启后沿用它看守的机器人。
+
+## 更新
+
 - 安装写到 `app.next`，新版本能启动之后才与 `app` 交换；失败或中断时原版本不动。同一时间只有一个安装。
-- 飞书里的 `/upgrade`：管理员确认 → 当前进程下载安装 → 写 `update.json` → 重启自己 → 新进程比对版本并报告结果。
-- 进程无法等到自己被重启，所以 `/restart` 与 `/upgrade` 派出一个短命进程来执行重启；当前进程收到停止信号后立即退出，不等它。
-- `service stop` 记录用户的意图，更新后不会把停掉的机器人重新拉起来。
+- 飞书里的 `/upgrade`：管理员确认 → 写 `profiles/<名>/update.json` → 派出独立进程 `guardian-update-worker` → 它安装新版本，再用新版本运行 `upgrade --restart`，更新守护并重启机器人 → 新进程在通道就绪后比对版本，回到原会话报告结果。systemd 重启机器人时会把更新进程一起停掉，所以重启放在最后，结果由新进程自己判断。
+- 命令行 `upgrade` 走同一套安装与重启，重启本机所有机器人。每次更新前的版本记在 `upgrade-state.json`，`upgrade --rollback` 装回去。
+- 安装或启动检查失败时原版本继续运行。新版本装好后才崩溃的，由守护接管飞书，再用 `upgrade --rollback --restart` 回到上一版。
+- 进程无法等到自己被重启，所以 `/restart` 派出一个短命进程来执行重启；当前进程收到停止信号后立即退出，不等它。
