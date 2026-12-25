@@ -76,11 +76,13 @@ import {
   knownSecretsFromEnv,
 } from '../../diagnostics/bundle.js';
 import { appOwner } from '../../onboard/app-owner.js';
+import { startHeartbeat } from '../../guardian/heartbeat.js';
+import { GuardianUpdateHandoff } from '../../guardian/update-handoff.js';
 import { ServiceManager } from '../../service/manager.js';
 import { buildStartTaskHandler } from '../../notify/start-task-handler.js';
 import { buildConfigureHandler } from '../../notify/configure-handler.js';
 import { ChannelRestart, restartServiceDetached } from '../../service/channel-restart.js';
-import { appCli, installApp, installedVersion, installFailureHint, packageSpec } from '../../upgrade/app-install.js';
+import { appCli, updateFailureHint } from '../../upgrade/app-install.js';
 import { ChannelUpdate } from '../../upgrade/channel-update.js';
 import { readServiceEnv } from '../../service/env-snapshot.js';
 
@@ -241,35 +243,11 @@ export async function startBridgeEngine(
   const restartService = () =>
     restartServiceDetached(appCli(paths), profileName, paths.profilePath(profileName, 'restart.log'));
   const isService = async () => await new ServiceManager({ profile: profileName, paths }).readMetadata() !== undefined;
-  const channelUpdates = new ChannelUpdate({
-    current: runningVersion,
+  const updateHandoff = new GuardianUpdateHandoff({
     file: paths.profilePath(profileName, 'update.json'),
-    installed: isService,
-    install: async (version) => {
-      // Another bot of this computer may have installed it already.
-      if (installedVersion(paths) !== version) await installApp(paths, packageSpec(version));
-    },
-    restart: restartService,
-    report: async ({ route, targetVersion, failure }) => {
-      const hint = failure && installFailureHint(failure);
-      await liveChannel().sendMarkdown(
-        route.chatId,
-        hint
-          ? bilingualMarkdown(
-              `⚠️ lark-bot 没能更新到 \`${targetVersion}\`。${hint.zh}`,
-              `⚠️ lark-bot could not be updated to \`${targetVersion}\`. ${hint.en}`,
-            )
-          : bilingualMarkdown(
-              `✅ lark-bot 已更新到 \`${targetVersion}\`。`,
-              `✅ lark-bot was updated to \`${targetVersion}\`.`,
-            ),
-        {
-          ...(route.messageId ? { replyTo: route.messageId } : {}),
-          ...(route.threadId ? { threadId: route.threadId } : {}),
-        },
-      );
-    },
+    profile: profileName,
   });
+  const channelUpdates = new ChannelUpdate({ current: runningVersion, handoff: updateHandoff, installed: isService });
   const restarts = new ChannelRestart({
     profile: profileName,
     file: paths.profilePath(profileName, 'restart.json'),
@@ -849,7 +827,44 @@ export async function startBridgeEngine(
     });
   }
   await recoverDurableJobs(jobRecovery, jobs, pending, streaming, sessions);
-  void channelUpdates.deliver().catch((error: unknown) => log.fail('upgrade', error, { step: 'deliver-result' }));
+  const heartbeat = startHeartbeat(
+    paths.profilePath(profileName, 'guardian', 'heartbeat.json'),
+    process.pid,
+    env.heartbeatMs,
+    () => bridge.channelHealth?.(),
+  );
+  const deliverUpdateResult = (): Promise<boolean> => updateHandoff.deliverResult(async (state) => {
+    const hint = updateFailureHint(state.errorCode ?? 'failed');
+    await liveChannel().sendMarkdown(
+      state.route.chatId,
+      state.status === 'succeeded'
+        ? bilingualMarkdown(
+            `✅ lark-bot 已更新到 \`${state.targetVersion}\`。`,
+            `✅ lark-bot was updated to \`${state.targetVersion}\`.`,
+          )
+        : bilingualMarkdown(
+            `⚠️ lark-bot 没能更新到 \`${state.targetVersion}\`。${hint.zh}`,
+            `⚠️ lark-bot could not be updated to \`${state.targetVersion}\`. ${hint.en}`,
+          ),
+      {
+        ...(state.route.messageId ? { replyTo: state.route.messageId } : {}),
+        ...(state.route.threadId ? { threadId: state.route.threadId } : {}),
+      },
+    );
+    if (state.status === 'failed') {
+      log.warn('upgrade', 'channel-update-failed', { id: state.id, targetVersion: state.targetVersion, error: state.error });
+    }
+  });
+  // Version equality only proves that replacement files were loaded. Mark the
+  // handoff successful after the channel and the heartbeat are ready so a bot
+  // that fails during startup cannot report success.
+  const settleUpdate = (): void => {
+    void updateHandoff.reconcile(runningVersion).then(deliverUpdateResult)
+      .catch((error: unknown) => log.fail('upgrade', error, { step: 'deliver-result' }));
+  };
+  settleUpdate();
+  const updateResultTimer = setInterval(settleUpdate, 2_000);
+  updateResultTimer.unref();
   void restarts.deliver(async (route) => {
     await liveChannel().sendMarkdown(
       route.chatId,
@@ -900,6 +915,8 @@ export async function startBridgeEngine(
     stop: async () => {
       if (stopped) return;
       stopped = true;
+      heartbeat.stop();
+      clearInterval(updateResultTimer);
       updateNotifier.stop();
       await toolServer.stop();
       await bridge.disconnect();
