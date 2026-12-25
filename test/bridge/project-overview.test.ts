@@ -98,7 +98,8 @@ describe('ProjectOverview', () => {
   }
   const settle = async (overview: ProjectOverview) => {
     overview.changed();
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await vi.waitFor(() => expect(overview['soon']).toBe(false));
+    await overview['work'];
   };
 
   it('keeps one card per private chat, updated only when something changed and nobody uses it for settings', async () => {

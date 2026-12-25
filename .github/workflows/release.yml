@@ -86,7 +86,7 @@ jobs:
           if [ "$(npm view "lark-bot@$VERSION" version 2>/dev/null || true)" = "$VERSION" ]; then
             echo "::notice::$VERSION is already on npm"
           else
-            npm publish release-artifacts/*.tgz --access public
+            npm publish ./release-artifacts/*.tgz --access public
           fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
