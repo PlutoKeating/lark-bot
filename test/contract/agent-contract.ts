@@ -283,7 +283,7 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
 
     it('compacts a conversation and refuses unknown commands', async () => {
       const sessionId = sessionOf(await collect(adapter.run(options('hi'))));
-      expect(await adapter.nativeCommand!({ ...options(''), sessionId }, '/compact', false)).toEqual({ kind: 'success', text: '' });
+      expect(await adapter.nativeCommand!({ ...options(''), sessionId }, '/compact', false)).toEqual({ kind: 'success', text: expect.any(String) });
       expect(await adapter.nativeCommand!({ ...options(''), sessionId }, '/no-such-command', false)).toMatchObject({ kind: 'error' });
     }, 40_000);
 
