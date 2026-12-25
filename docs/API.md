@@ -6,14 +6,28 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 
 | 命令 | 作用 |
 | --- | --- |
-| `lark-bot setup` | 安装程序、建立飞书应用、安装并启动后台服务 |
+| `lark-bot setup [--no-guardian]` | 安装程序、建立飞书应用、安装并启动后台服务与守护；`--no-guardian` 不装守护 |
 | `lark-bot start` | 前台运行 |
-| `lark-bot doctor` | 检查配置、目录、agent 与服务 |
-| `lark-bot upgrade [--check]` | 安装最新版本并重启后台运行的机器人；`--check` 只查询 |
+| `lark-bot doctor` | 检查配置、目录、agent、服务、守护与飞书通道 |
+| `lark-bot upgrade` | 安装最新版本并更新守护，选项见下 |
 | `lark-bot service install\|start\|status\|restart\|stop\|uninstall\|logs` | 管理后台服务 |
-| `lark-bot bot add\|list\|status\|remove` | 管理多个机器人 |
+| `lark-bot guardian install\|uninstall\|status\|run` | 管理守护；`run` 前台运行 |
+| `lark-bot bot add\|list\|status\|remove` | 管理多个机器人；`bot add --model <模型>` 设它的默认模型 |
 
 `setup`、`start`、`doctor` 接受 `--profile`（默认 `default`）、`--workspace`、`--app-id`、`--app-secret`、`--tenant`。环境变量见 [`.env.example`](../.env.example)。
+
+`upgrade` 的选项：
+
+| 选项 | 作用 |
+| --- | --- |
+| `--check` | 只报告已安装版本、最新版本与运行情况 |
+| `-y`、`--yes` | 不再确认。不在终端里运行时必须带上 |
+| `--restart` | 装好后重启守护与本机所有机器人；不带时运行中的机器人保持旧版本，直到各自重启 |
+| `--rollback` | 装回上次更新之前的版本 |
+| `--force` | 查不到最新版本时，装正在运行的这一版 |
+| `--no-guardian` | 不装也不更新守护 |
+| `--package <名称@版本>` | 指定要装的包 |
+| `--profile <名>` | 更新后检查哪个机器人 |
 
 出错时信息写到 stderr，退出码为 1。
 
@@ -26,43 +40,44 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | `config.json` | 每个机器人的飞书凭据、白名单与偏好 |
 | `fleet.json`、`handoffs.json` | 本机的机器人与它们之间的交接计数 |
 | `app/` | 后台服务运行的程序 |
+| `guardian.json` | 守护看守的机器人与当前状态 |
+| `upgrade-state.json` | 上一次更新：从哪一版到哪一版、是否还要重启 |
 | `agents/<agent>/` | agent 适配器的状态 |
 | `service/<名>.env`、`.json`、`.intent.json` | 服务的环境快照、元数据与期望状态 |
 | `profiles/<名>/sessions.json` | 会话记录：`agent`、会话 ID、对话与用量，按 scope 与目录保存 |
+| `profiles/<名>/agents.json` | 每个会话选的 agent、默认 agent，以及每个 agent 的模型选择 |
 | `profiles/<名>/jobs.json` | 任务账本 |
-| `profiles/<名>/update.json` | 进行中的更新，重启后据此报告结果 |
+| `profiles/<名>/guardian/heartbeat.json` | 机器人的心跳与飞书通道状态 |
+| `profiles/<名>/update.json`、`update.log` | 进行中的更新，重启后据此报告结果；更新过程的输出 |
 | `profiles/<名>/archives/` | 归档，独立的 Git 仓库 |
 | `profiles/<名>/logs/service.log` | 后台服务日志（JSON Lines） |
 
 ## 3. agent 适配器
 
-`src/adapters/types.ts` 的 `AgentAdapter` 是契约，注释以源码为准。
+`src/adapters/types.ts` 是契约，注释以源码为准。怎么写一个见 [适配器指南](ADAPTERS.md)。
 
-必须实现：
+`AgentDefinition` 是登记表 `AGENTS`（`src/adapters/index.ts`）里的一行：`id`、`name`、`homepage` 与 `create(options)`。`options` 带可执行文件、状态目录、停止宽限期与 MCP 端点。可选的有 `safeMode(options)`（守护怎样以最小配置启动它、它装了哪些扩展）、`serviceEnv(env)`（后台服务要从终端带走的变量名）与 `diagnose(options)`（给 `doctor` 的几行：人装的插件哪些真正载入了）。
+
+`AgentAdapter` 必须实现：
 
 | 成员 | 作用 |
 | --- | --- |
-| `id`、`displayName` | 会话记录里的标识；给人看的名字 |
-| `isAvailable()`、`checkAvailability()` | 能不能用，不能用时说明原因 |
-| `run(options)` | 执行一轮，返回事件流、`stop()` 与 `waitForExit()` |
-| `newSessionId()` | 生成这个 agent 接受的新会话 ID |
+| `checkAvailability()` | 装没装、什么版本，不能用时说明原因 |
+| `run(options)` | 执行一轮，返回事件流、`steer()`、`stop()` 与 `waitForExit()` |
+| `newSessionId()`、`canResume(id)` | 生成这个 agent 接受的会话 ID；能不能续接某个会话 |
 | `toolCallSession(meta)` | 从工具调用的元数据里取出所属会话 |
-| `listProviders()`、`defaultModel()` | 现在能用的模型，以及没有选择时用哪个 |
+| `onFollowUp(listener)` | agent 自行开始的轮次 |
+| `refreshPermissions()` | 让权限变化对打开的会话生效 |
+| `providers` | `ProviderManager`：服务商、模型、密钥与默认模型的查询和修改，写进 agent 自己的配置与凭据库 |
+| `selectModel(id, route)` | 运行中换模型 |
+| `dispose()` | 停掉它启动的一切 |
 
-可选能力，没有实现时对应功能不出现：
+可选，没有实现时对应功能不出现：
 
 | 成员 | 作用 |
 | --- | --- |
-| `resumeCapable`、`canResume()` | 原生续接会话；否则把聊天记录放进提示 |
-| `refreshPermissions()` | 让权限变化对打开的会话生效 |
-| `selectModel()` | 运行中换模型 |
-| `services` | 列出服务商、连接（存 key 并试一次）、移除 key |
-| `nativeCommand()` | `/compact`、`/goal` |
-| `rootSessionId()` | 子代理会话归属 |
-| `onFollowUp()` | agent 自行开始的轮次 |
-| `dispose()` | 退出时清理 |
-
-新增一个 agent：在 `src/adapters/<名>/` 实现接口，并在 `src/adapters/index.ts` 的 `ADAPTERS` 登记。
+| `nativeCommand()` | `/compact`、`/goal`；压缩量与目标进度以结构化字段返回 |
+| `pauseGoals()` | `/stop` 暂停两轮之间的目标 |
 
 ## 4. 提供给 agent 的工具
 
@@ -72,7 +87,10 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | --- | --- |
 | `lark_notify` | 发消息到当前或其他已知会话 |
 | `lark_ask_user` | 发提问卡并等待回答 |
+| `lark_request_plan_approval` | 把完整计划发到会话并等待批准 |
+| `lark_request_secret` | 请管理员在安全表单里填密钥，agent 看不到值 |
 | `lark_send_file` | 把文件发回当前会话 |
+| `lark_manual` | 渠道的安装、配置与诊断说明，以及全部命令 |
 | `lark_settings` | 读取设置、可选项与命令用法 |
 | `lark_configure` | 执行一条或多条设置命令 |
 | `lark_start_task` | 在本项目或其他项目另开话题 |

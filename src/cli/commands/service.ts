@@ -1,7 +1,15 @@
 import { spawn } from 'node:child_process';
 import { loadRuntimeEnv } from '../../config/env.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
+import {
+  channelHealthLabel,
+  heartbeatAgeMs,
+  readHeartbeat,
+  type HeartbeatPayload,
+} from '../../guardian/heartbeat.js';
 import { ServiceManager } from '../../service/manager.js';
+import { ensureBotProfile } from './run.js';
+import { ConfigStore } from '../../config/profile-store.js';
 import type { ServiceStatus } from '../../service/types.js';
 
 export type ServiceAction =
@@ -23,6 +31,8 @@ export interface ServiceCommandDeps {
   manager?: ServiceManager;
   output?: (text: string) => void;
   followLog?: (path: string, lines: number) => Promise<void>;
+  ensureConfigured?: (options: ServiceCommandOptions) => Promise<void>;
+  heartbeat?: () => Promise<HeartbeatPayload | undefined>;
 }
 
 function managerFor(options: ServiceCommandOptions): ServiceManager {
@@ -34,7 +44,7 @@ function managerFor(options: ServiceCommandOptions): ServiceManager {
   });
 }
 
-export function formatServiceStatus(status: ServiceStatus): string {
+export function formatServiceStatus(status: ServiceStatus, heartbeat: HeartbeatPayload | undefined): string {
   return [
     'lark-bot 后台服务',
     `  name:      ${status.name}`,
@@ -45,7 +55,22 @@ export function formatServiceStatus(status: ServiceStatus): string {
     `  detail:    ${status.detail}`,
     `  pid:       ${status.pid ?? '-'}`,
     `  restarts:  ${status.restarts ?? '-'}`,
+    `  heartbeat: ${heartbeat === undefined ? '暂无' : `${heartbeatAgeMs(heartbeat)}ms`}`,
+    `  channel:   ${channelHealthLabel(heartbeat?.channel)}`,
   ].join('\n');
+}
+
+/** Credentials given in the environment go into the configuration, the only place the service reads them from. */
+async function ensureConfigured({ profile = 'default' }: ServiceCommandOptions): Promise<void> {
+  const env = loadRuntimeEnv(process.env);
+  const store = new ConfigStore(resolveAppPaths(env.home).configFile);
+  await store.load();
+  await ensureBotProfile(store, { env, profileName: profile, allowOnboarding: false });
+}
+
+function readBotHeartbeat({ profile = 'default' }: ServiceCommandOptions): Promise<HeartbeatPayload | undefined> {
+  const paths = resolveAppPaths(loadRuntimeEnv(process.env).home);
+  return readHeartbeat(paths.profilePath(profile, 'guardian', 'heartbeat.json'));
 }
 
 export async function runServiceCommand(
@@ -66,6 +91,7 @@ export async function runServiceCommand(
       return;
     }
 
+    if (action === 'install') await (deps.ensureConfigured ?? ensureConfigured)(options);
     const status =
       action === 'install' ? await manager.install()
         : action === 'start' ? await manager.start()
@@ -73,7 +99,8 @@ export async function runServiceCommand(
             : action === 'stop' ? await manager.stop()
               : action === 'uninstall' ? await manager.uninstall()
                 : await manager.status();
-    output(`${formatServiceStatus(status)}\n`);
+    const heartbeat = await (deps.heartbeat ?? (() => readBotHeartbeat(options)))();
+    output(`${formatServiceStatus(status, heartbeat)}\n`);
     if (
       (action === 'install' || action === 'start' || action === 'restart') &&
       status.state !== 'running'

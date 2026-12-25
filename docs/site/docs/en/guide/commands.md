@@ -58,17 +58,20 @@ Send commands in the chat. Mention the bot first in ordinary groups; project gro
 
 Only admins, the group owner and group admins can change `/replies` settings.
 
-## Models and roles
+## Agents, models and roles
 
 | Command | What it does |
 | --- | --- |
-| `/provider` | Add a model provider or replace an API key (admin) |
-| `/model` | Open the model card: switch, reset, set the default |
+| `/agent` | Open a card to choose which agent does the work |
+| `/agent use <agent>` | Change the agent of this conversation. The chat history comes along |
+| `/agent reset` | Follow the default in this conversation |
+| `/agent default <agent>` | Set the default agent (admin) |
+| `/config` | Open the model card: switch models; add a provider, replace an API key or set the default (admin). `/model`, `/provider` and `/key` open the same card |
 | `/model use <model>` | Switch the model of this conversation |
 | `/model default <model>` | Set the default model (admin) |
 | `/role list\|show\|set\|clear\|save\|remove …` | Manage roles. Saving and removing need an admin |
 
-Anyone can change the model for the current conversation with `/model use`. Changing the default model, model services and keys needs an admin.
+Anyone can change the agent and the model of the current conversation. Changing the default agent, the default model, model services and keys needs an admin.
 
 ## Permissions
 
@@ -101,6 +104,8 @@ Everything here except viewing needs an admin. See [Security and permissions](/e
 | `/doctor` | Export diagnostics with sensitive details removed (admin) |
 | `/language …` | Set the language of notices and answers. Changes need an admin |
 
+`/safemode` works only when the bot is down and the guardian has taken over. See [Troubleshooting](/en/guide/troubleshooting).
+
 ## Terminal commands
 
 Run these on the computer that runs the bot, with `npx lark-bot@latest` in front:
@@ -108,9 +113,10 @@ Run these on the computer that runs the bot, with `npx lark-bot@latest` in front
 | Command | What it does |
 | --- | --- |
 | `setup` | Install |
-| `upgrade` | Update and restart. Add `--check` to only look for a new version |
+| `upgrade` | Update. Add `--restart` to restart right away, `--check` to only look for a new version, `--rollback` to return to the previous one |
 | `doctor` | Check the installation and connection |
 | `service install\|status\|logs\|restart\|stop\|start\|uninstall` | Manage the background service |
+| `guardian install\|status\|logs\|restart\|stop\|uninstall` | Manage the guardian process |
 | `bot add\|list\|status\|remove` | Manage additional bots |
 
 For every option, see the [full manual](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md) (in Chinese).

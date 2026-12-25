@@ -34,14 +34,18 @@
 | `/archive` | `[note]\|send\|list\|clean …` — 管理归档 |
 | `/density` | `[compact\|standard\|detailed]` — 卡片密度 |
 | `/mode` `/effort` | `[quick\|balanced\|deep]` — 下一轮任务强度 |
-| `/model` `/config` | `[use <模型>\|reset\|default <模型>]` — 切换模型，`default` 设默认（管理员） |
-| `/provider` `/key` | 添加模型服务商：选一家，填 API key（管理员） |
+| `/agent` | `[use <agent>\|reset\|default <agent>]` — 换一个 agent 来做，`default` 设默认（管理员） |
+| `/config` | 模型 / Provider / 凭据管理卡片（`/model`、`/provider(s)`、`/key` 为同一张卡片的别名） |
+| `/model` | `[use\|default\|reset\|add\|remove …]` — 查询与管理模型 |
+| `/providers` `/provider` | `[add\|update\|remove …]` — 查询与管理 provider |
+| `/key` | `list\|set <引用名>\|remove <引用名>` — 凭据引用；值用安全表单 |
+| `/secret` | `status\|set\|remove <目标> <引用>` — 安全采集或删除密钥（管理员） |
 | `/language` | `show\|set plain\|agent <值>\|reset [plain\|agent\|all]` — 默认语言策略（写需管理员） |
 | `/ask` | `<问题>` — 发送结构化问答卡 |
 | `/invite` | `user\|admin\|group <id>` — 管理访问白名单 |
 | `/help` | 显示本帮助 |
 
-发「菜单」「控制台」「设置」（或 `menu` / `console` / `settings`）等同 `/menu`。`/menu <页名>` 直达某一页：`permission`、`settings`、`projects`、`session`、`role`、`maintenance`。
+发「菜单」「控制台」「设置」（或 `menu` / `console` / `settings`）等同 `/menu`。`/menu <页名>` 直达某一页：`agent`、`permission`、`settings`、`projects`、`session`、`role`、`maintenance`。
 
 机器人启动时把命令同步到飞书输入框的 `/` 面板。
 
@@ -67,12 +71,18 @@
 
 `/permission` 查看或设置策略，设置需管理员：
 
-| 策略 | 效果 |
-| --- | --- |
-| `ask`（默认） | 执行命令、改文件等操作逐次发审批卡 |
-| `allow` | 自动通过；改权限、白名单和通知渠道仍要你同意 |
-| `deny` | 一律拒绝 |
-| `bypass` | 不再检查任何操作 |
+| 策略 | 计划确认 | 逐操作审批 |
+| --- | --- | --- |
+| `ask`（默认） | 需要 | 高风险操作弹卡 |
+| `allow` | 需要 | 自动通过；改权限、白名单、服务商、密钥和通知渠道仍要你同意 |
+| `deny` | 工具调用一律拒绝 | 工具调用一律拒绝 |
+| `bypass` | 跳过 | 跳过 |
+
+- 修改文件、运行脚本等较大或高风险动作，agent 先发完整计划，再等你批准。「开始做」放行随后一次高风险调用，「开始做，这轮不再问」放行本轮剩余调用。未批准时，写入、删除和非只读命令被拒绝。
+- 计划获批后，`ask` 策略下每个高风险调用仍弹「允许 / 拒绝」卡。拒绝不会终止任务，agent 会改用其他做法。
+- `date`、`id`、`pwd`、`uname`、`whoami` 与仓库内只读 Git 命令无需计划和审批；读取文件内容的命令、枚举路径、串联、重定向和引号、通配符和未知参数都按高风险处理。
+- 你自己接入的 MCP 工具不需要计划，每次调用单独弹「允许 / 拒绝」卡；名字里带写入、删除、执行等字样的仍按高风险处理。
+- 可信环境可设 `LARK_BOT_PLAN_GATE=off`，只关闭计划确认，逐操作审批仍生效。
 
 - 加 `global` 改所有没有单独设置的会话，`default` 让当前会话重新跟随全局。改动对运行中的任务立即生效。
 - `bypass` 下 agent 可以改动本机任何文件、执行任何命令，只在信任全部会话成员时使用。
@@ -80,31 +90,56 @@
 
 谁能用机器人：扫码的人是管理员；用现成的应用安装时，管理员是应用的所有者。`/invite user|group|admin <id>` 管理白名单；白名单非空时，消息、卡片和菜单都校验它。
 
-## 5. 模型
+## 5. agent 与模型
 
-`/provider`（管理员）添加服务商：输入名称，在卡片的密码框里粘贴 API key。机器人当场试一次；key 不对就让你重填，原来能用的 key 不受影响。还没有可用的默认模型时，自动改用这家最新的模型。再次选中已连接的服务商，可以换 key 或移除。
+`/agent` 打开卡片，列出支持的 agent：装好的点一下就换，没装的给出安装页面。文字写法是 `/agent use <agent>`、`/agent reset`、`/agent default <agent>`（管理员），名字是 `opencode`（Ultra Code 也是它）和 `dsh`。
 
-`/model` 打开卡片：选择、恢复默认、设默认（管理员）。文字写法是 `/model use <模型>`、`/model reset`、`/model default <模型>`，`<模型>` 可以是 `服务商/模型`，也可以只写模型名。
+- 换了 agent 从下一条消息起生效，聊天记录会带过去；正在执行的任务由原来的 agent 做完。
+- 优先级：会话选择 > 所在群的选择 > 默认。话题没有单独选过时跟随群。默认是第一次找到的已安装 agent。
+- 可执行文件不在 PATH 上时，用环境变量 `LARK_BOT_OPENCODE_COMMAND`、`LARK_BOT_DSH_COMMAND` 指定。
 
-优先级：会话选择 > 角色的模型 > 机器人默认 > agent 自己的默认。key 保存在 agent 自己的凭据库里；需要网页登录的服务商，在电脑上用 agent 登录。
+下面的服务商、key 和模型都是当前会话所用 agent 的，每个 agent 分开保存。
+
+- **管理卡片**：`/config`（或裸 `/providers`、`/provider`、`/model`、`/key`）打开同一张卡片，下拉直接换模型，下一条消息生效并保留上下文。模型很多时先列出一部分，用「查找模型」按名称找其余的。其他操作在同一张卡片里一步步完成，随时可取消，30 分钟无操作自动过期。
+- **添加服务商**：在「管理模型和密钥」下拉里选「添加服务商」，再从下拉里选一家，在安全表单里填密钥。常见的厂商排在前面，列不下的按名称查找；菜单里没有的，选「其他」并填接口地址。填完立即拉取模型列表，密钥被拒绝时当场说明。少数地址不提供模型列表，这时再选协议并填写模型 ID。
+- **新模型**：模型列表直接向各服务商拉取，厂商上新后就能选。拉取失败时显示上次的列表和时间。agent 还没有登记的新模型由管理员首次选用，之后所有人都能选；agent 暂时不支持的会撤回并说明。
+- `/model use <provider/model>` 切换当前会话的模型，也可以只写模型名；`/model reset` 恢复默认；`/model default <模型>` 写入 agent 的默认模型。
+- `/provider add <id> --api <协议> --base-url <地址> --model <模型>` 添加自定义服务商，协议是 `openai-completions`、`openai-responses` 或 `anthropic-messages`；`/provider update`、`/provider remove` 修改和删除。
+- `/model add|remove <provider> <modelId> [--input-modalities text,image]` 增删手动登记的模型。能否看图通常会自动识别，识别不了的用 `--input-modalities text,image` 声明。
+- `/key list|set|remove` 与 `/secret` 管理密钥。值只在安全表单里填，由机器人直接写进 agent 自己的凭据库，不进入聊天、提示词、日志和诊断包。表单内容仍经飞书 / Lark 传输，请在受信任的私聊里填。
+
+除换模型和查看外，其余写操作需要管理员。
+
+优先级：会话选择 > 角色的模型（当前 agent 有它时） > 设过的默认 > agent 自己的默认。key 保存在 agent 自己的凭据库里；需要网页登录的服务商，在电脑上用 agent 登录。
 
 ## 6. agent 能替你做的事
 
-agent 通过机器人的工具发消息到别的会话、问你问题、发文件、读取和修改设置，以及在本项目或其他项目另开话题。修改设置要不要先问你，由权限策略决定；仅管理员可用的命令仍然只认管理员。
+agent 通过机器人的工具发消息到别的会话、问你问题、请你批准计划、请你在安全表单里填密钥、发文件、读取和修改设置，以及在本项目或其他项目另开话题。修改设置要不要先问你，由权限策略决定；仅管理员可用的命令仍然只认管理员。
 
 文件只能来自当前项目目录、本会话的归档和机器人的日志，单个不超过 20 MiB，并且只发回当前会话。
 
 ## 7. 角色、通知与归档
 
 - `/role save <id> <名称> --persona <文案> [--model <模型>] [--tools <工具>] [--rules <规则>]` 定义角色，`/role set <id>` 用在当前会话。
-- `/notifications on` 让做完、出错、等审批时提醒你；`sinks=<渠道>` 同时推送到其他 IM。
-- `/channels add --qr <wechat|qq>` 扫码添加通知渠道；也可以手动添加 `telegram`、`wecom`、`wechat`、`qq`。这些渠道只推送。
+- `/notifications on [current|scope|chatId] [events=completed,failed,approval,urgent] [mentions=self,ou_x|none] [sinks=渠道1,渠道2] [remind=10]` 让做完、出错、等审批时提醒你。不写参数时事件全选、@ 你自己、审批等 10 分钟提醒一次。普通成员只能用当前会话，管理员可以选其他会话。`show` 查看，`off` 关闭。
+- `/channels add --qr <wechat|qq> [--id <id>] [--label <名称>]` 扫码添加通知渠道，扫码超时后改为手动填写。
+- `/channels add <telegram|wecom|wechat|qq> <名称> [--id <id>] --destination <目标> --secret <密钥>` 手动添加：
+
+  | 渠道 | `--destination` | `--secret` |
+  | --- | --- | --- |
+  | `telegram` | chat_id 或 `@handle` | Bot token |
+  | `wecom` | 群机器人 webhook key | 同一个 key |
+  | `wechat` | `<to_user_id>\|<context_token>` | iLink Bot token |
+  | `qq` | 目标群 openid | `<app_id>:<client_secret>` |
+
+- `/channels accept <类型> <id> <名称> <目标> <密钥>` 在扫码超时后补录；`/channels list`、`show`、`enable`、`disable`、`remove` 管理。凭据存在 `notification-channels.json`（0600），聊天里只显示打码值。这些渠道只推送。
+- `/replies set merge=5 batch=3 interval=10 dedupe=60` 合并最终回答：5 秒内做完的合成一条，每条最多 3 个任务，两条至少隔 10 秒；60 秒内同一人在同一项目重复发的任务会提示并跳过。范围：merge 0–300，batch 1–20，interval 与 dedupe 0–3600。
 - 每个会话保留最近 40 条对话，更早的自动归档为 Markdown 与 JSONL。`/archive` 立即导出并发到聊天。
 
 ## 8. 多个机器人
 
 ```bash
-npx lark-bot@latest bot add reviewer --model <服务商/模型>
+npx lark-bot@latest bot add reviewer
 npx lark-bot@latest bot list
 npx lark-bot@latest bot status reviewer
 npx lark-bot@latest bot remove reviewer
@@ -112,7 +147,7 @@ npx lark-bot@latest bot remove reviewer
 
 每个机器人有自己的飞书应用、会话和后台服务，共用同一份程序。同一个群里的机器人可以互相 @ 交接，连续 6 轮后停下等人说话。`bot remove` 保留会话数据。
 
-飞书里的 `/upgrade` 更新共用的程序并重启当前机器人，其他机器人各自重启后换新；`npx lark-bot@latest upgrade` 一次重启全部。
+`/upgrade` 与 `npx lark-bot@latest upgrade --restart` 都更新共用的程序，并重启本机所有在后台运行的机器人。守护只看守一个机器人，默认是 `default`；其他机器人由各自的后台服务重启。
 
 ## 9. 飞书应用权限
 
@@ -132,6 +167,30 @@ npx lark-bot@latest bot remove reviewer
 
 ## 10. 环境变量
 
-运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*`、`PATH` 和 `HOME` 存进后台服务的环境快照。其他变量不进快照：agent 的密钥要存在它自己的登录信息里，只写在终端环境里的，后台服务读不到。
+运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*`、`PATH` 和 `HOME` 存进后台服务的环境快照。agent 需要的变量也一起存：OpenCode 的配置位置、配置文件里用 `{env:…}` 引用的变量，以及以 `_API_KEY` 结尾的变量。换了 key 之后重新运行 `service install`。应用的 App ID 和 App Secret 只存在 `~/.lark-bot` 的配置文件里。
 
 完整清单与默认值见 [`.env.example`](../.env.example)。
+
+## 11. 机器人没有回应时
+
+`setup` 默认装一个守护。它是单独的进程，平时不出声；机器人停止响应后，它先试着重启，起不来就接管飞书。这时给机器人发消息，会收到「守护已接管」的说明，管理员可以用：
+
+| 命令 | 作用 |
+| --- | --- |
+| `/safemode` | 启动安全模式：agent 不加载任何插件，直接说要修什么 |
+| `/safemode status` | 机器人、守护与安全模式的状态 |
+| `/safemode plugins` | 列出 agent 装了哪些扩展 |
+| `/safemode stop` | 停止正在做的任务，也可以点卡片上的停止 |
+| `/safemode exit` | 退出安全模式，重启机器人 |
+
+安全模式里 agent 要执行命令或改文件时照样发审批卡。同一个会话一次只做一件事。机器人恢复后，守护自动退回，不用做别的。用 `service stop` 停掉的机器人不会被拉起来。
+
+在电脑上：
+
+```bash
+npx lark-bot@latest guardian status
+npx lark-bot@latest guardian install --profile default
+npx lark-bot@latest guardian uninstall
+```
+
+更新后出问题，运行 `npx lark-bot@latest upgrade --rollback --restart` 回到上一版。

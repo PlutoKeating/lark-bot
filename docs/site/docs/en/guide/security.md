@@ -18,7 +18,7 @@ Send “menu” and pick Permissions under More. You can change this conversatio
 | Always deny | Does not do it |
 | Bypass all permissions | Goes ahead, with no limits at all |
 
-Reading files and searching code never asks. What your own OpenCode configuration forbids stays forbidden, except under “Bypass all permissions”.
+Reading files and searching code never asks. What the agent’s own configuration forbids stays forbidden, except under “Bypass all permissions”.
 
 The agent follows the same setting when it changes the bot’s settings. Ask every time: it sends a card first. Auto-allow: it changes them directly, except permissions, the allowlist and notification channels, which still need your approval. Bypass: it never asks. Always deny: it can’t change anything. Settings reserved for admins still need an admin.
 

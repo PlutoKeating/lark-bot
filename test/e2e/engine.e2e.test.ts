@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,11 +7,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startBridgeEngine, type BridgeEngine } from '../../src/cli/commands/run.js';
 import { loadRuntimeEnv } from '../../src/config/env.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
+import { useDshHome } from '../fixtures/dsh-home.js';
 import { useOpenCodeHome } from '../fixtures/opencode-home.js';
 
 type Handler = (event: unknown) => Promise<unknown>;
 
-/** A chat message to the whole bot: engine, tools and the real `opencode`; only Feishu and the model are stand-ins. */
+/** A chat message to the whole bot: engine, tools, the real `opencode` and the real `dsh`; only Feishu and the model are stand-ins. */
 describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', () => {
   let root: string;
   let model: FakeModel;
@@ -56,27 +58,44 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     if (found === undefined) throw new Error(`"${text}" is not in the chat:\n${shown.slice(since).join('\n').slice(-3_000)}`);
     return found;
   }, { timeout: 20_000, interval: 50 });
-  /** Press the button of the latest card whose value matches. */
-  const press = async (card: string, matches: (value: Record<string, unknown>) => boolean, formValue?: Record<string, string>): Promise<void> => {
-    const values: Array<Record<string, unknown>> = [];
+  const nodesOf = (card: string): Array<Record<string, unknown>> => {
+    const nodes: Array<Record<string, unknown>> = [];
     JSON.parse(card, (_key, node: unknown) => {
-      if (node && typeof node === 'object' && 'cmd' in node) values.push(node as Record<string, unknown>);
+      if (node && typeof node === 'object') nodes.push(node as Record<string, unknown>);
       return node;
     });
+    return nodes;
+  };
+  const act = (action: object) => handlers.cardAction!({ chatId: 'oc_private', messageId: 'om_card', operator: { openId: 'ou_owner' }, action });
+  /** Press the button of the card whose value matches. */
+  const press = async (card: string, matches: (value: Record<string, unknown>) => boolean, formValue?: Record<string, string>): Promise<void> => {
+    const values = nodesOf(card).filter((node) => 'cmd' in node);
     const value = values.find(matches);
     if (value === undefined) throw new Error(`no such button: ${JSON.stringify(values)}`);
-    await handlers.cardAction!({ chatId: 'oc_private', messageId: 'om_card', operator: { openId: 'ou_owner' }, action: { value, formValue } });
+    await act({ value, formValue });
+  };
+  /** Pick the entry of a dropdown that a person reads as `label`. */
+  const choose = async (card: string, label: string): Promise<void> => {
+    for (const menu of nodesOf(card).filter(({ tag }) => tag === 'select_static')) {
+      const found = (menu.options as Array<{ value: string }>).find((option) => JSON.stringify(option).includes(`"${label}"`));
+      if (!found) continue;
+      const value = nodesOf(JSON.stringify(menu)).find((node) => 'cmd' in node);
+      await act({ tag: 'select_static', option: found.value, value });
+      return;
+    }
+    throw new Error(`no dropdown offers "${label}"`);
   };
 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'lark-bot-engine-'));
     model = await startFakeModel();
-    await Promise.all([mkdir(join(root, 'project')), useOpenCodeHome(root, model.url)]);
+    await Promise.all([mkdir(join(root, 'project')), useOpenCodeHome(root, model.url), useDshHome(root, model.url)]);
     await writeFile(join(root, 'project', 'report.txt'), 'all good');
     engine = await startBridgeEngine({
       env: loadRuntimeEnv({
         LARK_BOT_HOME: join(root, 'bot'), LARK_BOT_APP_ID: 'cli_test', LARK_BOT_APP_SECRET: 'secret',
-        LARK_BOT_WORKSPACE: join(root, 'project'), LARK_BOT_AGENT_COMMAND: process.env.LARK_BOT_OPENCODE ?? 'opencode',
+        LARK_BOT_WORKSPACE: join(root, 'project'), LARK_BOT_OPENCODE_COMMAND: process.env.LARK_BOT_OPENCODE_COMMAND ?? 'opencode',
+        LARK_BOT_DSH_COMMAND: process.env.LARK_BOT_DSH_COMMAND ?? 'dsh',
       }),
       profileName: 'default',
       allowOnboarding: false,
@@ -91,20 +110,22 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     await rm(root, { recursive: true, force: true });
   });
 
-  it('connects a provider with a key from the chat and starts using its newest model', async () => {
+  it('adds a provider from the menus of the card with nothing but a key, and talks to its model', async () => {
     const since = shown.length;
-    await say('/provider');
-    const isAction = (action: string) => (value: Record<string, unknown>) => value.cmd === 'provider' && value.action === action;
-    await press(await appears('"action":"find"', since), isAction('find'), { answer: 'deepseek' });
-    const form = await appears('"action":"save"', since);
-    await press(form, isAction('save'), { key: 'wrong-key' });
-    await appears('不认这个 key', since);
-    await press(form, isAction('save'), { key: 'right-key' });
-    await appears('DeepSeek 已连接', since);
-    expect(shown.join('\n')).not.toMatch(/wrong-key|right-key/u);
+    await say('/config');
+    await choose(await appears('添加服务商', since), '添加服务商');
+    await choose(await appears('用哪家的模型？', since), 'DeepSeek');
+    const form = await appears('"cmd":"secret-submit"', since);
+    await press(form, (value) => value.cmd === 'secret-submit', { secret: 'right-key' });
+    await appears('已添加 DeepSeek', since);
+    expect(shown.join('\n')).not.toContain('right-key');
+
+    const again = shown.length;
+    await say('/model');
+    await choose(await appears('切换模型', again), 'brand-new');
     const asked = model.keys.length;
     await say('use it');
-    await appears('tok0 tok1 tok2', since);
+    await appears('tok0 tok1 tok2', again);
     expect(model.keys.slice(asked)).toContain('Bearer right-key');
     expect(model.keys.slice(asked)).not.toContain('Bearer x');
   }, 60_000);
@@ -116,15 +137,25 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     expect(model.seen.some((text) => text.includes('hello there'))).toBe(true);
   }, 30_000);
 
-  it('asks in the chat before a command runs, and runs it once allowed', async () => {
+  it('holds a command until its plan and then the command itself were approved in the chat', async () => {
+    const command = 'CALL shell {"command":"echo made > made.txt && cat made.txt","description":"write"} END';
     const since = shown.length;
-    await say('CALL shell {"command":"echo made > made.txt && cat made.txt","description":"write"} END');
-    const card = await appears('"cmd":"approve"', since);
-    expect(card).toContain('made.txt');
-    const answered = model.seen.length;
-    await press(card, (value) => value.cmd === 'approve' && value.outcome === 'allow');
-    await vi.waitFor(() => expect(model.seen.slice(answered).join('\n')).toContain('made'), { timeout: 15_000 });
+    await say(command);
     await appears('tok0 tok1 tok2', since);
+    expect(model.seen.at(-1)).toContain('[policy-denial layer=plan-gate]');
+    expect(existsSync(join(root, 'project', 'made.txt'))).toBe(false);
+
+    const again = shown.length;
+    await say(`CALL lark_request_plan_approval {"task":"Make a file","summary":"Creates made.txt","plan":"1. write made.txt"} END THEN ${command}`);
+    const card = await appears('"cmd":"plan-submit"', again);
+    expect(card).toContain('Creates made.txt');
+    await press(card, (value) => value.cmd === 'plan-submit' && value.decision === 'approved');
+    const approval = await appears('"cmd":"approve"', again);
+    expect(approval).toContain('made.txt');
+    expect(existsSync(join(root, 'project', 'made.txt'))).toBe(false);
+    await press(approval, (value) => value.cmd === 'approve' && value.outcome === 'allow');
+    await vi.waitFor(() => expect(existsSync(join(root, 'project', 'made.txt'))).toBe(true), { timeout: 15_000 });
+    await appears('tok0 tok1 tok2', again);
   }, 40_000);
 
   it('sends a file with a tool of the bridge', async () => {
@@ -144,4 +175,34 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     await vi.waitFor(() => expect(model.seen.some((text) => text.includes('User answered') && text.includes('Blue'))).toBe(true), { timeout: 15_000 });
     await appears('tok0 tok1 tok2', since);
   }, 40_000);
+
+  it('lets another agent go on in the same chat, with the same approvals, and returns to the first', async () => {
+    // What is handed over holds everything said so far, and the model follows every CALL it reads.
+    const before = shown.length;
+    await say('/new');
+    await say('the word is heron');
+    await appears('tok0 tok1 tok2', before);
+    const since = shown.length;
+    await say('/agent use dsh');
+    await appears('DeepSeek Harness', since);
+    await say(`CALL lark_request_plan_approval {"task":"Make another","summary":"Creates second.txt","plan":"1. write it"} END THEN CALL bash {"command":"echo two > second.txt","description":"write"} END`);
+    const plan = await appears('"cmd":"plan-submit"', since);
+    // The new agent knows what was said to the one before, and the rules of the bot.
+    expect(model.systems.at(-1)).toContain('lark_request_plan_approval');
+    expect(model.seen.some((text) => text.includes('the word is heron') && text.includes('Make another'))).toBe(true);
+    await press(plan, (value) => value.cmd === 'plan-submit' && value.decision === 'approved');
+    const approval = await appears('"cmd":"approve"', since);
+    expect(approval).toContain('second.txt');
+    await press(approval, (value) => value.cmd === 'approve' && value.outcome === 'allow');
+    await vi.waitFor(() => expect(existsSync(join(root, 'project', 'second.txt'))).toBe(true), { timeout: 15_000 });
+    await appears('tok0 tok1 tok2', since);
+
+    await say('/agent use opencode');
+    await say('back again');
+    await vi.waitFor(() => {
+      expect(model.offered.at(-1)).toContain('shell');
+      expect(model.seen.some((text) => text.includes('Make another') && text.includes('back again'))).toBe(true);
+    }, { timeout: 20_000 });
+    await say('/stop');
+  }, 90_000);
 });

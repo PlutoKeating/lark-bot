@@ -6,13 +6,13 @@
 
 ## 这个仓库是什么
 
-把飞书 / Lark 变成所有 coding agent 的界面：一个独立的机器人进程，跑在用户自己的电脑上，在手机、群聊、话题里指挥本机的 agent。首个接入的 agent 是 OpenCode。源自 dsh-lark-bot 0.24.0，是全新产品，没有历史用户，不写兼容旧版的代码。
+把飞书 / Lark 变成所有 agent 的界面：一个独立的机器人进程，跑在用户自己的电脑上，在手机、群聊、话题里指挥本机的 agent，agent 只当后端。目标是兼容所有 coding agent 与 working agent，现已接入 OpenCode（含 Ultra Code）与 dsh。源自 dsh-lark-bot 0.24.0，是全新产品，没有历史用户，不写兼容旧版的代码。
 
 ## 命令
 
 - 安装：`pnpm install --frozen-lockfile`（pnpm 10.33.0，Node `^24.22.3 || >=26.13.1`）；用户侧是 `npx lark-bot@latest setup`
 - 验证：`pnpm typecheck && pnpm test && pnpm build`（CI 同款）；全量 `pnpm ci:local`
-- 端到端：`LARK_BOT_E2E=1 pnpm vitest run test/e2e`，需要本机装有 `opencode`，用假模型
+- 真实 agent 测试：`LARK_BOT_E2E=1 pnpm vitest run test/contract test/e2e`，需要本机装有 `opencode` 与 `dsh`，用假模型，不联网；其中 `runtime.e2e` 用真实进程跑 `dist/`，先 `pnpm build`
 - 本地运行：`pnpm dev`（tsup watch）；`LARK_BOT_HOME=<临时目录> node bin/lark-bot.mjs start`
 - 本地包试装：`LARK_BOT_SETUP_PACKAGE=<tgz 路径> node bin/lark-bot.mjs setup`
 
@@ -33,15 +33,16 @@
 
 - 架构：`docs/ARCHITECTURE.md`；设计决定：`docs/design/`
 - 快速开始：`docs/QUICK_START.md`；全量命令：`docs/MANUAL.md`
-- 命令行、本地文件与适配器契约：`docs/API.md`
+- 命令行、本地文件与适配器契约：`docs/API.md`；接入新的 agent：`docs/ADAPTERS.md`
 
 ## 本地硬约束
 
+- 新 agent 只加 `src/adapters/<id>/`、登记表一行、测试与支持列表；通过 `test/contract/` 才能写成已支持。
 - `src/bridge/`、`src/card/`、`src/commands/` 不出现按 agent 名字分支的代码；可选能力看适配器是否实现了对应方法。
 - 密钥归 agent 保存；飞书里填的 key 只经过 `AgentAdapter.services`，不落盘、不写日志、不回显。
 - 卡片：同一行最多一个按钮；不显示内部标识；次要文字从少。按钮与分栏只在 `src/card/kit.ts` 构造。
 - 卡片与命令文案中英成对；`/help` 是命令权威清单，加减命令要同步 `docs/MANUAL.md`。
-- 测试里涉及系统服务、npm 和更新的一律注入替身，不碰真实的服务与 `~/.lark-bot`。
+- 测试里涉及系统服务、npm 和更新的一律注入替身，不碰真实的服务与 `~/.lark-bot`；`test/global-setup.ts` 另把 HOME 换成临时目录并断开用户级 systemd。
 - 不提交 `.env`、`dist/`、`node_modules/`、`reference/` 下的克隆、仓库根目录的 `.*.tmp`。
 
 ## 谁能授权

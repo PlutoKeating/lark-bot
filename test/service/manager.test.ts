@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveAppPaths } from '../../src/config/app-paths.js';
+import { ownPackageInfo } from '../../src/platform/own-package.js';
 import { ServiceManager } from '../../src/service/manager.js';
 import type {
   ServiceController,
@@ -90,7 +91,7 @@ describe('ServiceManager', () => {
     const manager = new ServiceManager({
       profile: 'default',
       paths: resolveAppPaths(root),
-      env: { LARK_BOT_APP_SECRET: 'sk-secret' },
+      env: { LARK_BOT_APP_SECRET: 'sk-secret', LARK_BOT_RETENTION_MSGS: '7' },
       controller,
     });
 
@@ -104,15 +105,37 @@ describe('ServiceManager', () => {
         envFile: join(root, 'service', 'default.env'),
       });
       const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
-      expect(envFile).toContain('LARK_BOT_APP_SECRET="sk-secret"');
+      expect(envFile).toContain('LARK_BOT_RETENTION_MSGS="7"');
+      // It lives in the configuration, where it can be changed.
+      expect(envFile).not.toContain('sk-secret');
       const metadata = JSON.parse(
         await readFile(join(root, 'service', 'default.json'), 'utf8'),
       ) as { profile: string; platform: string; version: string };
       expect(metadata).toMatchObject({
         profile: 'default',
         platform: 'linux-systemd',
+        version: ownPackageInfo().version,
       });
       expect((await stat(join(root, 'service', 'default.json'))).mode & 0o777).toBe(0o600);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the key of a provider when the terminal that restarts the service does not have it', async () => {
+    const root = await installedHome();
+    const envFile = join(root, 'service', 'default.env');
+    const managerWith = (env: NodeJS.ProcessEnv): ServiceManager => new ServiceManager({
+      profile: 'default', paths: resolveAppPaths(root), env: { HOME: root, ...env }, controller: new FakeController(),
+    });
+    try {
+      await managerWith({ ACME_API_KEY: 'key' }).install();
+      // What 0.1.0 wrote there must not come back either.
+      await writeFile(envFile, `${await readFile(envFile, 'utf8')}LARK_BOT_APP_SECRET="old"\n`);
+      await managerWith({}).install();
+      const text = await readFile(envFile, 'utf8');
+      expect(text).toContain('ACME_API_KEY="key"');
+      expect(text).not.toContain('LARK_BOT_APP_SECRET');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -200,14 +223,14 @@ describe('ServiceManager', () => {
     const root = await installedHome();
     const paths = resolveAppPaths(root);
     await mkdir(paths.serviceDir, { recursive: true });
-    await writeFile(paths.serviceEnvFile('default'), 'LARK_BOT_AGENT="opencode"\nLARK_BOT_MODEL="saved-model"\n');
+    await writeFile(paths.serviceEnvFile('default'), 'LARK_BOT_OPENCODE_COMMAND="/opt/opencode"\nLARK_BOT_REPLY_LANG="zh"\n');
     try {
       await new ServiceManager({
         paths, env: { LARK_BOT_TENANT: 'lark' }, controller: new FakeController(),
       }).install();
       const envFile = await readFile(paths.serviceEnvFile('default'), 'utf8');
-      expect(envFile).toContain('LARK_BOT_AGENT="opencode"');
-      expect(envFile).toContain('LARK_BOT_MODEL="saved-model"');
+      expect(envFile).toContain('LARK_BOT_OPENCODE_COMMAND="/opt/opencode"');
+      expect(envFile).toContain('LARK_BOT_REPLY_LANG="zh"');
       expect(envFile).toContain('LARK_BOT_TENANT="lark"');
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -243,18 +266,100 @@ describe('ServiceManager', () => {
     }
   });
 
-  it('restarts after an update only what is installed and was not stopped', async () => {
+  it('refuses to install over an unmanaged foreground profile process', async () => {
+    const root = await installedHome();
+    const manager = new ServiceManager({
+      paths: resolveAppPaths(root),
+      controller: new FakeController(),
+      findProcess: async () => ({ pid: 4242, cmdline: 'node cli.js start --profile default' }),
+    });
+    try {
+      await expect(manager.install()).rejects.toThrow(/pid 4242/);
+      expect(await manager.readMetadata()).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('takes along the variables the agents depend on, and nothing else of the shell', async () => {
+    const root = await installedHome();
+    const manager = new ServiceManager({
+      paths: resolveAppPaths(root),
+      env: { OPENCODE_CONFIG: '/team/opencode.json', ANTHROPIC_API_KEY: 'provider-secret', UNRELATED: 'ignored' },
+      controller: new FakeController(),
+    });
+    try {
+      await manager.install();
+      const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
+      expect(envFile).toContain('OPENCODE_CONFIG="/team/opencode.json"');
+      expect(envFile).toContain('ANTHROPIC_API_KEY="provider-secret"');
+      expect(envFile).not.toContain('UNRELATED');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('restarts for the guardian only what is installed and was not stopped', async () => {
     const root = await installedHome();
     const controller = new FakeController();
     const manager = new ServiceManager({ paths: resolveAppPaths(root), env: {}, controller });
     try {
-      expect(await manager.restartIfWanted()).toBeUndefined();
+      expect(await manager.restartManaged()).toEqual({ installed: false, suppressed: false });
       await manager.install();
-      expect(await manager.restartIfWanted()).toMatchObject({ state: 'running' });
+      expect(await manager.restartManaged()).toMatchObject({ installed: true, suppressed: false, status: { state: 'running' } });
       await manager.stop();
-      expect(await manager.restartIfWanted()).toBeUndefined();
+      expect(await manager.restartManaged()).toEqual({ installed: true, suppressed: true });
       expect(controller.calls.filter((call) => call === 'restart:default')).toHaveLength(1);
+      expect(await manager.restartManaged({ respectIntent: false })).toMatchObject({ suppressed: false, status: { state: 'running' } });
+      await manager.uninstall();
+      expect(await manager.restartManaged()).toEqual({ installed: false, suppressed: true });
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the platform that installed the service', async () => {
+    const root = await installedHome();
+    const paths = resolveAppPaths(root);
+    await mkdir(paths.serviceDir, { recursive: true });
+    try {
+      for (const platform of ['linux-systemd', 'linux-portable', 'darwin-launchd', 'win32-task']) {
+        await writeFile(paths.serviceMetadataFile('default'), JSON.stringify({ profile: 'default', platform }));
+        expect((await new ServiceManager({ paths }).resolveController()).platform).toBe(platform);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('cannot race an intent-aware guardian restart past an in-flight stop', async () => {
+    const root = await installedHome();
+    const controller = new FakeController();
+    const manager = new ServiceManager({
+      paths: resolveAppPaths(root),
+      controller,
+    });
+    let entered!: () => void;
+    let release!: () => void;
+    const stopEntered = new Promise<void>((resolve) => { entered = resolve; });
+    const stopBlocked = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      await manager.install();
+      const originalStop = controller.stop.bind(controller);
+      controller.stop = vi.fn().mockImplementation(async (spec: ServiceSpec) => {
+        entered();
+        await stopBlocked;
+        await originalStop(spec);
+      });
+      const stopping = manager.stop();
+      await stopEntered;
+      await expect(manager.restartManaged()).rejects.toThrow(/生命周期操作正在执行/);
+      release();
+      await stopping;
+      expect(await manager.readIntent()).toMatchObject({ desiredState: 'stopped' });
+      expect(controller.calls).not.toContain('restart:default');
+    } finally {
+      release?.();
       await rm(root, { recursive: true, force: true });
     }
   });

@@ -13,7 +13,7 @@ import {
 } from './kit.js';
 
 export const CONSOLE_PAGES = [
-  'home', 'permission', 'permission-global', 'settings', 'advanced', 'projects', 'session', 'role', 'maintenance',
+  'home', 'agent', 'agent-global', 'permission', 'permission-global', 'settings', 'advanced', 'projects', 'session', 'role', 'maintenance',
 ] as const;
 export type ConsolePage = (typeof CONSOLE_PAGES)[number];
 
@@ -22,6 +22,12 @@ export interface ConsoleCardInput {
   scope: string;
   group: boolean;
   cwd: string;
+  agents: {
+    all: ReadonlyArray<{ id: string; name: string; homepage: string; ok: boolean }>;
+    current: string;
+    inherits: boolean;
+    default: string;
+  };
   /** Undefined when the agent decides. */
   model: string | undefined;
   running: number;
@@ -59,6 +65,7 @@ export const PERMISSION_NAMES: Record<PermissionPolicy, { zh: string; en: string
 
 const WAITING_NAMES: Record<WaitingFor, { zh: string; en: string }> = {
   approval: { zh: '等你允许', en: 'needs your approval' },
+  plan: { zh: '等你确认计划', en: 'plan needs approval' },
   question: { zh: '等你回答', en: 'needs an answer' },
 };
 
@@ -111,6 +118,14 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
     );
     const back = button(t('← 返回', '← Back'), go('home'), { type: 'text' });
 
+    const agentName = (id: string): string => input.agents.all.find((agent) => agent.id === id)?.name ?? id;
+    const agentChoices = (action: 'use' | 'default', current: string): object[] =>
+      input.agents.all.map(({ id, name, homepage, ok }) => {
+        if (!ok) return link(t(`安装 ${name}`, `Install ${name}`), homepage);
+        const selected = id === current;
+        return button(`${selected ? '✓ ' : ''}${name}`, run({ line: `/agent ${action} ${id}`, quiet: true }), selected ? { type: 'primary' } : {});
+      });
+
     const permissionChoices = (target: '' | ' global', current: PermissionPolicy): object[] =>
       (Object.keys(PERMISSION_NAMES) as PermissionPolicy[]).map((policy) => {
         const selected = policy === current;
@@ -122,7 +137,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
                   title: t('全部放行？', 'Bypass all permissions?'),
                   text: t(
                     '所有命令会直接执行：不再确认计划、不再审批工具、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上做任何事。',
-                    'Every command will run directly: no tool approval, no file sandbox. Anyone who can message the bot can make it do anything on this host.',
+                    'Every command will run directly: no plan approval, no tool approval, no file sandbox. Anyone who can message the bot can make it do anything on this host.',
                   ),
                 },
               }
@@ -140,6 +155,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
       value: { cmd: 'console', version, menu: true, page: 'home', scope: input.scope },
       options: [
         ...first,
+        ['agent', t('换 agent', 'Agent')],
         ['permission', t('权限', 'Permissions')],
         ['settings', t('设置', 'Settings')],
         ['session', t('会话与归档', 'Sessions and archives')],
@@ -173,6 +189,26 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
           button(t('打开项目', 'Open a project'), go('projects')),
           button(t('切换模型', 'Switch model'), run({ line: '/config' })),
           more(),
+        ],
+      },
+      agent: {
+        title: t('谁来做 · 这个会话', 'Agent · this conversation'),
+        elements: () => [
+          ...agentChoices('use', input.agents.current),
+          ...(input.agents.inherits ? [] : [button(t('跟随默认', 'Follow the default'), run({ line: '/agent reset', quiet: true }))]),
+          button(
+            t(`默认：${agentName(input.agents.default)}`, `Default: ${agentName(input.agents.default)}`),
+            go('agent-global'),
+            { type: 'text' },
+          ),
+          back,
+        ],
+      },
+      'agent-global': {
+        title: t('谁来做 · 默认', 'Agent · default'),
+        elements: () => [
+          ...agentChoices('default', input.agents.default),
+          button(t('← 返回', '← Back'), go('agent'), { type: 'text' }),
         ],
       },
       permission: {
@@ -303,6 +339,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
     const waiting = input.page === 'home' && input.overview?.some(({ state }) => state === 'waiting');
     const subtitle = input.overview ? (bypass ? t('全部放行', 'Permissions bypassed') : undefined) : [
       input.running > 0 ? t(`${input.running} 个任务进行中`, `${input.running} running`) : t('空闲', 'Idle'),
+      ...(input.agents.all.filter(({ ok }) => ok).length > 1 ? [agentName(input.agents.current)] : []),
       ...(input.model === undefined ? [] : [shortPath(input.model)]),
       ...(bypass ? [t('全部放行', 'Permissions bypassed')] : []),
     ].join(' · ');

@@ -1,11 +1,10 @@
-import { modelsOf } from '../fixtures/agent.js';
+import { withAgent } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessManager } from '../../src/config/access-manager.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
 import { tryHandleCommand, type CommandContext } from '../../src/commands/index.js';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
-import { ModelStore } from '../../src/bot/model-store.js';
 import { WizardStore } from '../../src/bot/wizard-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
@@ -30,7 +29,7 @@ async function makeContext(overrides: Partial<CommandContext> = {}): Promise<Com
     messageId: 'msg-1',
     threadId: undefined,
     chatMode: 'p2p',
-    sessions: new SessionStore(':memory:', 'test'),
+    sessions: new SessionStore(':memory:'),
     workspaces: new WorkspaceStore(':memory:'),
     activeRuns: new ActiveRuns(),
     runPolicies: new RunPolicyStore(),
@@ -50,11 +49,10 @@ async function makeContext(overrides: Partial<CommandContext> = {}): Promise<Com
     approvals: undefined,
     questions: undefined,
     densityStore: undefined,
-    models: new ModelStore(),
+    ...withAgent(),
     wizardStore: new WizardStore(),
-    modelDirectory: modelsOf(),
     defaultRunTimeoutMs: 300_000,
-    resolveDefaultModel: async () => 'alpha/fast', setDefaultModel: async () => {}, chosenDefaultModel: () => undefined,
+    resolveDefaultModel: async () => 'alpha/fast',
     senderId: 'ou_admin',
     accessManager: new RealAccessManager(configStore, 'default'),
     channel: {

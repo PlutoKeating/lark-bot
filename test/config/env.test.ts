@@ -7,15 +7,21 @@ describe('loadRuntimeEnv', () => {
 
     expect(env.home.endsWith('.lark-bot')).toBe(true);
     expect(env.tenant).toBe('feishu');
-    expect(env.agent).toBe('opencode');
-    expect(env.agentCommand).toBeUndefined();
-    expect(env.model).toBeUndefined();
+    expect(env.agentCommands).toEqual({});
+    expect(env.planGate).toBe(true);
+    expect(loadRuntimeEnv({ LARK_BOT_PLAN_GATE: 'off' }).planGate).toBe(false);
     expect(env.runTimeoutMs).toBe(300_000);
     expect(env.stopGraceMs).toBe(5_000);
     expect(env.groupNoAt).toBe(false);
     expect(env.botHandoffMax).toBe(6);
     expect(env.notificationDefault).toBe('off');
     expect(env.permissionDefault).toBe('ask');
+    expect(env.heartbeatMs).toBe(5_000);
+    expect(env.guardianDisabled).toBe(false);
+    expect(env.guardianProfile).toBe('default');
+    expect(env.guardianPollMs).toBe(2_000);
+    expect(env.guardianStaleMs).toBe(15_000);
+    expect(env.guardianEngineDeadMs).toBe(120_000);
   });
 
   it('parses the defaults for concurrency and notifications', () => {
@@ -30,18 +36,17 @@ describe('loadRuntimeEnv', () => {
     );
   });
 
-  it('parses the agent, the model and the tenant', () => {
+  it('parses the executables of agents and the tenant', () => {
     const env = loadRuntimeEnv({
       LARK_BOT_TENANT: 'lark',
-      LARK_BOT_AGENT: 'opencode',
-      LARK_BOT_AGENT_COMMAND: '/opt/opencode',
-      LARK_BOT_MODEL: 'vendor/model-a',
+      LARK_BOT_OPENCODE_COMMAND: '/opt/opencode',
+      LARK_BOT_UNKNOWN_COMMAND: '/opt/unknown',
       LARK_BOT_RUN_TIMEOUT_MS: '120000',
       LARK_BOT_STOP_GRACE_MS: '2000',
     });
 
     expect(env.tenant).toBe('lark');
-    expect(env).toMatchObject({ agent: 'opencode', agentCommand: '/opt/opencode', model: 'vendor/model-a' });
+    expect(env).toMatchObject({ agentCommands: { opencode: '/opt/opencode' } });
     expect(env.runTimeoutMs).toBe(120_000);
     expect(env.stopGraceMs).toBe(2_000);
   });
@@ -56,6 +61,30 @@ describe('loadRuntimeEnv', () => {
     expect(() => loadRuntimeEnv({ LARK_BOT_STOP_GRACE_MS: 'invalid' })).toThrow(
       /LARK_BOT_STOP_GRACE_MS/,
     );
+    expect(() => loadRuntimeEnv({ LARK_BOT_GUARDIAN_POLL_MS: '0' })).toThrow(
+      /LARK_BOT_GUARDIAN_POLL_MS/,
+    );
+  });
+
+  it('parses guardian tuning variables', () => {
+    const env = loadRuntimeEnv({
+      LARK_BOT_GUARDIAN_DISABLED: '1',
+      LARK_BOT_GUARDIAN_PROFILE: 'demo',
+      LARK_BOT_GUARDIAN_POLL_MS: '3000',
+      LARK_BOT_GUARDIAN_STALE_MS: '20000',
+      LARK_BOT_GUARDIAN_ENGINE_DEAD_MS: '180000',
+      LARK_BOT_GUARDIAN_SAFE_TIMEOUT_MS: '60000',
+      LARK_BOT_GUARDIAN_CARD_DENSITY: 'compact',
+      LARK_BOT_HEARTBEAT_MS: '10000',
+    });
+    expect(env.guardianDisabled).toBe(true);
+    expect(env.guardianProfile).toBe('demo');
+    expect(env.guardianPollMs).toBe(3_000);
+    expect(env.guardianStaleMs).toBe(20_000);
+    expect(env.guardianEngineDeadMs).toBe(180_000);
+    expect(env.guardianSafeTimeoutMs).toBe(60_000);
+    expect(env.guardianCardDensity).toBe('compact');
+    expect(env.heartbeatMs).toBe(10_000);
   });
 
   it('listens without a mention outside project groups only on request', () => {

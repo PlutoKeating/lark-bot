@@ -3,7 +3,8 @@ import { bilingualMarkdown, localizedCard } from '../../src/card/i18n.js';
 import { renderQuestionCard } from '../../src/card/question-card.js';
 import { renderStatusCard } from '../../src/card/status-card.js';
 import { renderApprovalCard } from '../../src/card/approval-card.js';
-import { renderModelCard } from '../../src/card/model-cards.js';
+import { renderPlanApprovalCard } from '../../src/card/plan-approval-card.js';
+import { configEnglish, renderConfigHubCard } from '../../src/card/config-cards.js';
 
 describe('card i18n', () => {
   it('renders one Card 2.0 payload with per-viewer Chinese and English bodies', () => {
@@ -70,7 +71,10 @@ describe('card i18n', () => {
     }
   });
 
-  it('translates only its own words and preserves dynamic values', () => {
+  it('translates only fixed config chrome and preserves dynamic values', () => {
+    expect(configEnglish('Provider：`显示名称`')).toBe('Provider: `显示名称`');
+    expect(configEnglish('显示名称')).toBe('Display name');
+
     const card = renderQuestionCard({
       task: { cwd: '/repo' }, id: 'q-dynamic', kind: 'single', question: '选哪个？', options: ['保持原样'],
     }) as Record<string, any>;
@@ -89,7 +93,7 @@ describe('card i18n', () => {
     const cards = [
       renderStatusCard({
         scope: 'chat-1', isolation: 'group', directory: '/repo', model: 'm', running: 0, queued: 0,
-        pending: { approvals: 0, questions: 0 }, permission: 'ask',
+        pending: { approvals: 0, questions: 0, plans: 0 }, permission: 'ask',
       }),
       renderQuestionCard({ task: { cwd: '/repo' }, id: 'q1', kind: 'text', question: 'Keep this?' }),
       renderApprovalCard({
@@ -98,7 +102,8 @@ describe('card i18n', () => {
           { optionId: 'no', name: '拒绝', kind: 'reject_once' },
         ],
       }),
-      renderModelCard({ providers: [], current: undefined, currentName: 'm', defaultModel: undefined, canConnect: true }),
+      renderPlanApprovalCard({ task: { cwd: '/repo' }, summary: 's', id: 'p1', actionScope: 'chat-1' }),
+      renderConfigHubCard({ providers: [], defaultSelection: undefined, currentModel: 'm', currentSelection: 'p/m' }),
     ] as Array<Record<string, any>>;
 
     for (const card of cards) {

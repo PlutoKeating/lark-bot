@@ -11,11 +11,13 @@ export interface StatusCardInput {
   /** Working directory, with the home directory written as `~`. */
   directory: string;
   branch?: string;
+  /** Named only where there is a choice. */
+  agent?: string;
   provider?: string;
   model: string;
   running: number;
   queued: number;
-  pending: { approvals: number; questions: number };
+  pending: { approvals: number; questions: number; plans: number };
   /** Share of the context window in use, 0–100; absent until the first answer. */
   contextPercent?: number;
   permission: PermissionPolicy;
@@ -28,6 +30,7 @@ function headline({ pending, running }: StatusCardInput, zh: boolean): string {
   const waiting = [
     ...count(pending.approvals, '审批', 'approval'),
     ...count(pending.questions, '提问', 'question'),
+    ...count(pending.plans, '计划', 'plan'),
   ];
   if (waiting.length > 0) return zh ? `👉 等你处理：${waiting.join('、')}` : `👉 Waiting for you: ${waiting.join(', ')}`;
   if (running > 0) return zh ? `⏳ ${running} 个任务进行中` : `⏳ ${running} task${running === 1 ? '' : 's'} running`;
@@ -38,7 +41,7 @@ function headline({ pending, running }: StatusCardInput, zh: boolean): string {
 function lines(input: StatusCardInput, zh: boolean): string {
   return [
     `📁 ${input.directory}${input.branch ? (zh ? `（${input.branch}）` : ` (${input.branch})`) : ''}`,
-    `🤖 ${input.provider ? `${input.provider} · ` : ''}${input.model}`,
+    `🤖 ${[input.agent, input.provider, input.model].filter(Boolean).join(' · ')}`,
     ...(input.contextPercent !== undefined
       ? [zh ? `🧠 上下文已用 ${input.contextPercent}%` : `🧠 ${input.contextPercent}% of context used`]
       : []),
@@ -53,12 +56,12 @@ function lines(input: StatusCardInput, zh: boolean): string {
 export function renderStatusCard(input: StatusCardInput): object {
   // Without it the Feishu SDK takes a second refresh for a redelivered first one.
   const version = randomUUID().slice(0, 8);
-  const { approvals, questions } = input.pending;
+  const { approvals, questions, plans } = input.pending;
   const variant = (locale: CardLocale) => {
     const zh = locale === 'zh_cn';
     return {
       summary: zh ? '状态' : 'Status',
-      header: header(headline(input, zh), approvals + questions > 0 ? 'orange' : 'blue'),
+      header: header(headline(input, zh), approvals + questions + plans > 0 ? 'orange' : 'blue'),
       body: body(
         text(lines(input, zh)),
         button(zh ? '刷新' : 'Refresh', {

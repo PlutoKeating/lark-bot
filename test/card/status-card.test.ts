@@ -4,7 +4,7 @@ import { renderStatusCard, type StatusCardInput } from '../../src/card/status-ca
 const base: StatusCardInput = {
   scope: 'oc_chat:member:ou_user', isolation: 'member',
   directory: '~/projects/app', branch: 'main', provider: 'Alpha', model: 'fast',
-  running: 0, queued: 0, pending: { approvals: 0, questions: 0 }, contextPercent: 32, permission: 'ask',
+  running: 0, queued: 0, pending: { approvals: 0, questions: 0, plans: 0 }, contextPercent: 32, permission: 'ask',
 };
 
 /** Everything a person reads on the card, per language. */
@@ -37,7 +37,7 @@ describe('renderStatusCard', () => {
 
   it('puts what is going on in the title, and what waits for the person first', () => {
     expect(shown({ running: 2 })).toMatchObject({ title: { zh_cn: '⏳ 2 个任务进行中', en_us: '⏳ 2 tasks running' }, color: 'blue' });
-    expect(shown({ running: 1, pending: { approvals: 2, questions: 1 } })).toMatchObject({
+    expect(shown({ running: 1, pending: { approvals: 2, questions: 1, plans: 0 } })).toMatchObject({
       title: { zh_cn: '👉 等你处理：2 个审批、1 个提问', en_us: '👉 Waiting for you: 2 approvals, 1 question' }, color: 'orange',
     });
   });

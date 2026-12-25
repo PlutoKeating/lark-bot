@@ -7,9 +7,9 @@ import { SessionStore } from '../../src/session/store.js';
 describe('RunningTasks', () => {
   it('keeps what the agent said about one run for its later cards, and out of the other runs', () => {
     const activeRuns = new ActiveRuns();
-    const sessions = new SessionStore(':memory:', 'test');
+    const sessions = new SessionStore(':memory:');
     for (const id of ['a', 'b']) {
-      sessions.set('chat', id, `/work/${id}`);
+      sessions.set('chat', 'test', id, `/work/${id}`);
       activeRuns.set('chat', { runId: id, workspaceCwd: `/work/${id}`, request: `ask ${id}`, sessionId: () => id, stop: async () => {} });
     }
     const tasks = new RunningTasks(activeRuns, sessions);

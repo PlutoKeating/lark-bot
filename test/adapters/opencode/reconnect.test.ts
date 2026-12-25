@@ -48,7 +48,7 @@ createServer((request, response) => {
     if (path === '/api/session') return reply(request.method === 'GET' ? [] : { id: JSON.parse(body).id });
     reply(path.startsWith('/api/session/') ? { id: 'ses_1' } : []);
   });
-}).listen(0, '127.0.0.1', function () { console.log('server listening on http://127.0.0.1:' + this.address().port); });
+}).listen(0, '127.0.0.1', function () { console.log(JSON.stringify({ url: 'http://127.0.0.1:' + this.address().port })); });
 `;
 
 let root: string;
@@ -68,7 +68,7 @@ afterEach(async () => {
 });
 
 it('recovers the approval request and the answer that a broken event stream missed', async () => {
-  const onApprovalRequest = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => 'allowed-once');
+  const onApprovalRequest = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
   // `canResume` is true for an unknown id, so the run keeps the id the stand-in reports as active.
   const run = adapter.run({
     runId: 'r', runtimeKey: 'scope', prompt: 'hi', cwd: root, sessionId: 'ses_1',

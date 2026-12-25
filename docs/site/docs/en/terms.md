@@ -25,7 +25,7 @@ By default, important actions need your confirmation. â€œBypass all permissionsâ
 
 ## Third-party services
 
-The software depends on a coding agent such as OpenCode, Feishu or Lark, and the model service you choose. Their providers operate them, and we have no control over their availability, content or changes.
+The software depends on the agent you use, such as OpenCode or DeepSeek Harness, Feishu or Lark, and the model service you choose. Their providers operate them, and we have no control over their availability, content or changes.
 
 ## No warranty
 

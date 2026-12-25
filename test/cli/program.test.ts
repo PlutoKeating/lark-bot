@@ -11,13 +11,30 @@ describe('buildProgram', () => {
 
     expect(program.name()).toBe('lark-bot');
     const names = program.commands.map((command) => command.name());
-    expect(names).toEqual(expect.arrayContaining(['setup', 'start', 'upgrade', 'doctor', 'service', 'bot']));
+    expect(names).toEqual(expect.arrayContaining(['setup', 'start', 'upgrade', 'doctor', 'service', 'guardian', 'bot']));
   });
 
   it('keeps the option of the background service out of the help', () => {
     const start = buildProgram().commands.find((command) => command.name() === 'start')!;
     expect(start.helpInformation()).not.toContain('--env-file');
     expect(start.options.map(({ long }) => long)).toContain('--env-file');
+  });
+
+  it('registers guardian subcommands', () => {
+    const program = buildProgram();
+    const guardian = program.commands.find((command) => command.name() === 'guardian');
+    const subcommands = guardian?.commands.map((command) => command.name()) ?? [];
+    expect(subcommands).toEqual(
+      expect.arrayContaining(['run', 'install', 'uninstall', 'status']),
+    );
+  });
+
+  it('keeps the commands other processes run out of the help', () => {
+    const program = buildProgram();
+    for (const name of ['service-supervise', 'guardian-update-worker']) {
+      const command = program.commands.find((entry) => entry.name() === name);
+      expect((command as unknown as { _hidden: boolean })._hidden).toBe(true);
+    }
   });
 
   it('registers multi-bot lifecycle subcommands', () => {

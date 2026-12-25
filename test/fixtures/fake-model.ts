@@ -16,9 +16,9 @@ export interface FakeModel {
 
 /**
  * An OpenAI-compatible model that follows orders in the user's text: `CALL <tool> <json> END` calls
- * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens.
+ * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens. It lists the models `fake`, `other` and `brand-new`.
  */
-export async function startFakeModel(): Promise<FakeModel> {
+export async function startFakeModel({ shellTool = 'shell' } = {}): Promise<FakeModel> {
   const seen: string[] = [];
   const keys: string[] = [];
   const systems: string[] = [];
@@ -33,6 +33,12 @@ export async function startFakeModel(): Promise<FakeModel> {
           response.writeHead(401, { 'content-type': 'application/json' });
           return void response.end(JSON.stringify({ error: { message: 'Authentication Fails', type: 'authentication_error' } }));
         }
+        if (request.method === 'GET') {
+          // Whoever holds the limited key has to find out by trying.
+          if (request.headers.authorization === 'Bearer limited-key') return void response.writeHead(404).end();
+          response.writeHead(200, { 'content-type': 'application/json' });
+          return void response.end(JSON.stringify({ data: [{ id: 'fake' }, { id: 'other' }, { id: 'brand-new' }] }));
+        }
         // A good key of an account that may not use the first model it is tried on.
         if (request.headers.authorization === 'Bearer limited-key') {
           const { model } = JSON.parse(body) as { model: string };
@@ -43,10 +49,12 @@ export async function startFakeModel(): Promise<FakeModel> {
           }
         }
         keys.push(request.headers.authorization ?? '');
-        const { messages, tools } = JSON.parse(body) as {
+        const { messages: sent, tools } = JSON.parse(body) as {
           messages: Array<{ role: string; content: unknown }>;
           tools?: Array<{ function: { name: string } }>;
         };
+        // Some agents add notes about the surroundings after what the user said.
+        const messages = sent.filter(({ role, content }) => role !== 'user' || !/^(\[\{"type":"text","text":)?"<system-reminder>/u.test(JSON.stringify(content)));
         systems.push(JSON.stringify(messages.filter(({ role }) => role === 'system')));
         offered.push((tools ?? []).map((tool) => tool.function.name));
         const last = messages[messages.length - 1]!;
@@ -61,7 +69,8 @@ export async function startFakeModel(): Promise<FakeModel> {
           })}\n\n`);
         };
         // What a subagent is told to do is part of an order itself, so it has a form of its own.
-        const task = /^(You are a subagent|TASK )/u.test(text) ? /TASK (.+)/u.exec(text)?.[1] : undefined;
+        const parts = Array.isArray(last.content) ? last.content.map((part: { text?: string }) => part.text ?? '') : [text];
+        const task = parts.map((part) => /^(?:You are a subagent.*?|)TASK (.+)/su.exec(part)?.[1]?.split('\n', 1)[0]).find((found) => found !== undefined);
         // `… THEN CALL …` makes the second call once the first has answered.
         const order = messages.findLast(({ role }) => role === 'user');
         const then = last.role === 'tool' && messages.at(-2)?.role === 'assistant' && messages.at(-3) === order
@@ -69,7 +78,7 @@ export async function startFakeModel(): Promise<FakeModel> {
           : null;
         const call = last.role !== 'user' ? then
           : task === undefined ? /CALL (\S+) (\{.*?\}) END/su.exec(text)
-          : ['', 'shell', JSON.stringify({ command: task, description: 'task' })];
+          : ['', shellTool, JSON.stringify({ command: task, description: 'task' })];
         // A summary of the conversation has to follow the form it is asked for in.
         const template = /<template>\n(.*?)<\/template>/su.exec(text)?.[1];
         if (call) {

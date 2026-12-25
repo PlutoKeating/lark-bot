@@ -14,8 +14,8 @@ describe('buildFileHandler', () => {
     const root = await mkdtemp(join(tmpdir(), 'file-handler-'));
     roots.push(root);
     await writeFile(join(root, 'report.md'), 'result');
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a:thread-a', 'session-1', root);
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a:thread-a', 'test', 'session-1', root);
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a:thread-a', 'chat-a', 'thread-a', 'topic', 'root-message');
     const sendFile = vi.fn().mockResolvedValue(undefined);
@@ -28,8 +28,8 @@ describe('buildFileHandler', () => {
     const root = await mkdtemp(join(tmpdir(), 'file-handler-'));
     roots.push(root);
     await writeFile(join(root, 'large.bin'), '12345');
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', root);
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', root);
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'chat-a', undefined);
     const handler = buildFileHandler({ sessions, scopeDirectory: directory, allowedRoots: () => [root], maxBytes: 4, channel: { sendFile: vi.fn() } });
@@ -42,8 +42,8 @@ describe('buildFileHandler', () => {
     const outside = await mkdtemp(join(tmpdir(), 'file-handler-outside-'));
     roots.push(root, outside);
     await writeFile(join(outside, 'secret.txt'), 'secret');
-    const sessions = new SessionStore(':memory:', 'test');
-    sessions.set('chat-a', 'session-1', root);
+    const sessions = new SessionStore(':memory:');
+    sessions.set('chat-a', 'test', 'session-1', root);
     const directory = new ScopeDirectory(':memory:');
     directory.register('chat-a', 'chat-a', undefined);
     const allowedRoots = vi.fn().mockResolvedValue([root]);

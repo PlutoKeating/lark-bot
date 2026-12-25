@@ -1,8 +1,11 @@
 import type { MentionTarget } from '../bridge/types.js';
 import type { QuestionKind } from '../card/question-card.js';
+import { renderAgentManual } from './agent-manual.js';
 import type { AskPayload, AskResult } from './ask-handler.js';
 import type { ConfigurePayload, ConfigureResult } from './configure-handler.js';
 import type { FilePayload, FileResult } from './file-handler.js';
+import type { PlanPayload, PlanResult } from './plan-handler.js';
+import type { SecretPayload, SecretResult } from './secret-handler.js';
 import type { StartTaskPayload } from './start-task-handler.js';
 import type { AgentTool, ToolResult } from './tool-server.js';
 
@@ -26,8 +29,9 @@ export function resolveNotifyDestination(
   },
   sessions: { scopeForSession(sessionId: string): string | undefined },
 ): NotifyDestination | undefined {
-  if (scope !== undefined) return directory.resolve(scope);
-  if (chatId !== undefined) return directory.resolveChat(chatId);
+  // Models also fill in optional arguments with an empty text.
+  if (scope) return directory.resolve(scope);
+  if (chatId) return directory.resolveChat(chatId);
   const own = sessions.scopeForSession(sessionId);
   return own === undefined ? undefined : directory.resolve(own);
 }
@@ -36,6 +40,8 @@ export interface ToolHandlers {
   resolve(target: NotifyTarget): NotifyDestination | undefined;
   send(destination: NotifyDestination, message: { text: string; mentions?: MentionTarget[] }): Promise<void>;
   ask(payload: AskPayload, signal: AbortSignal): Promise<AskResult>;
+  plan(payload: PlanPayload, signal: AbortSignal): Promise<PlanResult>;
+  secret(payload: SecretPayload, signal: AbortSignal): Promise<SecretResult>;
   file(payload: FilePayload): Promise<FileResult>;
   configure(payload: ConfigurePayload, signal: AbortSignal): Promise<ConfigureResult>;
   startTask(payload: StartTaskPayload): Promise<ConfigureResult>;
@@ -98,6 +104,40 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
       },
     },
     {
+      name: 'request_plan_approval',
+      description:
+        'Before modifying files, running scripts, or taking another substantial/high-risk action, draft a complete plan and call this tool before execution. It sends the full plan as a normal Feishu/Lark message, then waits for Approve or Continue planning plus optional feedback. Do not execute until approved. If revision is requested, revise the plan and call this tool again.',
+      inputSchema: schema(['task', 'summary', 'plan'], {
+        task: text('What you are working on, in one short line in the user’s language, e.g. "Fix the login page that logs people out".'),
+        summary: text('What will change and the main risk, in one to three plain sentences. The approval card shows only this, so someone who forgot the conversation can decide from it.'),
+        plan: text('Complete readable plan in Markdown.'),
+      }),
+      run: async (args, { sessionId, signal }) => {
+        const { ok, decision, wholeTurn, feedback, error } = await handlers.plan({
+          sessionId, task: args.task as string, summary: args.summary as string, plan: args.plan as string,
+        }, signal);
+        if (!ok) return failed(`Plan approval failed: ${error ?? 'cancelled'}`);
+        const remarks = [feedback, ...(wholeTurn ? ['This approval covers the rest of this turn.'] : [])].filter(Boolean).join(' ');
+        return { ok, text: `Plan decision: ${decision!}${remarks ? `; feedback: ${remarks}` : ''}` };
+      },
+    },
+    {
+      name: 'request_secret',
+      description:
+        'Request an administrator to enter a supported secret in an owner-only Feishu/Lark form. Never ask for or accept secret values in chat.',
+      inputSchema: schema(['target', 'reference', 'purpose'], {
+        target: { ...text('credential = the key of a model provider, app-secret = the App Secret of this bot.'), enum: ['credential', 'app-secret'] },
+        reference: text('For credential the reference that /key list shows for the provider; for app-secret "current".'),
+        purpose: text('What the secret unlocks, why it is needed now and where to get it, in one or two sentences in the user’s language. The user may not remember this conversation.'),
+      }),
+      run: async (args, { sessionId, signal }) => {
+        const { ok, target, reference, error } = await handlers.secret({
+          sessionId, target: args.target as SecretPayload['target'], reference: args.reference as string, purpose: args.purpose as string,
+        }, signal);
+        return ok ? { ok, text: `Secret configured: ${target!}/${reference!}` } : failed(`Secret request failed: ${error ?? 'unknown error'}`);
+      },
+    },
+    {
       name: 'send_file',
       description:
         'Upload a local result file from the current workspace to the current Feishu/Lark chat. Use for reports, patches, images, archives, and logs. Missing, oversized, non-regular, or out-of-workspace files are refused.',
@@ -113,6 +153,13 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
         });
         return ok ? { ok, text: `File sent: ${String(fileName)} (${String(size)} bytes)` } : failed(error);
       },
+    },
+    {
+      name: 'manual',
+      description:
+        'How to operate and safely configure the active lark-bot Feishu/Lark channel. Read it before channel setup, upgrade, deployment, diagnostics, provider/model/credential/language configuration, or command discovery.',
+      inputSchema: schema([], {}),
+      run: async () => ({ ok: true, text: renderAgentManual() }),
     },
     {
       name: 'settings',

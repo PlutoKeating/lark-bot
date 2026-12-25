@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: One command, one QR code, one API key in a chat card, and you can direct a coding agent from Feishu or Lark.
+description: One command, one QR code, one API key in a chat card, and you can direct an agent from Feishu or Lark.
 ---
 
 # Quick start
@@ -10,13 +10,13 @@ Install it, scan a code, enter an API key, and give it work the way you would me
 ## Before you start
 
 - Node.js `^24.22.3 || >=26.13.1`. Run `node -v` to see your version.
-- A coding agent: [OpenCode](https://opencode.ai) 2, or [Ultra Code](https://ultracode.plutokeating.beer), which is built on it.
+- A [supported agent](/en/guide/agents): [Ultra Code](https://ultracode.plutokeating.beer), [OpenCode](https://opencode.ai) 2 or DeepSeek Harness. Install as many as you like and switch between them in the chat.
 - An API key from a model provider such as DeepSeek. You can skip this if the agent on your computer already answers.
 - A Feishu or Lark account, with the app on your phone.
 
 Linux, macOS and Windows are supported. Your computer connects out to Feishu or Lark, so you need no public address, domain or server.
 
-No agent yet? Ultra Code installs OpenCode along with itself:
+None yet? Ultra Code installs OpenCode along with itself:
 
 ```bash
 curl -fsSL https://ultracode.plutokeating.beer/install.sh | bash
@@ -45,10 +45,10 @@ For a Lark app, add `--tenant lark`.
 In the direct chat, send:
 
 ```text
-/provider
+/config
 ```
 
-Type the name of the provider, for example DeepSeek, and paste the API key into the password field of the card. The bot tries it at once and then uses that provider’s newest model.
+Choose “Add a provider” in the menu of the card, pick one, for example DeepSeek, and paste the API key into the password field. The bot reads every model the provider offers now. Send `/config` again to pick one from the menu.
 
 Skip this step if the agent on your computer is already signed in.
 
@@ -75,7 +75,7 @@ Send “menu” to open the console, where the common actions live. Next, read [
 An admin can send `/upgrade` in chat and confirm. The bot updates and restarts itself. You can also update from a terminal:
 
 ```bash
-npx lark-bot@latest upgrade
+npx lark-bot@latest upgrade --restart
 ```
 
 Restarting interrupts running tasks. The bot tells you which ones; send “continue” to carry on.

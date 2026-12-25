@@ -1,30 +1,6 @@
-import type { RuntimeEnv } from '../config/env.js';
-import { resolveAppPaths } from '../config/app-paths.js';
-import { OpenCodeAdapter } from './opencode/adapter.js';
-import type { AgentAdapter } from './types.js';
+import { dsh } from './dsh/index.js';
+import { openCode } from './opencode/index.js';
+import type { AgentDefinition } from './types.js';
 
-export interface AdapterPreferences {
-  stopGraceMs?: number | undefined;
-  /** Where the agent reaches the bridge's own tools. */
-  mcp?: () => { url: string; token: string } | undefined;
-}
-
-type AdapterFactory = (options: ConstructorParameters<typeof OpenCodeAdapter>[0]) => AgentAdapter;
-
-const ADAPTERS: Readonly<Record<string, AdapterFactory>> = {
-  opencode: (options) => new OpenCodeAdapter(options),
-};
-
-/** Build the adapter of the agent named in the environment. */
-export function buildAgentAdapter(env: RuntimeEnv, preferences: AdapterPreferences = {}): AgentAdapter {
-  const create = ADAPTERS[env.agent];
-  if (!create) {
-    throw new Error(`LARK_BOT_AGENT must be one of ${Object.keys(ADAPTERS).join(', ')}, got "${env.agent}"`);
-  }
-  return create({
-    stateDir: resolveAppPaths(env.home).agentDir(env.agent),
-    ...(env.agentCommand === undefined ? {} : { command: env.agentCommand }),
-    ...(preferences.stopGraceMs === undefined ? {} : { stopGraceMs: preferences.stopGraceMs }),
-    ...(preferences.mcp === undefined ? {} : { mcp: preferences.mcp }),
-  });
-}
+/** Every agent the bot can work with. A new one is a directory next to this file and an entry here. */
+export const AGENTS: readonly AgentDefinition[] = [openCode, dsh];

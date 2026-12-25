@@ -4,18 +4,19 @@ import spawn from 'cross-spawn';
 
 const START_TIMEOUT_MS = 60_000;
 const STOP_GRACE_MS = 5_000;
-const LISTENING = /listening on (http:\/\/\S+)/u;
 
-export interface McpEndpoint {
+/** Where the agent finds the bridge's own tools. Its environment is no place for the token: commands can see it. */
+export interface McpAccess {
   url: string;
-  token: string;
+  authorizationFile: string;
 }
 
 export interface OpenCodeServerOptions {
   command: string;
   env: NodeJS.ProcessEnv;
-  /** Where the agent finds the bridge's own tools. */
-  mcp: McpEndpoint | undefined;
+  mcp: McpAccess | undefined;
+  /** Settings that would otherwise come from the user's own configuration. */
+  config?: Readonly<Record<string, unknown>>;
 }
 
 export interface OpenCodeServer {
@@ -31,29 +32,21 @@ export const MCP_SERVER = 'lark';
 /** A person may take hours to answer a question or approve a change. */
 const MCP_CALL_TIMEOUT_MS = 24 * 60 * 60_000;
 
-/** What the agent does without asking. The bridge checks its own `lark_*` tools itself. */
-export const FREE_ACTIONS = [
-  'read', 'glob', 'grep', 'list', 'question', 'todowrite', 'skill', 'subagent', 'websearch', 'webfetch', 'lark_*',
-];
-
 /**
  * Permissions are decided in the chat. A plugin such as Ultra Code's can approve on its own what should be asked;
- * this makes OpenCode ask all the same. The last matching policy counts.
+ * this makes OpenCode ask all the same.
  */
-const POLICIES = [
-  { action: 'experimental.tool.auto', resource: '*', effect: 'deny' },
-  ...FREE_ACTIONS.map((action) => ({ action: 'experimental.tool.auto', resource: `${action}:*`, effect: 'allow' })),
-];
+const POLICIES = [{ action: 'experimental.tool.auto', resource: '*', effect: 'deny' }];
 
 /** Added on top of the user's own configuration for this process only; no file changes. */
-function configContent(mcp: McpEndpoint | undefined): string {
-  return JSON.stringify({ policies: POLICIES, ...(mcp === undefined ? {} : {
+function configContent({ mcp, config }: OpenCodeServerOptions): string {
+  return JSON.stringify({ ...config, policies: POLICIES, ...(mcp === undefined ? {} : {
     mcp: {
       servers: {
         [MCP_SERVER]: {
           type: 'remote',
           url: mcp.url,
-          headers: { authorization: `Bearer ${mcp.token}` },
+          headers: { authorization: `{file:${mcp.authorizationFile.replaceAll('\\', '/')}}` },
           oauth: false,
           // The model sees each tool by name, and people see which one it uses.
           codemode: false,
@@ -64,19 +57,21 @@ function configContent(mcp: McpEndpoint | undefined): string {
   }) });
 }
 
-/** Start `opencode serve` on a free loopback port and wait until it listens. */
+/**
+ * Start `opencode serve` on a free loopback port and wait until it listens. With `--stdio` it takes the password
+ * out of its environment before any command runs, tells its address as JSON and ends together with the bot.
+ */
 export function startServer(options: OpenCodeServerOptions): Promise<OpenCodeServer> {
   const password = randomBytes(24).toString('base64url');
-  const child: ChildProcess = spawn(options.command, ['serve', '--hostname', '127.0.0.1', '--port', '0'], {
+  const child: ChildProcess = spawn(options.command, ['serve', '--stdio', '--hostname', '127.0.0.1', '--port', '0'], {
     env: {
       ...options.env,
       OPENCODE_PASSWORD: password,
-      OPENCODE_SERVER_PASSWORD: password,
-      OPENCODE_CONFIG_CONTENT: configContent(options.mcp),
+      OPENCODE_CONFIG_CONTENT: configContent(options),
       // A running bot must not have its agent replaced underneath it.
       OPENCODE_DISABLE_AUTOUPDATE: '1',
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });
   const exited = new Promise<void>((resolve) => {
@@ -101,8 +96,9 @@ export function startServer(options: OpenCodeServerOptions): Promise<OpenCodeSer
     const timer = setTimeout(() => fail('opencode did not start in time'), START_TIMEOUT_MS);
     const read = (chunk: Buffer): void => {
       output = (output + chunk.toString()).slice(-8_000);
-      const url = LISTENING.exec(output)?.[1];
-      if (url === undefined) return;
+      const ready = output.split('\n').find((line) => line.startsWith('{"url":'));
+      if (ready === undefined || !ready.endsWith('}')) return;
+      const { url } = JSON.parse(ready) as { url: string };
       clearTimeout(timer);
       child.stdout?.off('data', read).resume();
       child.stderr?.off('data', read).resume();

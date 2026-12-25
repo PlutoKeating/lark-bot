@@ -6,17 +6,21 @@ import type { CommandRunner } from './types.js';
 
 const EXTRA_KEYS: readonly string[] = ['PATH', 'HOME'];
 /** Belongs to one command, not to the service. */
-const TRANSIENT_KEYS: readonly string[] = ['LARK_BOT_SETUP_PACKAGE'];
+const TRANSIENT_KEYS: readonly string[] = ['LARK_BOT_SETUP_PACKAGE', 'LARK_BOT_E2E'];
+
+/** The bot keeps these in its own configuration; a copy here would undo every later change at the next start. */
+const PROFILE_KEYS: readonly string[] = ['LARK_BOT_APP_ID', 'LARK_BOT_APP_SECRET'];
 
 /** What the service needs from the shell that installs it, on top of what it already had. */
 export function snapshotServiceEnv(
   source: NodeJS.ProcessEnv = process.env,
+  extraKeys: readonly string[] = [],
   inherited: NodeJS.ProcessEnv = {},
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of [...Object.entries(inherited), ...Object.entries(source)]) {
-    if (value === undefined || TRANSIENT_KEYS.includes(key)) continue;
-    if (key.startsWith('LARK_BOT_') || EXTRA_KEYS.includes(key)) env[key] = value;
+    if (value === undefined || TRANSIENT_KEYS.includes(key) || PROFILE_KEYS.includes(key)) continue;
+    if (key.startsWith('LARK_BOT_') || EXTRA_KEYS.includes(key) || extraKeys.includes(key)) env[key] = value;
   }
   // `/upgrade` downloads the way the installation did. Only npm gets the proxy:
   // the Feishu connection must not depend on it.
@@ -24,6 +28,11 @@ export function snapshotServiceEnv(
   if (proxy && !source.LARK_BOT_UPGRADE_PROXY) env.LARK_BOT_UPGRADE_PROXY = proxy;
   if (env.PATH) env.PATH = sanitizeServicePath(process.execPath, env.PATH);
   return env;
+}
+
+/** What a bot may take over from the process that starts it: the settings of that one belong to another bot. */
+export function withoutBotSettings(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !key.startsWith('LARK_BOT_') || key === 'LARK_BOT_HOME'));
 }
 
 export function formatEnvFile(env: Record<string, string>): string {
@@ -69,7 +78,10 @@ export async function writeServiceEnv(
 
 export async function readServiceEnv(file: string): Promise<Record<string, string>> {
   try {
-    return parseEnvFile(await readFile(file, 'utf8'));
+    const env = parseEnvFile(await readFile(file, 'utf8'));
+    // Files of 0.1.0 still have them.
+    for (const key of PROFILE_KEYS) delete env[key];
+    return env;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
     throw error;

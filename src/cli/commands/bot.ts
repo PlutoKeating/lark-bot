@@ -2,6 +2,8 @@ import { loadRuntimeEnv } from '../../config/env.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { BotFleetStore, validBotInstanceName } from '../../bot/fleet-store.js';
+import { AgentChoices } from '../../agents/choices.js';
+import { findAgents, pickAgent } from './doctor.js';
 import { ensureBotProfile } from './run.js';
 import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
@@ -15,6 +17,9 @@ export interface BotCommandOptions {
   appSecret?: string;
   tenant?: string;
   workspace?: string;
+  /** The agent the instance starts with; the first installed one without it. */
+  agent?: string;
+  /** `provider/model` of that agent the instance starts with. */
   model?: string;
 }
 
@@ -30,6 +35,7 @@ export interface BotCommandDeps {
   install?: typeof installApp;
   ensureProfile?: typeof ensureBotProfile;
   serviceFor?: (name: string, env: NodeJS.ProcessEnv) => ManagedService;
+  findAgents?: typeof findAgents;
   waitForIdentity?: typeof waitForBotIdentity;
   identityWaitMs?: number;
 }
@@ -50,15 +56,26 @@ export async function runBotCommand(
   const serviceFor = deps.serviceFor ?? ((name: string, env: NodeJS.ProcessEnv) =>
     new ServiceManager({ profile: name, env, paths }));
 
+  const choicesFor = async (name: string): Promise<AgentChoices> => {
+    const choices = new AgentChoices(paths.profilePath(name, 'agents.json'));
+    await choices.load();
+    return choices;
+  };
+  /** The model of the agent that works where nothing else was chosen. */
+  const modelOf = async (name: string): Promise<string> => {
+    const choices = await choicesFor(name);
+    const agent = choices.defaultAgent();
+    return (agent && choices.models(agent).default()) ?? 'default';
+  };
+
   if (action === 'list') {
     const rows = await Promise.all(fleet.list().map(async (entry) => {
       const status = await serviceFor(entry.name, sourceEnv).status();
-      const profile = configs.getProfile(entry.name);
       return [
         entry.name,
         entry.botName ?? entry.botOpenId ?? 'identity pending',
         status.state,
-        profile?.preferences.model ?? 'default',
+        await modelOf(entry.name),
       ].join('\t');
     }));
     output(rows.length > 0
@@ -75,7 +92,7 @@ export async function runBotCommand(
   if (action === 'status') {
     if (!current) throw new Error(`机器人实例不存在：${name}`);
     const status = await serviceFor(current.name, sourceEnv).status();
-    output(formatBotStatus(current, status, configs.getProfile(name)?.preferences.model));
+    output(formatBotStatus(current, status, await modelOf(current.name)));
     return;
   }
 
@@ -97,10 +114,20 @@ export async function runBotCommand(
   if (Boolean(options.appId) !== Boolean(options.appSecret)) {
     throw new Error('--app-id 与 --app-secret 必须同时提供；都不提供时使用二维码绑定。');
   }
+  // A model belongs to an agent: it is meant for the one this instance is going to work with.
+  const agent = options.model || options.agent
+    ? pickAgent(await (deps.findAgents ?? findAgents)(runtime, paths), options.agent)
+    : undefined;
+  if (options.model && !agent) throw new Error('--model 需要先装好一个 agent。');
   if (installedVersion(paths) === undefined) {
     await (deps.install ?? installApp)(paths, ownPackageSpec(sourceEnv), { env: sourceEnv });
   }
   await (deps.ensureProfile ?? ensureBotProfile)(configs, { env: runtime, profileName: name, allowOnboarding: true });
+  if (agent) {
+    const choices = await choicesFor(name);
+    await choices.setDefaultAgent(agent.id);
+    if (options.model) await choices.models(agent.id).setDefault(options.model);
+  }
   await fleet.add(name);
   const service = serviceFor(name, sourceEnv);
   try {
@@ -121,7 +148,7 @@ export async function runBotCommand(
     }
     throw new Error(`机器人实例 ${name} 启动失败，已回滚凭据与 fleet 注册：${errorMessage(error)}`);
   }
-  output(`✅ 机器人实例 ${name} 已添加并启动。\n`);
+  output(`✅ 机器人实例 ${name} 已添加并启动${agent ? `，由 ${agent.name} 干活；在飞书里发 /agent 可以换` : ''}。\n`);
 }
 
 function requiredName(value: string | undefined): string {
@@ -137,7 +164,6 @@ function mergeBotEnv(base: NodeJS.ProcessEnv, options: BotCommandOptions): NodeJ
     ...base,
     ...(options.tenant ? { LARK_BOT_TENANT: options.tenant } : {}),
     ...(options.workspace ? { LARK_BOT_WORKSPACE: options.workspace } : {}),
-    ...(options.model ? { LARK_BOT_MODEL: options.model } : {}),
   };
   // Adding without explicit app flags must onboard a new PersonalAgent rather
   // than silently cloning credentials exported for the primary bot.
@@ -151,13 +177,13 @@ function mergeBotEnv(base: NodeJS.ProcessEnv, options: BotCommandOptions): NodeJ
 function formatBotStatus(
   entry: ReturnType<BotFleetStore['get']> & {},
   status: ServiceStatus,
-  model: string | undefined,
+  model: string,
 ): string {
   return [
     `机器人实例 ${entry.name}`,
     `  bot:     ${entry.botName ?? entry.botOpenId ?? 'identity pending'}`,
     `  service: ${status.state}`,
-    `  model:   ${model ?? 'default'}`,
+    `  model:   ${model}`,
     '',
   ].join('\n');
 }
