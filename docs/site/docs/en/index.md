@@ -1,4 +1,4 @@
 ---
 layout: home
-title: Code from your chat
+title: Every agent, in your chat
 ---

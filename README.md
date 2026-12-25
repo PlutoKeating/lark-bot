@@ -2,19 +2,29 @@
 
 [官网](https://lark-bot.plutokeating.beer) · [English](README_EN.md)
 
-把飞书 / Lark 变成所有 coding agent 的界面：agent 跑在你自己的电脑上，你在手机、群聊和话题里指挥它。
+把飞书 / Lark 变成所有 agent 的界面：agent 退到后台，跑在你自己的电脑上，你在手机、群聊和话题里指挥它。
 
-机器人是一个独立进程，用飞书长连接收发消息，不需要公网 IP、域名或服务器。目前接入的 agent 是 [OpenCode](https://opencode.ai)（2.x），其他 agent 通过同一套适配器接口加入。
+机器人是一个独立进程，用飞书长连接收发消息，不需要公网 IP、域名或服务器。
+
+## 支持的 agent
+
+| agent | 状态 |
+| --- | --- |
+| [Ultra Code](https://ultracode.plutokeating.beer) / [OpenCode](https://opencode.ai) 2.x | 已支持 |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`） | 已支持 |
+| 其他 coding agent 与 working agent | 计划中，逐个接入 |
+
+一个机器人同时接多个 agent，发 `/agent` 按群或话题切换，聊天记录会带过去。每个 agent 都通过同一套接口测试才列为已支持；接入新的 agent 见 [适配器指南](docs/ADAPTERS.md)。
 
 ## 安装
 
-需要 Node.js `^24.22.3` 或 `>=26.13.1`、一个飞书 / Lark 账号，以及 `opencode`（[Ultra Code](https://ultracode.plutokeating.beer) 也是它）。
+需要 Node.js `^24.22.3` 或 `>=26.13.1`、一个飞书 / Lark 账号，以及上面任意一个已支持的 agent。
 
 ```bash
 npx lark-bot@latest setup
 ```
 
-用飞书 App 扫终端里的二维码，应用就建好了；机器人随后在后台运行，崩溃或电脑重启后会自己起来。在飞书里给它发 `/provider`，选服务商、填 API key，就可以开始说话了；电脑上的 `opencode` 已经登录过就跳过这一步。
+用飞书 App 扫终端里的二维码，应用就建好了；机器人随后在后台运行，崩溃或电脑重启后会自己起来。在飞书里给它发 `/provider`，选服务商、填 API key，就可以开始说话了；电脑上的 agent 已经登录过就跳过这一步。
 
 详细步骤见 [快速开始](docs/QUICK_START.md)。
 
@@ -43,7 +53,7 @@ pnpm typecheck && pnpm test && pnpm build
 node bin/lark-bot.mjs start
 ```
 
-[架构](docs/ARCHITECTURE.md) · [接口](docs/API.md) · [设计决定](docs/design/0001-standalone-multi-agent.md) · [安全说明](SECURITY.md)
+[架构](docs/ARCHITECTURE.md) · [接口](docs/API.md) · [适配器指南](docs/ADAPTERS.md) · [设计决定](docs/design/) · [安全说明](SECURITY.md)
 
 ## 来源与许可
 

@@ -32,7 +32,7 @@ export function buildProgram(): Command {
 
   program
     .name('lark-bot')
-    .description('Turn Feishu / Lark into the interface of every coding agent')
+    .description('Turn Feishu / Lark into the interface of every agent')
     .version(version, '-v, --version');
 
   addBotOptions(

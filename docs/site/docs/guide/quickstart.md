@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-description: 一条命令装好，扫码，在飞书卡片里填一个 API key，就能在聊天里指挥 coding agent。
+description: 一条命令装好，扫码，在飞书卡片里填一个 API key，就能在聊天里指挥 agent。
 ---
 
 # 快速开始
@@ -10,13 +10,13 @@ description: 一条命令装好，扫码，在飞书卡片里填一个 API key�
 ## 准备
 
 - Node.js `^24.22.3 || >=26.13.1`。用 `node -v` 查看当前版本。
-- 一个 coding agent：[OpenCode](https://opencode.ai) 2，或者基于它的 [Ultra Code](https://ultracode.plutokeating.beer)。
+- 一个[已支持的 agent](/guide/agents)：[Ultra Code](https://ultracode.plutokeating.beer)、[OpenCode](https://opencode.ai) 2 或 DeepSeek Harness。装了几个都行，在飞书里换着用。
 - 一个模型服务商的 API key，例如 DeepSeek。电脑上的 agent 已经能对话，就不需要。
 - 一个飞书或 Lark 账号，手机上装好 App。
 
 支持 Linux、macOS 和 Windows。你的电脑主动连接飞书，不需要公网地址、域名或服务器。
 
-还没有 agent，可以装 Ultra Code，它会一并装好 OpenCode：
+一个都没有，可以装 Ultra Code，它会一并装好 OpenCode：
 
 ```bash
 curl -fsSL https://ultracode.plutokeating.beer/install.sh | bash

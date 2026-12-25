@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: One command, one QR code, one API key in a chat card, and you can direct a coding agent from Feishu or Lark.
+description: One command, one QR code, one API key in a chat card, and you can direct an agent from Feishu or Lark.
 ---
 
 # Quick start
@@ -10,13 +10,13 @@ Install it, scan a code, enter an API key, and give it work the way you would me
 ## Before you start
 
 - Node.js `^24.22.3 || >=26.13.1`. Run `node -v` to see your version.
-- A coding agent: [OpenCode](https://opencode.ai) 2, or [Ultra Code](https://ultracode.plutokeating.beer), which is built on it.
+- A [supported agent](/en/guide/agents): [Ultra Code](https://ultracode.plutokeating.beer), [OpenCode](https://opencode.ai) 2 or DeepSeek Harness. Install as many as you like and switch between them in the chat.
 - An API key from a model provider such as DeepSeek. You can skip this if the agent on your computer already answers.
 - A Feishu or Lark account, with the app on your phone.
 
 Linux, macOS and Windows are supported. Your computer connects out to Feishu or Lark, so you need no public address, domain or server.
 
-No agent yet? Ultra Code installs OpenCode along with itself:
+None yet? Ultra Code installs OpenCode along with itself:
 
 ```bash
 curl -fsSL https://ultracode.plutokeating.beer/install.sh | bash

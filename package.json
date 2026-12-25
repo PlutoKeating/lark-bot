@@ -1,7 +1,7 @@
 {
   "name": "lark-bot",
   "version": "0.1.0",
-  "description": "把飞书 / Lark 变成所有 coding agent 的界面。| Turn Feishu / Lark into the interface of every coding agent.",
+  "description": "把飞书 / Lark 变成所有 agent 的界面，现已支持 Ultra Code、OpenCode 与 DeepSeek Harness。| Feishu / Lark as the interface of every agent: Ultra Code, OpenCode and DeepSeek Harness today.",
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "bin": {
@@ -34,7 +34,10 @@
     "lark",
     "bot",
     "coding-agent",
+    "ai-agent",
     "opencode",
+    "ultra-code",
+    "deepseek-harness",
     "remote-coding",
     "chatbot",
     "typescript"

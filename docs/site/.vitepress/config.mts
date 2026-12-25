@@ -15,12 +15,12 @@ export default defineConfig({
     root: {
       label: '中文',
       lang: 'zh-CN',
-      description: '在飞书和 Lark 里指挥你电脑上的 coding agent。开源，运行在你自己的电脑上，没有后端服务。',
+      description: '把飞书和 Lark 变成所有 agent 的界面，现已支持 Ultra Code、OpenCode 和 DeepSeek Harness。开源，运行在你自己的电脑上，没有后端服务。',
     },
     en: {
       label: 'English',
       lang: 'en',
-      description: 'Direct the coding agent on your computer from Feishu or Lark. Open source, runs on your own machine, no backend service.',
+      description: 'Feishu and Lark as the interface of every agent. Works with Ultra Code, OpenCode and DeepSeek Harness today. Open source, runs on your own machine, no backend service.',
     },
   },
   head: [

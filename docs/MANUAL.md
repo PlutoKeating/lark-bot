@@ -34,6 +34,7 @@
 | `/archive` | `[note]\|send\|list\|clean …` — 管理归档 |
 | `/density` | `[compact\|standard\|detailed]` — 卡片密度 |
 | `/mode` `/effort` | `[quick\|balanced\|deep]` — 下一轮任务强度 |
+| `/agent` | `[use <agent>\|reset\|default <agent>]` — 换一个 agent 来做，`default` 设默认（管理员） |
 | `/model` `/config` | `[use <模型>\|reset\|default <模型>]` — 切换模型，`default` 设默认（管理员） |
 | `/provider` `/key` | 添加模型服务商：选一家，填 API key（管理员） |
 | `/language` | `show\|set plain\|agent <值>\|reset [plain\|agent\|all]` — 默认语言策略（写需管理员） |
@@ -41,7 +42,7 @@
 | `/invite` | `user\|admin\|group <id>` — 管理访问白名单 |
 | `/help` | 显示本帮助 |
 
-发「菜单」「控制台」「设置」（或 `menu` / `console` / `settings`）等同 `/menu`。`/menu <页名>` 直达某一页：`permission`、`settings`、`projects`、`session`、`role`、`maintenance`。
+发「菜单」「控制台」「设置」（或 `menu` / `console` / `settings`）等同 `/menu`。`/menu <页名>` 直达某一页：`agent`、`permission`、`settings`、`projects`、`session`、`role`、`maintenance`。
 
 机器人启动时把命令同步到飞书输入框的 `/` 面板。
 
@@ -80,13 +81,21 @@
 
 谁能用机器人：扫码的人是管理员；用现成的应用安装时，管理员是应用的所有者。`/invite user|group|admin <id>` 管理白名单；白名单非空时，消息、卡片和菜单都校验它。
 
-## 5. 模型
+## 5. agent 与模型
+
+`/agent` 打开卡片，列出支持的 agent：装好的点一下就换，没装的给出安装页面。文字写法是 `/agent use <agent>`、`/agent reset`、`/agent default <agent>`（管理员），名字是 `opencode`（Ultra Code 也是它）和 `dsh`。
+
+- 换了 agent 从下一条消息起生效，聊天记录会带过去；正在执行的任务由原来的 agent 做完。
+- 优先级：会话选择 > 所在群的选择 > 默认。话题没有单独选过时跟随群。默认是第一次找到的已安装 agent。
+- 可执行文件不在 PATH 上时，用环境变量 `LARK_BOT_OPENCODE_COMMAND`、`LARK_BOT_DSH_COMMAND` 指定。
+
+下面的服务商、key 和模型都是当前会话所用 agent 的，每个 agent 分开保存。
 
 `/provider`（管理员）添加服务商：输入名称，在卡片的密码框里粘贴 API key。机器人当场试一次；key 不对就让你重填，原来能用的 key 不受影响。还没有可用的默认模型时，自动改用这家最新的模型。再次选中已连接的服务商，可以换 key 或移除。
 
 `/model` 打开卡片：选择、恢复默认、设默认（管理员）。文字写法是 `/model use <模型>`、`/model reset`、`/model default <模型>`，`<模型>` 可以是 `服务商/模型`，也可以只写模型名。
 
-优先级：会话选择 > 角色的模型 > 机器人默认 > agent 自己的默认。key 保存在 agent 自己的凭据库里；需要网页登录的服务商，在电脑上用 agent 登录。
+优先级：会话选择 > 角色的模型（当前 agent 有它时） > 设过的默认 > agent 自己的默认。key 保存在 agent 自己的凭据库里；需要网页登录的服务商，在电脑上用 agent 登录。
 
 ## 6. agent 能替你做的事
 
@@ -104,7 +113,7 @@ agent 通过机器人的工具发消息到别的会话、问你问题、发文�
 ## 8. 多个机器人
 
 ```bash
-npx lark-bot@latest bot add reviewer --model <服务商/模型>
+npx lark-bot@latest bot add reviewer
 npx lark-bot@latest bot list
 npx lark-bot@latest bot status reviewer
 npx lark-bot@latest bot remove reviewer
