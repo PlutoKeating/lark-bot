@@ -6,17 +6,18 @@ import type { CommandRunner } from './types.js';
 
 const EXTRA_KEYS: readonly string[] = ['PATH', 'HOME'];
 /** Belongs to one command, not to the service. */
-const TRANSIENT_KEYS: readonly string[] = ['LARK_BOT_SETUP_PACKAGE'];
+const TRANSIENT_KEYS: readonly string[] = ['LARK_BOT_SETUP_PACKAGE', 'LARK_BOT_E2E'];
 
 /** What the service needs from the shell that installs it, on top of what it already had. */
 export function snapshotServiceEnv(
   source: NodeJS.ProcessEnv = process.env,
+  extraKeys: readonly string[] = [],
   inherited: NodeJS.ProcessEnv = {},
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of [...Object.entries(inherited), ...Object.entries(source)]) {
     if (value === undefined || TRANSIENT_KEYS.includes(key)) continue;
-    if (key.startsWith('LARK_BOT_') || EXTRA_KEYS.includes(key)) env[key] = value;
+    if (key.startsWith('LARK_BOT_') || EXTRA_KEYS.includes(key) || extraKeys.includes(key)) env[key] = value;
   }
   // `/upgrade` downloads the way the installation did. Only npm gets the proxy:
   // the Feishu connection must not depend on it.

@@ -1,5 +1,6 @@
 export type ServicePlatform =
   | 'linux-systemd'
+  | 'linux-portable'
   | 'darwin-launchd'
   | 'win32-task';
 

@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { AGENTS } from '../adapters/index.js';
 import type { AppPaths } from '../config/app-paths.js';
 import { resolveAppPaths } from '../config/app-paths.js';
 import { writeFileAtomic } from '../platform/atomic-write.js';
@@ -14,6 +15,7 @@ import {
 } from './env-snapshot.js';
 import { isSystemdUserAvailable, SystemdServiceController } from './linux-systemd.js';
 import { LaunchdServiceController } from './macos-launchd.js';
+import { PortableServiceController } from './portable.js';
 import { WindowsTaskServiceController } from './windows-task.js';
 import type {
   ServiceController,
@@ -21,6 +23,13 @@ import type {
   ServiceSpec,
   ServiceStatus,
 } from './types.js';
+import {
+  findProfileProcess,
+  listProcesses,
+  matchGuardianProcess,
+  type ProfileProcess,
+} from '../guardian/process.js';
+import { ownPackageInfo } from '../platform/own-package.js';
 
 /** Longer than any lifecycle operation takes. */
 const LIFECYCLE_LOCK_MS = 5 * 60_000;
@@ -37,10 +46,18 @@ function isPidAlive(pid: number): boolean {
 export interface ServiceMetadata {
   profile: string;
   platform: ServicePlatform;
+  /** The version that installed or last restarted the service. */
+  version: string;
 }
 
 export interface ServiceIntent {
   desiredState: 'running' | 'stopped';
+}
+
+export interface ManagedRestartDecision {
+  installed: boolean;
+  suppressed: boolean;
+  status?: ServiceStatus;
 }
 
 export interface ServiceManagerDeps {
@@ -48,6 +65,7 @@ export interface ServiceManagerDeps {
   env?: NodeJS.ProcessEnv;
   paths?: AppPaths;
   controller?: ServiceController;
+  findProcess?: (profile: string) => Promise<ProfileProcess | undefined>;
 }
 
 /** Owns the background service that runs `lark-bot start` for one profile. */
@@ -55,20 +73,23 @@ export class ServiceManager {
   private readonly profile: string;
   private readonly sourceEnv: NodeJS.ProcessEnv;
   private readonly paths: AppPaths;
+  private readonly findProcess: (profile: string) => Promise<ProfileProcess | undefined>;
 
   constructor(private readonly deps: ServiceManagerDeps = {}) {
     this.profile = deps.profile ?? 'default';
     this.sourceEnv = deps.env ?? process.env;
     this.paths = deps.paths ?? resolveAppPaths();
+    this.findProcess = deps.findProcess ?? (
+      deps.controller ? async () => undefined : findProfileProcess
+    );
   }
 
   private metadataFile(): string {
     return this.paths.serviceMetadataFile(this.profile);
   }
 
-  private async stoppedByUser(): Promise<boolean> {
-    const intent = await readJson<ServiceIntent>(this.paths.serviceIntentFile(this.profile));
-    return intent?.desiredState === 'stopped';
+  async readIntent(): Promise<ServiceIntent | undefined> {
+    return readJson<ServiceIntent>(this.paths.serviceIntentFile(this.profile));
   }
 
   private async saveIntent(desiredState: ServiceIntent['desiredState']): Promise<void> {
@@ -122,8 +143,60 @@ export class ServiceManager {
     }
   }
 
+  private async rejectUnmanagedDuplicate(
+    controller: ServiceController,
+    spec: ServiceSpec,
+  ): Promise<void> {
+    const serviceStatus = await controller.status(spec);
+    if (serviceStatus.state === 'running') return;
+    const process = await this.findProcess(this.profile);
+    if (process) {
+      // The guardian auto-relaunches the bot when it is down, so the
+      // process has no owning terminal for the user to stop. On install/start
+      // take over instead of deadlocking on the "stop it in the original
+      // terminal" error: stop it and let the managed service
+      // begin; the fresh engine heartbeat keeps the guardian in standby.
+      if (await this.isGuardianSpawned(process)) {
+        await this.stopGuardianSpawnedProcess(process.pid);
+        return;
+      }
+      throw new Error(
+        `机器人 ${this.profile} 已经在别处运行（pid ${process.pid}）。请先在原终端停止它，再重试。`,
+      );
+    }
+  }
+
+  /** True when the profile process was spawned by the resident guardian. */
+  private async isGuardianSpawned(process: ProfileProcess): Promise<boolean> {
+    const ppid = process.ppid;
+    if (!ppid) return false;
+    const parent = (await listProcesses()).find((entry) => entry.pid === ppid);
+    return parent !== undefined && matchGuardianProcess(parent.cmdline);
+  }
+
+  /** Best-effort stop of a guardian-spawned profile process (grace, then kill). */
+  private async stopGuardianSpawnedProcess(pid: number): Promise<void> {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      // Already gone; nothing to stop.
+      return;
+    }
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline && isPidAlive(pid)) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (!isPidAlive(pid)) return;
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
+
   private async buildSpec(): Promise<ServiceSpec> {
     const envFile = this.paths.serviceEnvFile(this.profile);
+    const agentKeys = AGENTS.flatMap((agent) => agent.serviceEnv?.(this.sourceEnv) ?? []);
     return {
       serviceName: serviceNameFor(this.profile),
       label: launchdLabelFor(this.profile),
@@ -132,7 +205,7 @@ export class ServiceManager {
       cliJsPath: appCli(this.paths),
       envFile,
       logFile: this.paths.serviceLogFile(this.profile),
-      env: snapshotServiceEnv(this.sourceEnv, await readServiceEnv(envFile)),
+      env: snapshotServiceEnv(this.sourceEnv, agentKeys, await readServiceEnv(envFile)),
     };
   }
 
@@ -144,10 +217,18 @@ export class ServiceManager {
 
   async resolveController(): Promise<ServiceController> {
     if (this.deps.controller) return this.deps.controller;
-    if (process.platform === 'darwin') return new LaunchdServiceController();
-    if (process.platform === 'win32') return new WindowsTaskServiceController({ scriptDir: this.paths.serviceDir });
-    if (await isSystemdUserAvailable()) return new SystemdServiceController();
-    throw new Error('这台电脑没有可用的 systemd 用户服务，装不了后台服务。请让你自己的进程管理器运行 npx lark-bot@latest start。');
+    // An installed service stays with the platform that owns it.
+    const platform = (await this.readMetadata())?.platform;
+    if (platform === 'darwin-launchd' || (!platform && process.platform === 'darwin')) {
+      return new LaunchdServiceController();
+    }
+    if (platform === 'win32-task' || (!platform && process.platform === 'win32')) {
+      return new WindowsTaskServiceController({ scriptDir: this.paths.serviceDir });
+    }
+    if (platform === 'linux-systemd' || (!platform && await isSystemdUserAvailable())) {
+      return new SystemdServiceController();
+    }
+    return new PortableServiceController({ serviceDir: this.paths.serviceDir });
   }
 
   async readMetadata(): Promise<ServiceMetadata | undefined> {
@@ -155,7 +236,8 @@ export class ServiceManager {
   }
 
   private async saveMetadata(platform: ServicePlatform): Promise<void> {
-    await writeFileAtomic(this.metadataFile(), `${JSON.stringify({ profile: this.profile, platform })}\n`, { mode: 0o600 });
+    const metadata: ServiceMetadata = { profile: this.profile, platform, version: ownPackageInfo().version };
+    await writeFileAtomic(this.metadataFile(), `${JSON.stringify(metadata)}\n`, { mode: 0o600 });
   }
 
   private async prepareFiles(spec: ServiceSpec, platform: ServicePlatform): Promise<void> {
@@ -177,6 +259,7 @@ export class ServiceManager {
       const controller = await this.resolveController();
       const spec = await this.buildSpec();
       this.requireApp(spec);
+      await this.rejectUnmanagedDuplicate(controller, spec);
       await this.prepareFiles(spec, controller.platform);
       await controller.installAndStart(spec);
       await this.saveMetadata(controller.platform);
@@ -191,6 +274,7 @@ export class ServiceManager {
       const spec = await this.buildSpec();
       const before = await controller.status(spec);
       if (!before.installed) throw new Error('后台服务尚未安装，请先运行 service install。');
+      await this.rejectUnmanagedDuplicate(controller, spec);
       await this.prepareFiles(spec, controller.platform);
       await controller.start(spec);
       await this.saveIntent('running');
@@ -213,6 +297,7 @@ export class ServiceManager {
     const spec = await this.buildSpec();
     const before = await controller.status(spec);
     if (!before.installed) throw new Error('后台服务尚未安装，请先运行 service install。');
+    await this.rejectUnmanagedDuplicate(controller, spec);
     await this.prepareFiles(spec, controller.platform);
     // A restart asked for in chat may end this process along with the bot.
     await this.saveMetadata(controller.platform);
@@ -225,10 +310,19 @@ export class ServiceManager {
     return this.withLifecycleLock(() => this.restartUnlocked());
   }
 
-  /** Restart an installed service unless somebody stopped it on purpose; undefined when it was left alone. */
-  async restartIfWanted(): Promise<ServiceStatus | undefined> {
-    return this.withLifecycleLock(async () =>
-      await this.readMetadata() === undefined || await this.stoppedByUser() ? undefined : this.restartUnlocked());
+  /** Atomically check the operator intent and restart under the same profile lock. */
+  async restartManaged(options: { respectIntent?: boolean } = {}): Promise<ManagedRestartDecision> {
+    return this.withLifecycleLock(async () => {
+      const installed = await this.readMetadata() !== undefined;
+      if (
+        options.respectIntent !== false &&
+        (await this.readIntent())?.desiredState === 'stopped'
+      ) {
+        return { installed, suppressed: true };
+      }
+      if (!installed) return { installed: false, suppressed: false };
+      return { installed: true, suppressed: false, status: await this.restartUnlocked() };
+    });
   }
 
   async uninstall(): Promise<ServiceStatus> {

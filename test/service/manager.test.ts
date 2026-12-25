@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveAppPaths } from '../../src/config/app-paths.js';
+import { ownPackageInfo } from '../../src/platform/own-package.js';
 import { ServiceManager } from '../../src/service/manager.js';
 import type {
   ServiceController,
@@ -111,6 +112,7 @@ describe('ServiceManager', () => {
       expect(metadata).toMatchObject({
         profile: 'default',
         platform: 'linux-systemd',
+        version: ownPackageInfo().version,
       });
       expect((await stat(join(root, 'service', 'default.json'))).mode & 0o777).toBe(0o600);
     } finally {
@@ -243,18 +245,100 @@ describe('ServiceManager', () => {
     }
   });
 
-  it('restarts after an update only what is installed and was not stopped', async () => {
+  it('refuses to install over an unmanaged foreground profile process', async () => {
+    const root = await installedHome();
+    const manager = new ServiceManager({
+      paths: resolveAppPaths(root),
+      controller: new FakeController(),
+      findProcess: async () => ({ pid: 4242, cmdline: 'node cli.js start --profile default' }),
+    });
+    try {
+      await expect(manager.install()).rejects.toThrow(/pid 4242/);
+      expect(await manager.readMetadata()).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('takes along the variables the agents depend on, and nothing else of the shell', async () => {
+    const root = await installedHome();
+    const manager = new ServiceManager({
+      paths: resolveAppPaths(root),
+      env: { OPENCODE_CONFIG: '/team/opencode.json', ANTHROPIC_API_KEY: 'provider-secret', UNRELATED: 'ignored' },
+      controller: new FakeController(),
+    });
+    try {
+      await manager.install();
+      const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
+      expect(envFile).toContain('OPENCODE_CONFIG="/team/opencode.json"');
+      expect(envFile).toContain('ANTHROPIC_API_KEY="provider-secret"');
+      expect(envFile).not.toContain('UNRELATED');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('restarts for the guardian only what is installed and was not stopped', async () => {
     const root = await installedHome();
     const controller = new FakeController();
     const manager = new ServiceManager({ paths: resolveAppPaths(root), env: {}, controller });
     try {
-      expect(await manager.restartIfWanted()).toBeUndefined();
+      expect(await manager.restartManaged()).toEqual({ installed: false, suppressed: false });
       await manager.install();
-      expect(await manager.restartIfWanted()).toMatchObject({ state: 'running' });
+      expect(await manager.restartManaged()).toMatchObject({ installed: true, suppressed: false, status: { state: 'running' } });
       await manager.stop();
-      expect(await manager.restartIfWanted()).toBeUndefined();
+      expect(await manager.restartManaged()).toEqual({ installed: true, suppressed: true });
       expect(controller.calls.filter((call) => call === 'restart:default')).toHaveLength(1);
+      expect(await manager.restartManaged({ respectIntent: false })).toMatchObject({ suppressed: false, status: { state: 'running' } });
+      await manager.uninstall();
+      expect(await manager.restartManaged()).toEqual({ installed: false, suppressed: true });
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the platform that installed the service', async () => {
+    const root = await installedHome();
+    const paths = resolveAppPaths(root);
+    await mkdir(paths.serviceDir, { recursive: true });
+    try {
+      for (const platform of ['linux-systemd', 'linux-portable', 'darwin-launchd', 'win32-task']) {
+        await writeFile(paths.serviceMetadataFile('default'), JSON.stringify({ profile: 'default', platform }));
+        expect((await new ServiceManager({ paths }).resolveController()).platform).toBe(platform);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('cannot race an intent-aware guardian restart past an in-flight stop', async () => {
+    const root = await installedHome();
+    const controller = new FakeController();
+    const manager = new ServiceManager({
+      paths: resolveAppPaths(root),
+      controller,
+    });
+    let entered!: () => void;
+    let release!: () => void;
+    const stopEntered = new Promise<void>((resolve) => { entered = resolve; });
+    const stopBlocked = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      await manager.install();
+      const originalStop = controller.stop.bind(controller);
+      controller.stop = vi.fn().mockImplementation(async (spec: ServiceSpec) => {
+        entered();
+        await stopBlocked;
+        await originalStop(spec);
+      });
+      const stopping = manager.stop();
+      await stopEntered;
+      await expect(manager.restartManaged()).rejects.toThrow(/生命周期操作正在执行/);
+      release();
+      await stopping;
+      expect(await manager.readIntent()).toMatchObject({ desiredState: 'stopped' });
+      expect(controller.calls).not.toContain('restart:default');
+    } finally {
+      release?.();
       await rm(root, { recursive: true, force: true });
     }
   });
