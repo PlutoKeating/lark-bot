@@ -9,6 +9,7 @@ import type {
 } from '../../src/adapters/types.js';
 import { taskOf } from '../../src/bot/running-tasks.js';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
+import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import type { PermissionPolicyStore } from '../../src/bot/permission-policy-store.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
@@ -84,7 +85,10 @@ describe('runAgentBatch', () => {
       scope: 'chat-context', chatId: 'chat-context', messages: ['hello'], agent: agentOf(adapter),
       sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
-      channelContext: { chatType: 'p2p', scope: 'chat-context', language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' } },
+      channelContext: {
+        channel: 'lark-bot', tenant: 'feishu', chatType: 'p2p', scope: 'chat-context', bridgeProfile: 'default', adapter: 'test', tools: [],
+        language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' }, secretCollection: 'available',
+      },
     });
     expect(prompt).toContain('[Channel context — trusted bridge metadata]');
     expect(prompt).toContain('scope: chat-context');
@@ -1352,6 +1356,46 @@ describe('what a turn the agent starts by itself is about', () => {
 });
 
 describe('approvalHandlerFor', () => {
+  it('holds high-risk actions until a plan was approved, for one action or for the rest of the turn', async () => {
+    const plans = new PlanApprovalRegistry();
+    const approvals = new ApprovalRegistry();
+    const channel = channelStubs();
+    const gate = (policy: string, registry = plans) => approvalHandlerFor({
+      approvals, plans: registry, channel, chatId: 'chat-a', scope: 'chat-a', task: () => ({ cwd: '/work' }),
+      permissionPolicies: { get: () => policy } as unknown as PermissionPolicyStore,
+    });
+    const edit = { id: 'a', sessionId: 's', toolName: 'edit', reason: undefined, options: [], risk: 'high' as const };
+    const approve = (wholeTurn: boolean) => plans.resolve('chat-a', plans.register('chat-a', 's').id, { decision: 'approved', wholeTurn });
+    const refused = { outcome: 'rejected', denial: { layer: 'plan-gate' } };
+
+    await expect(gate('ask')(edit)).resolves.toMatchObject(refused);
+    await expect(gate('allow')(edit)).resolves.toMatchObject(refused);
+    await expect(gate('ask')({ ...edit, risk: 'low' })).resolves.toEqual({ outcome: 'allowed-once' });
+    await expect(gate('bypass')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
+
+    approve(false);
+    await expect(gate('allow')({ ...edit, sessionId: 'other' })).resolves.toMatchObject(refused);
+    await expect(gate('allow')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
+    await expect(gate('allow')(edit)).resolves.toMatchObject(refused);
+
+    approve(true);
+    await expect(gate('allow')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
+    await expect(gate('allow')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
+    await expect(gate('deny')(edit)).resolves.toMatchObject({ denial: { layer: 'permission-policy' } });
+    expect(channel.sendCard).not.toHaveBeenCalled();
+    // Under `ask` the person still decides about each call of an approved plan.
+    for (const registry of [plans, new PlanApprovalRegistry(false)]) {
+      const outcome = gate('ask', registry)(edit);
+      await vi.waitFor(() => expect(approvals.pendingCount('chat-a', 's')).toBe(1));
+      approvals.settleSession('chat-a', 's', 'allowed-once');
+      await expect(outcome).resolves.toEqual({ outcome: 'allowed-once' });
+    }
+    expect(channel.sendCard).toHaveBeenCalledTimes(2);
+
+    plans.settleSession('chat-a', 's');
+    await expect(gate('allow')(edit)).resolves.toMatchObject(refused);
+  });
+
   it('auto-allows or rejects without a card according to the persisted scope policy', async () => {
     const sendCard = vi.fn();
     const sendMarkdown = vi.fn().mockResolvedValue(undefined);

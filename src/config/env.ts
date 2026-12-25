@@ -24,6 +24,8 @@ export interface RuntimeEnv {
   scopeConcurrency: number;
   /** Default proactive notification policy for scopes without an override. */
   notificationDefault: NotificationDefault;
+  /** Whether high-risk actions wait for an approved plan (LARK_BOT_PLAN_GATE=off turns it off). */
+  planGate: boolean;
   /** Permission policy for conversations without their own setting. */
   permissionDefault: PermissionPolicy;
   /** Live messages kept per scope + workspace before overflow is archived (default 40). */
@@ -187,6 +189,7 @@ export function loadRuntimeEnv(
       'LARK_BOT_SCOPE_CONCURRENCY',
     ),
     notificationDefault: parseNotificationDefault(source.LARK_BOT_NOTIFICATION_DEFAULT),
+    planGate: source.LARK_BOT_PLAN_GATE?.trim().toLowerCase() !== 'off',
     permissionDefault: parsePermissionDefault(source.LARK_BOT_PERMISSION_DEFAULT),
     retentionMsgs: parseNonNegativeInt(
       source.LARK_BOT_RETENTION_MSGS,

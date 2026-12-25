@@ -4,9 +4,9 @@ import { writeFileAtomic } from '../platform/atomic-write.js';
 
 /**
  * - `ask`: high-risk tools wait for a card.
- * - `allow`: tool approvals pass; the agent's own sandbox still applies.
+ * - `allow`: tool approvals pass; plan approval and the agent's own sandbox still apply.
  * - `deny`: every tool is refused.
- * - `bypass`: no tool approval, no sandbox.
+ * - `bypass`: no plan approval, no tool approval, no sandbox.
  */
 export const PERMISSION_POLICIES = ['ask', 'allow', 'deny', 'bypass'] as const;
 export type PermissionPolicy = (typeof PERMISSION_POLICIES)[number];

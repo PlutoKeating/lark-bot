@@ -26,7 +26,7 @@ export function planGateDenial(): PolicyDenial {
   return {
     layer: 'plan-gate',
     reason: 'this substantial or high-risk action has no plan approval for the current turn',
-    toChange: 'call request_plan_approval and wait for approval; only an admin choosing /permission bypass turns the plan gate off',
+    toChange: 'call lark_request_plan_approval and wait for approval; only an admin choosing /permission bypass turns the plan gate off',
   };
 }
 
@@ -51,15 +51,15 @@ export function renderToolPolicyPersona(): string[] {
   return [
     `The bridge policy treats one uncomposed shell call as read-only only when its executable is one of: ${[...READ_ONLY_COMMANDS].join(', ')}; read-only git subcommands are ${[...READ_ONLY_GIT_SUBCOMMANDS].join(', ')} plus listing branch/remote forms.`,
     'Read-only calls must not use chaining, redirects, command substitution, background execution, escalation, or mutating flags; run qualifying inspections directly.',
-    'Before modifying files, installing packages, running scripts, pushing, deleting, or taking another substantial or high-risk action, use request_plan_approval and wait for approval.',
-    'The plan-gate confirms the intended plan; /permission separately controls per-tool approval and leaves the plan-gate and the Harness file-sandbox in place, except in its bypass mode, where every check is off and calls simply run.',
-    'Policy refusals use [policy-denial layer=...] with a reason and to-change instruction. Harness errors beginning [sandbox: ...] are file-sandbox refusals. Report the named layer and exact error; never invent a different restriction.',
+    'Before modifying files, installing packages, running scripts, pushing, deleting, or taking another substantial or high-risk action, use lark_request_plan_approval and wait for approval.',
+    'The plan-gate confirms the intended plan; /permission separately controls per-tool approval and leaves the plan-gate and the agent’s own file-sandbox in place, except in its bypass mode, where every check is off and calls simply run.',
+    'Policy refusals use [policy-denial layer=...] with a reason and to-change instruction. Errors beginning [sandbox: ...] are file-sandbox refusals. Report the named layer and exact error; never invent a different restriction.',
     'After any policy or sandbox refusal, do not try an equivalent command, tool, or path to obtain the same result. Stop, report the refusal accurately, and let the user decide whether to change the policy or approve another approach.',
   ];
 }
 
 export function isHighRiskTool(execution: PlanPolicyExecution): boolean {
-  if (execution.name === 'request_plan_approval') return false;
+  if (execution.name === 'lark_request_plan_approval') return false;
   if (execution.name === 'run_code') return true;
   const normalized = execution.name.toLowerCase().replaceAll('-', '_');
   if (READ_ONLY_SHELL_TOOLS.has(normalized)) {

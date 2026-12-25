@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
+import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
 import { WizardStore } from '../../src/bot/wizard-store.js';
@@ -144,15 +145,18 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
 describe('commands that the agent runs itself', () => {
   const sent = (ctx: CommandContext) => vi.mocked(ctx.channel.sendMarkdown).mock.calls.map(([, text]) => text).join('\n');
 
-  it('compacts the current session', async () => {
-    const nativeCommand = vi.fn(async () => ({ kind: 'success' as const, text: '' }));
+  it('compacts the current session and reports the size', async () => {
+    const nativeCommand = vi.fn(async (): Promise<NativeCommandResult> => ({ kind: 'success', text: '', compactedTokens: 3400 }));
     const ctx = makeContext({ nativeCommand });
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).not.toHaveBeenCalled();
     ctx.sessions.set('chat-a', 'test', 's1', '/tmp/default');
     await tryHandleCommand('/compact', ctx);
     expect(nativeCommand).toHaveBeenCalledWith('/compact', { create: false });
-    expect(sent(ctx)).toContain('已压缩上下文');
+    expect(sent(ctx)).toContain('约 3400 tokens');
+    nativeCommand.mockResolvedValueOnce({ kind: 'success', text: '', compactedTokens: 0 });
+    await tryHandleCommand('/compact', ctx);
+    expect(sent(ctx)).toContain('没有可以压缩的内容');
   });
 
   it('starts a goal without a session but needs one to change it', async () => {
@@ -167,6 +171,11 @@ describe('commands that the agent runs itself', () => {
     expect(nativeCommand).toHaveBeenCalledWith('/goal clear the lint errors', { create: true });
     await tryHandleCommand('/goal ship\nit', ctx);
     expect(nativeCommand).toHaveBeenCalledWith('/goal ship\nit', { create: true });
+    nativeCommand.mockResolvedValueOnce({
+      kind: 'success', text: '', goal: { objective: 'ship\nit', phase: 'active', rounds: 0, maxRounds: 50, armed: true },
+    });
+    await tryHandleCommand('/goal ship\nit', ctx);
+    expect(sent(ctx)).toContain('🎯 ship\nit\n进行中 · 第 0/50 轮');
     nativeCommand.mockResolvedValueOnce({ kind: 'error', text: 'no such goal' });
     await tryHandleCommand('/goal ship', ctx);
     expect(sent(ctx)).toContain('no such goal');
@@ -218,6 +227,20 @@ describe('/restart', () => {
       expect(sendCard).not.toHaveBeenCalled();
       expect(sendMarkdown).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe('/stop with a goal', () => {
+  it('pauses it between two turns, and survives an agent that fails', async () => {
+    const pauseGoals = vi.fn(async (_scopes: readonly string[]) => 1);
+    const ctx = makeContext({ pauseGoals });
+    await tryHandleCommand('/stop', ctx);
+    expect(pauseGoals.mock.calls[0]![0]).toContain('chat-a');
+    pauseGoals.mockRejectedValueOnce(new Error('gone'));
+    await tryHandleCommand('/stop', ctx);
+    const replies = vi.mocked(ctx.channel.sendMarkdown).mock.calls.map(([, text]) => text);
+    expect(replies[0]).toContain('目标已暂停');
+    expect(replies[1]).toContain('没有运行中的任务');
   });
 });
 
@@ -390,11 +413,14 @@ describe('command router', () => {
     const questions = new QuestionRegistry();
     void questions.register('chat-a', { question: 'Continue?', kind: 'text' }, 'session-1');
     const sendCard = vi.fn().mockResolvedValue('status-message');
+    const plans = new PlanApprovalRegistry();
+    void plans.register('chat-a', 'session-1');
     const ctx = makeContext({
       sessions,
       activeRuns,
       approvals,
       questions,
+      plans,
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -410,7 +436,7 @@ describe('command router', () => {
     );
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
     expect(json).toContain('上下文已用 25%');
-    expect(json).toContain('等你处理：1 个审批、1 个提问');
+    expect(json).toContain('等你处理：1 个审批、1 个提问、1 个计划');
     expect(json).not.toMatch(/run-1|session-1/u);
   });
 
@@ -427,7 +453,7 @@ describe('command router', () => {
     await tryHandleCommand('/status', ctx);
 
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(json).toContain('🤖 Gateway · Model A');
+    expect(json).toContain('🤖 Gateway · model-a');
     expect(json).not.toContain('上下文');
   });
 
@@ -479,7 +505,7 @@ describe('command router', () => {
     await tryHandleCommand('/status', ctx);
 
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(json).toContain('🤖 Gateway · Model A');
+    expect(json).toContain('🤖 Gateway · model-a');
     expect(json).toContain('上下文已用 19%');
   });
 
@@ -563,9 +589,12 @@ describe('command router', () => {
     }, 'session-b');
     questions.register('chat-a', { kind: 'text', question: 'A?' }, 'session-a');
     questions.register('chat-a', { kind: 'text', question: 'B?' }, 'session-b');
-    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions }));
+    const plans = new PlanApprovalRegistry();
+    plans.register('chat-a', 'session-a');
+    plans.register('chat-a', 'session-b');
+    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions, plans }));
 
-    expect(input.pending).toEqual({ approvals: 1, questions: 1 });
+    expect(input.pending).toEqual({ approvals: 1, questions: 1, plans: 1 });
   });
 
   it('/status shows the directory the way a shell prompt does, with its Git branch', async () => {
@@ -926,7 +955,7 @@ describe('command router', () => {
     expect(ctx.accessManager.snapshot().admins).toContain('ou_new_admin');
   });
 
-  it('answers /help with the command index including the model commands', async () => {
+  it('answers /help with the command index including the model/provider commands', async () => {
     const ctx = makeContext();
 
     const handled = await tryHandleCommand('/help', ctx);
@@ -936,6 +965,9 @@ describe('command router', () => {
       .calls[0];
     expect(call?.[0]).toBe('chat-a');
     const body = call?.[1] as string;
+    expect(body).toContain('/providers');
+    expect(body).toContain('/provider');
+    expect(body).toContain('/key');
     expect(body).toContain('/model');
     expect(body).toContain('/mode');
     expect(body).toContain('/help');

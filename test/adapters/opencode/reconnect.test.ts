@@ -48,7 +48,7 @@ createServer((request, response) => {
     if (path === '/api/session') return reply(request.method === 'GET' ? [] : { id: JSON.parse(body).id });
     reply(path.startsWith('/api/session/') ? { id: 'ses_1' } : []);
   });
-}).listen(0, '127.0.0.1', function () { console.log('server listening on http://127.0.0.1:' + this.address().port); });
+}).listen(0, '127.0.0.1', function () { console.log(JSON.stringify({ url: 'http://127.0.0.1:' + this.address().port })); });
 `;
 
 let root: string;

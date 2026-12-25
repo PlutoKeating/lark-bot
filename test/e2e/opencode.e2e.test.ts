@@ -49,48 +49,53 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
 
   it('lists the models that can be used and the default one', async () => {
     // OpenCode may offer models of its own next to the configured ones.
-    expect(await adapter.listProviders()).toContainEqual(
-      { id: 'fake', name: 'Fake', models: [{ id: 'fake', name: 'Fake' }, { id: 'other', name: 'Other' }] },
-    );
-    expect(await adapter.defaultModel()).toEqual({ provider: 'fake', model: 'fake' });
+    expect(await adapter.providers.listProviders()).toContainEqual({
+      id: 'fake', displayName: 'Fake', managed: true, credentialRef: 'fake', models: [{ id: 'fake', name: 'Fake' }, { id: 'other', name: 'Other' }],
+    });
+    expect(await adapter.providers.defaultModelSelection()).toEqual({ provider: 'fake', model: 'fake' });
   }, 30_000);
 
-  it('keeps a key that works when a new one is refused, and forgets it on request', async () => {
-    const { services } = adapter;
-    const deepseek = async () => (await services.list()).find(({ id }) => id === 'deepseek');
-    expect(await deepseek()).toEqual({ id: 'deepseek', name: 'DeepSeek', connected: false, fields: [] });
-    expect(await services.connect('deepseek', 'good-key', {})).toEqual({ ok: true });
-    expect(await services.connect('deepseek', 'wrong-key', {})).toEqual({ ok: false });
-    const newest = (await adapter.listProviders()).find(({ id }) => id === 'deepseek')!.models[0]!.id;
-    await collect(adapter.run(options('with the old key', { provider: 'deepseek', model: newest })));
+  it('adds a provider it ships with nothing but a key, replaces the key, and forgets it', async () => {
+    const { providers } = adapter;
+    const deepseek = async () => (await providers.listProviders({ refresh: true })).find(({ id }) => id === 'deepseek');
+    const offered = async () => (await providers.availableProviders()).map(({ id }) => id);
+    expect((await offered()).length).toBeGreaterThan(100);
+    await providers.setCredential('deepseek', 'good-key');
+    const added = await providers.connectProvider({ id: 'deepseek' }, 'deepseek');
+    expect(added).toMatchObject({ displayName: 'DeepSeek', managed: true });
+    expect(added).not.toHaveProperty('problem');
+    expect(added.models).toContainEqual({ id: 'brand-new', unserved: true });
+    expect(await offered()).not.toContain('deepseek');
+    await collect(adapter.run(options('with the key', { provider: 'deepseek', model: added.models[0]!.id })));
     expect(model.keys.at(-1)).toBe('Bearer good-key');
-    await services.disconnect('deepseek');
-    expect(await deepseek()).toMatchObject({ connected: false });
-  }, 40_000);
 
-  it('accepts a key that does not open the newest model, and says so', async () => {
-    const { services } = adapter;
-    expect(await services.connect('deepseek', 'limited-key', {})).toEqual({ ok: true, problem: expect.stringContaining('No access') });
-    await services.disconnect('deepseek');
-  }, 40_000);
+    await providers.setCredential('deepseek', 'wrong-key');
+    expect((await deepseek())?.stale?.reason).toContain('check the API key');
+    await providers.setCredential('deepseek', 'limited-key');
+    expect((await providers.connectProvider({ id: 'deepseek' }, 'deepseek')).problem).toContain('No access');
+    expect(await providers.removeCredential('deepseek')).toBe(true);
+    expect(await providers.hasCredential('deepseek')).toBe(false);
+  }, 60_000);
 
-  it('returns to the old key when trying the new one breaks off', async () => {
-    const { services } = adapter;
-    await services.connect('deepseek', 'good-key', {});
-    const { client } = await serverOf(adapter);
-    const request = vi.spyOn(client, 'request');
-    const original = OpenCodeClient.prototype.request;
-    request.mockImplementation(function (this: OpenCodeClient, method: string, path: string, body?: unknown) {
-      if (path.endsWith('/prompt')) return Promise.reject(new Error('connection lost'));
-      return original.call(client, method, path, body);
-    } as typeof client.request);
-    await expect(services.connect('deepseek', 'unproven-key', {})).rejects.toThrow('connection lost');
-    request.mockRestore();
-    const newest = (await adapter.listProviders()).find(({ id }) => id === 'deepseek')!.models[0]!.id;
-    await collect(adapter.run(options('back to the old key', { provider: 'deepseek', model: newest })));
-    expect(model.keys.at(-1)).toBe('Bearer good-key');
-    await services.disconnect('deepseek');
-  }, 40_000);
+  it('adds any other address, and serves a new model of it once somebody picks it', async () => {
+    const { providers } = adapter;
+    const id = providers.newProviderId(model.url);
+    await providers.setCredential(id, 'gateway-key');
+    const added = await providers.connectProvider({ id, baseURL: model.url }, id);
+    expect(added.models).toEqual([{ id: 'first', name: 'first' }, { id: 'brand-new', unserved: true }]);
+    await expect(providers.useModel(`${id}/brand-new`, false)).rejects.toThrow('管理员');
+    expect(await providers.useModel(`${id}/brand-new`, true)).toEqual({ provider: id, model: 'brand-new' });
+    expect((await providers.listProviders()).find((provider) => provider.id === id)?.models.every(({ unserved }) => !unserved)).toBe(true);
+    const events = await collect(adapter.run(options('hello gateway', { provider: id, model: 'brand-new' })));
+    expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
+    expect(model.keys.at(-1)).toBe('Bearer gateway-key');
+
+    expect(await providers.setDefaultModel(`${id}/first`)).toEqual({ provider: id, model: 'first' });
+    await vi.waitFor(async () => expect(await providers.defaultModelSelection()).toEqual({ provider: id, model: 'first' }), 15_000);
+    await providers.setDefaultModel('fake/fake');
+    expect(await providers.removeProvider(id)).toBe(true);
+    await vi.waitFor(async () => expect((await providers.listProviders()).map((provider) => provider.id)).not.toContain(id), 15_000);
+  }, 60_000);
 
   it('keeps to what the configuration of the user forbids, unless everything is bypassed', async () => {
     const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
@@ -110,7 +115,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
       await mkdir(join(root, name));
       await writeFile(join(root, name, 'opencode.json'), JSON.stringify({ permissions: [{ action: 'shell', resource: '*', effect: 'deny' }] }));
     }));
-    const starting = adapter.listProviders();
+    const starting = adapter.providers.listProviders();
     await Promise.all(names.map(async (name, index) => {
       await new Promise((resolve) => { setTimeout(resolve, 500 + index * 60); });
       await collect(adapter.run(options('CALL shell {"command":"touch ran","description":"x"} END', {

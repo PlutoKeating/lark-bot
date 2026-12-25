@@ -1,4 +1,6 @@
-import { agentStub, hubOf } from '../fixtures/agent.js';
+import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
+import { normalizeBaseUrl } from '../../src/adapters/kit/address.js';
+import { agentStub, hubOf, providersStub } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   LarkChannel,
@@ -481,9 +483,10 @@ describe('startChannel', () => {
     });
   });
 
-  it('records submitted question answers', async () => {
+  it('records submitted question answers and plan decisions', async () => {
     const fake = makeChannel();
     const questions = new QuestionRegistry();
+    const plans = new PlanApprovalRegistry();
     const pendingQuestion = questions.register('chat-1:member:user-1', {
       question: 'Deploy now?',
       kind: 'single',
@@ -521,6 +524,7 @@ describe('startChannel', () => {
         isFlushing: vi.fn().mockReturnValue(false),
       } as never,
       questions,
+      plans,
       defaultWorkspace: '/tmp/project',
       createChannel: fake.createChannel,
     });
@@ -542,6 +546,45 @@ describe('startChannel', () => {
     await expect(pendingQuestion.promise).resolves.toBe('Yes');
     expect(response).toEqual({
       toast: { type: 'success', content: '回答已提交', i18n: { zh_cn: '回答已提交', en_us: 'Answer submitted' } },
+    });
+    const pendingPlan = plans.register('chat-1', 'session-plan');
+    const planResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
+      chatId: 'chat-1',
+      messageId: 'plan-card-message',
+      operator: { openId: 'user-1' },
+      action: {
+        value: {
+          cmd: 'plan-submit',
+          id: pendingPlan.id,
+          decision: 'revise',
+          scope: 'chat-1',
+        },
+        formValue: { feedback: '先不要修改文件' },
+      },
+    });
+    await expect(pendingPlan.promise).resolves.toEqual({
+      decision: 'revise',
+      feedback: '先不要修改文件',
+    });
+    expect(planResponse).toEqual({
+      toast: { type: 'info', content: '已要求改计划', i18n: { zh_cn: '已要求改计划', en_us: 'Changes requested' } },
+    });
+
+    const stalePlanResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
+      chatId: 'chat-1',
+      messageId: 'plan-card-message',
+      operator: { openId: 'user-1' },
+      action: {
+        value: {
+          cmd: 'plan-submit',
+          id: pendingPlan.id,
+          decision: 'approved',
+          scope: 'chat-1',
+        },
+      },
+    });
+    expect(stalePlanResponse).toEqual({
+      toast: { type: 'error', content: '此计划卡已失效，请使用最新卡片', i18n: { zh_cn: '此计划卡已失效，请使用最新卡片', en_us: 'This plan card is stale; use the latest card' } },
     });
   });
 
@@ -801,6 +844,7 @@ describe('startChannel', () => {
     const interrupt = vi.spyOn(activeRuns, 'interrupt').mockResolvedValue(1);
     const interruptRun = vi.spyOn(activeRuns, 'interruptRun').mockResolvedValue(true);
     const approvals = new ApprovalRegistry();
+    const plans = new PlanApprovalRegistry();
     const questions = new QuestionRegistry();
     approvals.register('chat-1:member:user-1', {
       id: 'member-approval',
@@ -813,6 +857,7 @@ describe('startChannel', () => {
       question: 'Proceed?',
       kind: 'text',
     });
+    const memberPlan = plans.register('chat-1:member:user-1', 'session-plan');
     const pending = {
       push: vi.fn(),
       size: vi.fn().mockReturnValue(0),
@@ -834,6 +879,7 @@ describe('startChannel', () => {
       roleStore: new RoleStore(':memory:'),
       approvals,
       questions,
+      plans,
       archiver: {
         archive: vi.fn(),
         list: vi.fn().mockResolvedValue([]),
@@ -885,6 +931,12 @@ describe('startChannel', () => {
         id: memberQuestion.id,
         scope: 'chat-1:member:user-1',
       },
+      {
+        cmd: 'plan-submit',
+        id: memberPlan.id,
+        decision: 'approved',
+        scope: 'chat-1:member:user-1',
+      },
     ]) {
       const rejected = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
         chatId: 'chat-1',
@@ -899,6 +951,7 @@ describe('startChannel', () => {
     expect(interrupt).not.toHaveBeenCalled();
     expect(approvals.pendingCount('chat-1:member:user-1')).toBe(1);
     expect(questions.pendingCount('chat-1:member:user-1')).toBe(1);
+    expect(plans.pendingCount('chat-1:member:user-1')).toBe(1);
 
     const missingOperator = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
       chatId: 'chat-1',
@@ -1030,7 +1083,7 @@ describe('startChannel', () => {
     expect(await heardEverywhere({ chatId: 'oc-other' })).toBe(false);
   });
 
-  it('routes the actions of the model cards', async () => {
+  it('routes wizard card actions to the interactive config flow', async () => {
     const fake = makeChannel();
     const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
@@ -1040,7 +1093,6 @@ describe('startChannel', () => {
       size: vi.fn().mockReturnValue(0),
       isFlushing: vi.fn().mockReturnValue(false),
     };
-    const agents = hubOf();
     const configStore = new ConfigStore(':memory:');
     await configStore.load();
     await configStore.saveProfile('default', {
@@ -1054,7 +1106,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      agents,
+      agents: hubOf(agentStub({ providers: { ...providersStub(), normalizeAddress: normalizeBaseUrl } })),
       sessions,
       workspaces,
       activeRuns,
@@ -1084,10 +1136,12 @@ describe('startChannel', () => {
       chatId: 'chat-1', operator: { openId: 'ou_admin' }, action: { value, tag: 'button', ...extra },
     });
     const shown = () => JSON.stringify(fake.sent.at(-1)?.input);
-    await tap({ cmd: 'cfg', action: 'model-default' });
-    expect(shown()).toContain('选择模型');
-    await tap({ cmd: 'wizard', flow: 'model-default', step: 1, choose: 'gateway/model-a' });
-    expect(agents.default().models.default()).toBe('gateway/model-a');
+    await tap({ cmd: 'cfg', action: 'manage' }, { option: 'provider-add' });
+    expect(shown()).toContain('用哪家的模型？');
+    await tap({ cmd: 'wizard', flow: 'provider-add', step: 0, choose: 'other' });
+    expect(shown()).toContain('接口地址');
+    await tap({ cmd: 'wizard', flow: 'provider-add', step: 3, submit: true }, { formValue: { answer: 'not an address' } });
+    expect(shown()).toContain('不是合法 URL');
   });
 
   it('reports a failing command instead of forwarding it to the agent', async () => {
@@ -1104,7 +1158,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      agents: hubOf(agentStub({ listProviders: async () => { throw new Error('the agent is gone'); } })),
+      agents: hubOf(agentStub({ providers: { ...providersStub(), listProviders: async () => { throw new Error('the agent is gone'); } } })),
       sessions,
       workspaces,
       activeRuns,

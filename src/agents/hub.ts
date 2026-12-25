@@ -1,6 +1,5 @@
-import type { AgentAdapter, AgentAdapterOptions, AgentAvailability, AgentDefinition, FollowUpRun } from '../adapters/types.js';
+import type { AgentAdapter, AgentAdapterOptions, AgentAvailability, AgentDefinition, FollowUpRun, ProviderManager } from '../adapters/types.js';
 import type { AgentChoices, ModelChoices } from './choices.js';
-import { ModelDirectory } from './models.js';
 
 /** One agent as the rest of the bot sees it. */
 export interface Agent {
@@ -8,8 +7,8 @@ export interface Agent {
   readonly name: string;
   readonly homepage: string;
   readonly adapter: AgentAdapter;
-  /** The models it can use. */
-  readonly directory: ModelDirectory;
+  /** The providers, models and keys it has. */
+  readonly providers: ProviderManager;
   /** The models people chose for it. */
   readonly models: ModelChoices;
 }
@@ -32,7 +31,7 @@ export class AgentHub {
     this.all = definitions.map((definition) => {
       const { id, name, homepage } = definition;
       const adapter = definition.create(optionsFor(id));
-      return { id, name, homepage, adapter, directory: new ModelDirectory(adapter), models: choices.models(id) };
+      return { id, name, homepage, adapter, providers: adapter.providers, models: choices.models(id) };
     });
   }
 
@@ -90,6 +89,11 @@ export class AgentHub {
 
   async refreshPermissions(): Promise<void> {
     await Promise.all(this.all.map(({ adapter }) => adapter.refreshPermissions()));
+  }
+
+  async pauseGoals(belongs: (sessionId: string) => boolean): Promise<number> {
+    const paused = await Promise.all(this.all.map(async ({ adapter }) => await adapter.pauseGoals?.(belongs) ?? 0));
+    return paused.reduce((sum, count) => sum + count, 0);
   }
 
   async dispose(): Promise<void> {

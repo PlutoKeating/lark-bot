@@ -23,6 +23,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "ci:local": "git diff --check && pnpm typecheck && pnpm test && pnpm build && node bin/lark-bot.mjs --version",
+    "refresh:makers": "node scripts/refresh-model-makers.mjs",
     "release:checksums": "node scripts/generate-release-checksums.mjs",
     "prepare": "pnpm build",
     "prepublishOnly": "pnpm typecheck"
@@ -50,6 +51,7 @@
     "@larksuite/channel": "0.7.1",
     "commander": "^12.1.0",
     "cross-spawn": "^7.0.6",
+    "jsonc-parser": "^3.3.1",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0"
   },

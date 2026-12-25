@@ -6,7 +6,7 @@ import { tryHandleCommand, type CommandContext } from './index.js';
 /** Everything the agent needs to choose a change: what is set now, what can be chosen, and how. */
 export async function describeSettings(ctx: CommandContext): Promise<string> {
   const settings = await consoleSettings(ctx);
-  const providers = await ctx.agent.directory.providers();
+  const providers = await ctx.agent.providers.listProviders();
   const models = providers.flatMap(({ id, models: offered }) => offered.map((model) => `${id}/${model.id}`));
   const { permission } = settings;
   return [

@@ -14,6 +14,7 @@ import { ApprovalRegistry } from '../bot/approvals.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { QuestionRegistry } from '../bot/questions.js';
+import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import { bilingualMarkdown } from '../card/i18n.js';
 import { deniedNotice } from '../card/denied-notice.js';
 import { renderApprovalCard } from '../card/approval-card.js';
@@ -34,7 +35,7 @@ import { redactSecrets, truncateUtf8Safe } from '../config/security.js';
 import type { StreamingChannel } from './types.js';
 import type { ChatBubbles } from './chat-bubbles.js';
 import { RunPresenter } from './run-presenter.js';
-import { permissionPolicyDenial, toolApprovalDenial } from '../policy/tool-policy.js';
+import { permissionPolicyDenial, planGateDenial, toolApprovalDenial } from '../policy/tool-policy.js';
 import type { ApprovalDecision, ApprovalOutcome, ApprovalRequest } from '../adapters/types.js';
 import type { QuestionCardInput } from '../card/question-card.js';
 import type { SendOptions } from './send-options.js';
@@ -65,6 +66,7 @@ export interface RunFlowInput {
   permissionPolicies?: PermissionPolicyStore;
   onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   questions?: QuestionRegistry;
+  plans?: PlanApprovalRegistry;
   densityStore?: DensityStore;
   /** Everyone whose messages the run works on; people who join in later are added. */
   speakers?: Set<string>;
@@ -285,6 +287,7 @@ function humanInputHandlers(
           onApprovalRequest: approvalHandlerFor({
             ...shared,
             approvals: input.approvals,
+            ...(input.plans ? { plans: input.plans } : {}),
             ...(input.permissionPolicies ? { permissionPolicies: input.permissionPolicies } : {}),
             ...(input.onApprovalWaiting ? { onApprovalWaiting: input.onApprovalWaiting } : {}),
           }),
@@ -406,7 +409,8 @@ async function followRun(
   const waitingForHuman = (): boolean =>
     [runId, activeSessionId].some((owner) => owner !== undefined && Boolean(
       input.approvals?.pendingCount(input.scope, owner) ||
-      input.questions?.pendingCount(input.scope, owner),
+      input.questions?.pendingCount(input.scope, owner) ||
+      input.plans?.pendingCount(input.scope, owner),
     ));
   const timeoutMs = (): number => input.runPolicies?.get(input.scope) ?? input.runTimeoutMs ?? 0;
   const watchdog = new IdleWatchdog(timeoutMs, waitingForHuman);
@@ -416,6 +420,7 @@ async function followRun(
   const unsubscribe = [
     input.questions?.onSettled(input.scope, rearm),
     input.approvals?.onSettled(input.scope, rearm),
+    input.plans?.onSettled(input.scope, rearm),
   ];
 
   const consume = async (): Promise<void> => {
@@ -525,6 +530,7 @@ async function followRun(
       if (owner === undefined) continue;
       input.approvals?.settleSession(input.scope, owner, 'cancelled');
       input.questions?.settleSession(input.scope, owner);
+      input.plans?.settleSession(input.scope, owner);
     }
   }
 }
@@ -614,13 +620,14 @@ export function approvalHandlerFor(
     task: (sessionId: string | undefined) => TaskContext;
     ownerSessionId?: string;
     sendOptions?: SendOptions;
+    plans?: PlanApprovalRegistry;
     permissionPolicies?: PermissionPolicyStore;
     onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   },
 ): (request: ApprovalRequest) => Promise<ApprovalDecision> {
   return async (request) => {
     const policy = input.permissionPolicies?.get(input.scope) ?? 'ask';
-    if (policy === 'allow' || policy === 'bypass') return { outcome: 'allowed-once' };
+    if (policy === 'bypass') return { outcome: 'allowed-once' };
     if (policy === 'deny') {
       if (request.risk !== 'low') try {
         await input.channel.sendMarkdown(
@@ -633,7 +640,10 @@ export function approvalHandlerFor(
       }
       return { outcome: 'rejected', denial: permissionPolicyDenial(input.scope, request.toolName) };
     }
-    if (request.risk === 'low') return { outcome: 'allowed-once' };
+    if (request.risk === 'high' && input.plans?.required && !input.plans.covers(request.sessionId ?? '')) {
+      return { outcome: 'rejected', denial: planGateDenial() };
+    }
+    if (policy === 'allow' || request.risk === 'low') return { outcome: 'allowed-once' };
     if (!input.approvals) return { outcome: 'cancelled' };
     const task = input.task(request.sessionId);
     const cardRequest: ApprovalRequest = {

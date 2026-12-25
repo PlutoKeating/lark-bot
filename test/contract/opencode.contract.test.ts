@@ -21,7 +21,7 @@ describeAgentContract('OpenCode', {
   background: (command) => call('subagent', { agent: 'general', description: 'd', prompt: `TASK ${command}` }),
   bridgeToolName: (name) => `lark_${name}`,
   bridgeTool: (name, args) => call(`lark_${name}`, args),
-  credentials: /OPENCODE_(SERVER_)?PASSWORD|OPENCODE_CONFIG_CONTENT|LARK_BOT_/u,
+  credentials: /OPENCODE_(SERVER_)?PASSWORD|Bearer |LARK_BOT_/u,
   kill: async (adapter) => {
     const { server } = await (adapter as OpenCodeAdapter)['connection']!;
     await server.stop();

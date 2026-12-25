@@ -27,5 +27,6 @@ export async function useOpenCodeHome(root: string, modelUrl: string): Promise<v
   }));
   vi.stubEnv('HOME', join(root, 'home'));
   vi.stubEnv('OPENCODE_DISABLE_MODELS_FETCH', '1');
+  vi.stubEnv('LARK_BOT_MODEL_CATALOG_URL', 'http://127.0.0.1:9/');
   for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']) vi.stubEnv(key, undefined);
 }

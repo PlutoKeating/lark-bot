@@ -13,7 +13,8 @@ import type { CommandContext } from '../../src/commands/index.js';
 import { buildConfigureHandler } from '../../src/notify/configure-handler.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
-import { agentStub, hubOf, withAgent } from '../fixtures/agent.js';
+import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
+import { agentStub, hubOf, providersStub, withAgent } from '../fixtures/agent.js';
 import { channelStubs } from '../fixtures/channel.js';
 
 const SCOPE = 'chat-a';
@@ -30,11 +31,11 @@ async function setup(policy: PermissionPolicy) {
   const store = new PermissionPolicyStore(':memory:');
   await store.set(SCOPE, policy);
   const permissions = new PermissionControl({
-    store, activeRuns, approvals, agents: hubOf(),
+    store, activeRuns, approvals, plans: new PlanApprovalRegistry(), agents: hubOf(),
   });
   const channel = channelStubs();
   const working = withAgent(agentStub({
-    listProviders: async () => [{ id: 'p', name: 'P', models: [{ id: 'standard', name: 'Standard' }, { id: 'large', name: 'Large' }] }],
+    providers: providersStub([{ id: 'p', displayName: 'P', managed: true, models: [{ id: 'standard' }, { id: 'large' }] }]),
   }));
   const { models } = working.agent;
   const executionModes = new ExecutionModeStore(':memory:');

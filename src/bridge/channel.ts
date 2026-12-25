@@ -19,6 +19,7 @@ import type { RoleStore } from '../bot/role-store.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { WizardStore } from '../bot/wizard-store.js';
 import type { IsolationStore } from '../bot/isolation-store.js';
+import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import {
   statusCardInputFor,
   tryHandleCommand,
@@ -28,10 +29,9 @@ import {
 } from '../commands/index.js';
 import { renderStatusCard } from '../card/status-card.js';
 import {
-  handleModelCardAction,
+  handleConfigHubAction,
   handleWizardCardAction,
-} from '../commands/model-wizard.js';
-import { handleProviderCardAction } from '../commands/providers.js';
+} from '../commands/config-wizard.js';
 import { extractQuestionAnswer } from '../card/question-card.js';
 import type { AccessManager } from '../config/access-manager.js';
 import { isEventFresh } from '../config/security.js';
@@ -45,6 +45,7 @@ import type { MessageReactions } from './message-reactions.js';
 import { consoleCard, handleConsoleAction, isConsoleRequest } from '../commands/console.js';
 import { COMMAND_CATALOG } from '../commands/catalog.js';
 import { syncQuickCommands } from '../onboard/quick-commands.js';
+import { configEnglish } from '../card/config-cards.js';
 import { EXECUTION_MODE_NAMES } from '../card/execution-mode-card.js';
 import { settleCard, type LocalizedText } from '../card/settled-card.js';
 import { updateProgressText } from '../card/update-card.js';
@@ -64,6 +65,8 @@ import type { NotificationChannelStore, OutboundSinkRegistry } from '../notify/s
 import type { ReplyPolicyStore } from '../bot/reply-policy-store.js';
 import type { ExecutionModeStore } from '../bot/execution-mode-store.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
+import type { SecretPlace, SecretRequestRegistry } from '../secret/registry.js';
+import { renderSecretCard } from '../card/secret-card.js';
 import type { NativeCommandResult } from '../adapters/types.js';
 import type { ChannelRestart } from '../service/channel-restart.js';
 import type { ChannelUpdate } from '../upgrade/channel-update.js';
@@ -107,6 +110,7 @@ export interface StartChannelDeps {
   pending: PendingQueue<QueuedMessage>;
   approvals?: ApprovalRegistry;
   questions?: QuestionRegistry;
+  plans?: PlanApprovalRegistry;
   densityStore?: DensityStore;
   permissionPolicies?: PermissionPolicyStore;
   permissions?: PermissionControl;
@@ -125,8 +129,10 @@ export interface StartChannelDeps {
   replyPolicies?: ReplyPolicyStore;
   executionModes?: ExecutionModeStore;
   languagePolicies?: LanguagePolicyStore;
+  secretRequests?: SecretRequestRegistry;
   channelUpdates?: Pick<ChannelUpdate, 'check' | 'decide'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start' | 'decide'>;
+  pauseGoals?: (scopes: readonly string[]) => Promise<number>;
   nativeCommand?: (
     target: Pick<CommandContext, 'scope' | 'chatId' | 'messageId' | 'chatMode' | 'senderId'>,
     line: string,
@@ -253,11 +259,11 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
     permissions,
     tenant: deps.tenant,
   });
-  const { approvals, questions, overviewFile } = deps;
+  const { approvals, questions, plans, overviewFile } = deps;
   let overview: ProjectOverview | undefined;
-  const activities = approvals && questions
+  const activities = approvals && questions && plans
     ? new ProjectActivities(
-        { workspaces: deps.workspaces, activeRuns: deps.activeRuns, approvals, questions },
+        { workspaces: deps.workspaces, activeRuns: deps.activeRuns, approvals, questions, plans },
         () => overview?.changed(),
       )
     : undefined;
@@ -333,6 +339,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       },
       approvals: deps.approvals,
       questions: deps.questions,
+      ...(deps.plans ? { plans: deps.plans } : {}),
       densityStore: deps.densityStore,
       ...(deps.permissions ? { permissions: deps.permissions } : {}),
       ...(deps.notificationPreferences ? { notificationPreferences: deps.notificationPreferences } : {}),
@@ -364,8 +371,32 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         ? { createDiagnosticBundle: deps.createDiagnosticBundle }
         : {}),
       resolveDefaultModel: () => deps.resolveDefaultModel(scope),
+      ...(deps.secretRequests
+        ? { secretService: {
+            request: async (input: Parameters<NonNullable<CommandContext['secretService']>['request']>[0]) => {
+              const request = deps.secretRequests!.register({
+                scope: input.scope, agent: input.agent, ownerId: input.ownerId, target: input.target,
+                reference: input.reference, purpose: input.purpose,
+              });
+              const view = deps.secretRequests!.get(input.scope, request.id)!;
+              try {
+                await commandChannel.sendCard(input.chatId, renderSecretCard(view), {
+                  // Feishu puts a card into a topic only as a reply to a message there.
+                  ...(input.threadId ? { threadId: input.threadId, replyTo: target.messageId } : {}),
+                });
+              } catch (error) {
+                deps.secretRequests!.cancel(input.scope, request.id);
+                throw error;
+              }
+              return { saved: request.promise.then(({ ok }) => ok) };
+            },
+            configured: (place: SecretPlace) => deps.secretRequests!.configured(place),
+            remove: (place: SecretPlace) => deps.secretRequests!.remove(place),
+          } }
+        : {}),
       ...(deps.channelUpdates ? { channelUpdates: deps.channelUpdates } : {}),
       ...(deps.restarts ? { restarts: deps.restarts } : {}),
+      ...(deps.pauseGoals ? { pauseGoals: deps.pauseGoals } : {}),
       ...(deps.nativeCommand
         ? { nativeCommand: (line: string, options: { create: boolean }) => deps.nativeCommand!(target, line, options) }
         : {}),
@@ -491,11 +522,15 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
 
     if (!botSender && msg.rawContentType === 'text') {
       // A waiting task needs this text: it cannot read an inserted message
-      // before its question has been answered.
+      // before its question or plan has been answered.
       const text = msg.content.trim();
       const question = deps.questions?.latestPending(scope);
       if (question && text && !text.startsWith('/')) {
         deps.questions?.resolve(scope, question.id, text);
+        void deps.reactions?.set(msg.messageId, 'Get');
+        return;
+      }
+      if (text && !text.startsWith('/') && !isConsoleRequest(text) && deps.plans?.answerLatest(scope, text)) {
         void deps.reactions?.set(msg.messageId, 'Get');
         return;
       }
@@ -689,6 +724,40 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           : { zh: '已取消重启', en: 'Restart cancelled' });
         return outcome === 'started' ? toast('success', '开始重启', 'Restarting') : toast('info', '已取消', 'Cancelled');
       }
+      if ((value?.cmd === 'secret-submit' || value?.cmd === 'secret-cancel') && deps.secretRequests) {
+        const id = typeof value.id === 'string' ? value.id : '';
+        const receipt = value.cmd === 'secret-cancel'
+          ? deps.secretRequests.cancel(scope, id, event.operator?.openId)
+          : await deps.secretRequests.submit({
+              scope,
+              id,
+              operatorId: event.operator?.openId,
+              value: typeof event.action.formValue?.secret === 'string'
+                ? event.action.formValue.secret
+                : '',
+            });
+        if (receipt.error === 'cancelled') {
+          if (event.messageId) void settleCard(
+            channel,
+            event.messageId,
+            { zh: '已取消填写密钥', en: 'Secret request cancelled' },
+          );
+          return toast('success', '已取消', 'Cancelled');
+        }
+        if (!receipt.ok) {
+          return receipt.error === 'forbidden'
+            ? toast('error', '仅请求者可以提交', 'Only the requester can submit')
+            : toast('error', '提交失败或请求已过期', 'Submission failed or expired');
+        }
+        if (event.messageId) {
+          void settleCard(
+            channel,
+            event.messageId,
+            { zh: '✅ 密钥已保存', en: '✅ Secret saved' },
+          );
+        }
+        return toast('success', '已安全保存', 'Saved securely');
+      }
       if (value?.cmd === 'status-refresh') {
         try {
           const actionIsolation =
@@ -716,6 +785,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
             ...(effectiveIsolation ? { isolationMode: effectiveIsolation } : {}),
             approvals: deps.approvals,
             questions: deps.questions,
+            ...(deps.plans ? { plans: deps.plans } : {}),
             ...(deps.permissions ? { permissions: deps.permissions } : {}),
             ...(deps.jobs ? { jobs: deps.jobs } : {}),
             agents: deps.agents,
@@ -810,19 +880,36 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         log.warn('card-action', 'stale', { kind: 'question', scope, messageId: event.messageId });
         return toast('error', '此问答卡已失效，请使用最新卡片', 'This question card is stale; use the latest card');
       }
-      if (value?.cmd === 'wizard' || value?.cmd === 'cfg' || value?.cmd === 'provider') {
+      if (value?.cmd === 'plan-submit' && typeof value.id === 'string' && deps.plans) {
+        const decision = value.decision === 'approved' ? 'approved' : 'revise';
+        const rawFeedback = event.action.formValue?.feedback;
+        const feedback = typeof rawFeedback === 'string' && rawFeedback.trim()
+          ? rawFeedback.trim()
+          : undefined;
+        const settled = deps.plans.resolve(scope, value.id, {
+          decision,
+          ...(feedback ? { feedback } : {}),
+          ...(decision === 'approved' && value.wholeTurn === true ? { wholeTurn: true } : {}),
+        });
+        if (!settled) {
+          log.warn('card-action', 'stale', { kind: 'plan', scope, messageId: event.messageId });
+          return toast('error', '此计划卡已失效，请使用最新卡片', 'This plan card is stale; use the latest card');
+        }
+        const approved = decision === 'approved';
+        return approved
+          ? toast('success', '按计划开始', 'Started')
+          : toast('info', '已要求改计划', 'Changes requested');
+      }
+      if (value?.cmd === 'wizard' || value?.cmd === 'cfg') {
         const context = { ...wizardContext(actionContext()), cardMessageId: event.messageId };
+        const choice = { ...value, option: event.action.option };
         try {
-          if (value.cmd === 'provider') {
-            await handleProviderCardAction({ ...value, option: event.action.option }, event.action.formValue, context);
-            return;
-          }
           if (value.cmd === 'wizard') {
-            await handleWizardCardAction({ ...value, option: event.action.option }, event.action.formValue, context);
+            await handleWizardCardAction(choice, event.action.formValue, context);
             return;
           }
-          const result = await handleModelCardAction(value.action, context, event.action.option);
-          return result ? toast('info', result.zh.replaceAll('`', ''), result.en.replaceAll('`', '')) : undefined;
+          const result = await handleConfigHubAction(typeof value.action === 'string' ? value.action : '', context, choice);
+          return result ? toast('info', result.replaceAll('`', ''), configEnglish(result).replaceAll('`', '')) : undefined;
         } catch (error) {
           log.fail('channel-wizard', error, { scope });
           return toast('error', '操作失败，请重试', 'That failed; try again');

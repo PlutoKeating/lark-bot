@@ -3,36 +3,6 @@ export interface AgentModelRoute {
   model: string;
 }
 
-/** A company or gateway whose models the agent can use once it has a key for it. */
-export interface AgentService {
-  id: string;
-  name: string;
-  connected: boolean;
-  /** What it needs to know besides the key, such as an account id. */
-  fields: Array<{ key: string; title: string; placeholder: string }>;
-}
-
-export type ServiceConnection =
-  /** `problem` is what the service said when it was tried, for example that the account has no balance. */
-  | { ok: true; problem?: string }
-  /** The service refused the key; nothing was stored. */
-  | { ok: false };
-
-/** Lets people give the agent its keys from the chat. The agent stores them, never the bridge. */
-export interface AgentServices {
-  list(): Promise<AgentService[]>;
-  /** Store a key in place of the one before, after trying it. */
-  connect(id: string, key: string, fields: Record<string, string>): Promise<ServiceConnection>;
-  disconnect(id: string): Promise<void>;
-}
-
-/** A provider the agent can use right now, with the models it offers. */
-export interface AgentProvider {
-  id: string;
-  name: string;
-  models: ReadonlyArray<{ id: string; name: string }>;
-}
-
 /** A model of a provider. `unserved` ones are offered by the provider, but the agent has to be told about them first. */
 export interface OfferedModel {
   id: string;
@@ -52,9 +22,18 @@ export interface ProviderSummary {
   stale?: { reason: string; since?: number };
 }
 
+/** What a provider needs to know besides the key, such as an account id. */
+export interface ProviderField {
+  key: string;
+  title: string;
+  placeholder: string;
+}
+
 /** A provider to set up: one the agent ships, or the address of any other. */
 export interface ProviderDraft {
   id: string;
+  /** Answers to the `fields` of the provider. */
+  fields?: Record<string, string>;
   baseURL?: string;
   api?: string;
   /** Models of an address that does not list its own. */
@@ -88,7 +67,7 @@ export interface ProviderManager {
   /** The providers that are set up or signed in, with the models each offers now; the last list where one cannot be refreshed. */
   listProviders(options?: { refresh?: boolean }): Promise<ProviderSummary[]>;
   /** Providers that can be set up with nothing but a key, the best known first. */
-  availableProviders(): Promise<Array<{ id: string; name: string }>>;
+  availableProviders(): Promise<Array<{ id: string; name: string; fields?: ProviderField[] }>>;
   /** Models added by hand, by provider. */
   writtenModels(): Promise<Map<string, string[]>>;
   /** How a provider is called, from what is known without asking anyone. */
@@ -183,8 +162,8 @@ export interface ApprovalRequest {
   /** Only a person or a full bypass may allow it; approving tools automatically does not. */
   guarded?: boolean;
   /**
-   * `low` changes nothing and runs without asking, unless the conversation denies all tools. `high` needs an
-   * approved plan besides the answer of a person (`toolRisk` in `src/policy/`). Without it a person is asked.
+   * `low` changes nothing and runs without asking, unless the conversation denies all tools. `high` waits
+   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`).
    */
   risk?: 'low' | 'high';
   options: readonly ApprovalOption[];
@@ -293,7 +272,22 @@ export interface AgentRun {
 /** Answer of a slash command that the runtime itself implements. */
 export interface NativeCommandResult {
   kind: 'success' | 'error';
+  /** What went wrong, or what the agent answered; empty when its replies tell the rest. */
   text: string;
+  /** About how much of the conversation a compaction replaced; 0 when there was nothing to replace. */
+  compactedTokens?: number;
+  /** The goal after a `/goal`, or why there is none to show. */
+  goal?: GoalStatus | 'none' | 'cleared' | 'exists';
+}
+
+export interface GoalStatus {
+  objective: string;
+  phase: 'active' | 'paused' | 'blocked' | 'complete';
+  rounds: number;
+  maxRounds: number;
+  blocker?: string;
+  /** Whether the agent goes on with it by itself. */
+  armed: boolean;
 }
 
 export interface AgentAvailability {
@@ -353,15 +347,12 @@ export interface AgentAdapter {
   refreshPermissions(): Promise<void>;
 
   // Models
-  /** Providers and models the agent can use right now, the newest model of each first. */
-  listProviders(): Promise<AgentProvider[]>;
-  /** The model the agent uses when none was chosen. */
-  defaultModel(): Promise<AgentModelRoute | undefined>;
+  readonly providers: ProviderManager;
   /** Move an open session to another model from its next step on. False when it stays as it is. */
   selectModel(sessionId: string, route: AgentModelRoute): Promise<boolean>;
 
-  /** Absent when keys cannot be set from outside the agent. */
-  readonly services?: AgentServices;
+  /** Pause the goals of these sessions, so that a stop lasts; returns how many there were. */
+  pauseGoals?(belongs: (sessionId: string) => boolean): Promise<number>;
   /**
    * Run one of the agent's own slash commands, `/compact` and `/goal` among them, without a model turn.
    * `fresh` opens a new session under the given id; turns the command starts arrive through `onFollowUp`.

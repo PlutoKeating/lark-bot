@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { log } from '../../core/logger.js';
+import { writeFileAtomic } from '../../platform/atomic-write.js';
 import { RunActivity } from '../kit/activity.js';
 import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
+import { ModelsDevCatalog } from '../kit/model-catalog.js';
 import { policyDenialText, toolRisk } from '../../policy/tool-policy.js';
 import type {
   AgentAdapter,
@@ -13,7 +15,6 @@ import type {
   AgentAvailability,
   AgentEvent,
   AgentModelRoute,
-  AgentProvider,
   AgentRun,
   AgentRunOptions,
   FollowUpRun,
@@ -22,7 +23,8 @@ import type {
   SteerReceipt,
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
-import { OpenCodeServices } from './services.js';
+import { OpenCodeConfigFile } from './config-file.js';
+import { OpenCodeProviders, type ModelInfo } from './providers.js';
 import { startServer, type OpenCodeServer } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
@@ -58,17 +60,6 @@ interface SessionInfo {
   id: string;
   agent?: string;
   model?: { id: string; providerID: string };
-}
-
-interface ModelInfo {
-  id: string;
-  name: string;
-  providerID: string;
-  enabled: boolean;
-  status: string;
-  capabilities: { tools: boolean };
-  limit: { context: number };
-  time: { released: number };
 }
 
 interface Tokens {
@@ -305,7 +296,7 @@ interface Connection {
 
 /** OpenCode V2, and what is built on it such as Ultra Code: one `opencode serve` for every project. */
 export class OpenCodeAdapter implements AgentAdapter {
-  readonly services: OpenCodeServices;
+  readonly providers: OpenCodeProviders;
 
   private readonly command: string;
   private readonly environment = agentEnvironment();
@@ -324,12 +315,13 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   constructor(private readonly options: AgentAdapterOptions) {
     this.command = options.command ?? 'opencode';
-    this.services = new OpenCodeServices({
+    this.providers = new OpenCodeProviders({
       request: this.api,
-      location: () => this.location(options.stateDir),
-      providers: () => this.listProviders(),
+      config: new OpenCodeConfigFile(this.environment),
+      catalog: new ModelsDevCatalog(process.env.LARK_BOT_MODEL_CATALOG_URL ? { url: process.env.LARK_BOT_MODEL_CATALOG_URL } : {}),
       directory: options.stateDir,
-      keyInUse: () => this.next(({ type }) => type === 'credential.switched'),
+      location: () => this.location(options.stateDir),
+      models: async () => this.models(await this.location(options.stateDir)),
       turnEnded: async (sessionId) => {
         const event = await this.next(({ type, data }) => data.sessionID === sessionId && EXECUTION_ENDS.has(type));
         if (event === undefined) return { type: 'lost', message: SERVER_LOST };
@@ -349,29 +341,6 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   checkAvailability(): Promise<AgentAvailability> {
     return commandAvailability(this.command);
-  }
-
-  async listProviders(): Promise<AgentProvider[]> {
-    const where = await this.location(this.options.stateDir);
-    const [providers, models] = await Promise.all([
-      this.api<Array<{ id: string; name: string }>>('GET', `/api/provider?${where}`),
-      this.models(where),
-    ]);
-    return providers.map(({ id, name }) => ({
-      id,
-      name,
-      models: models
-        // Without tools a model cannot work on code.
-        .filter((model) => model.providerID === id && model.enabled && model.capabilities.tools && model.status !== 'deprecated')
-        .sort((a, b) => b.time.released - a.time.released)
-        .map((model) => ({ id: model.id, name: model.name })),
-    })).filter(({ models: offered }) => offered.length > 0);
-  }
-
-  async defaultModel(): Promise<AgentModelRoute | undefined> {
-    const where = await this.location(this.options.stateDir);
-    const model = await this.api<{ id: string; providerID: string } | null>('GET', `/api/model/default?${where}`);
-    return model ? { provider: model.providerID, model: model.id } : undefined;
   }
 
   run(options: AgentRunOptions): AgentRun {
@@ -513,7 +482,12 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async launch(): Promise<Connection> {
     this.closing.signal.throwIfAborted();
     await mkdir(this.options.stateDir, { recursive: true });
-    const server = await startServer({ command: this.command, env: this.environment, mcp: this.options.mcp?.() });
+    const mcp = this.options.mcp?.();
+    const authorizationFile = join(this.options.stateDir, 'mcp-authorization');
+    if (mcp) await writeFileAtomic(authorizationFile, `Bearer ${mcp.token}`, { mode: 0o600 });
+    const server = await startServer({
+      command: this.command, env: this.environment, mcp: mcp && { url: mcp.url, authorizationFile },
+    });
     const client = new OpenCodeClient(server.url, server.password);
     const ended = new AbortController();
     void server.exited.then(() => {
@@ -591,7 +565,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     await Promise.all([id, ...await this.subagentsOf(client, id)].map((session) => this.setEnvironment(session)));
   }
 
-  /** Commands of the agent do not get to see the password of its server. Subagents do not inherit this. */
+  /** An OpenCode started by a command must not take over the configuration of this one. Subagents do not inherit this. */
   private setEnvironment(id: string): Promise<void> {
     return this.api('PUT', `/api/session/${id}/environment`, { variables: this.environment });
   }

@@ -16,7 +16,7 @@ export interface FakeModel {
 
 /**
  * An OpenAI-compatible model that follows orders in the user's text: `CALL <tool> <json> END` calls
- * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens.
+ * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens. It lists the models `first` and `brand-new`.
  */
 export async function startFakeModel({ shellTool = 'shell' } = {}): Promise<FakeModel> {
   const seen: string[] = [];
@@ -32,6 +32,12 @@ export async function startFakeModel({ shellTool = 'shell' } = {}): Promise<Fake
         if (request.headers.authorization === 'Bearer wrong-key') {
           response.writeHead(401, { 'content-type': 'application/json' });
           return void response.end(JSON.stringify({ error: { message: 'Authentication Fails', type: 'authentication_error' } }));
+        }
+        if (request.method === 'GET') {
+          // Whoever holds the limited key has to find out by trying.
+          if (request.headers.authorization === 'Bearer limited-key') return void response.writeHead(404).end();
+          response.writeHead(200, { 'content-type': 'application/json' });
+          return void response.end(JSON.stringify({ data: [{ id: 'first' }, { id: 'brand-new' }] }));
         }
         // A good key of an account that may not use the first model it is tried on.
         if (request.headers.authorization === 'Bearer limited-key') {

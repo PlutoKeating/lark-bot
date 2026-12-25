@@ -65,6 +65,7 @@ export const PERMISSION_NAMES: Record<PermissionPolicy, { zh: string; en: string
 
 const WAITING_NAMES: Record<WaitingFor, { zh: string; en: string }> = {
   approval: { zh: '等你允许', en: 'needs your approval' },
+  plan: { zh: '等你确认计划', en: 'plan needs approval' },
   question: { zh: '等你回答', en: 'needs an answer' },
 };
 
@@ -136,7 +137,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
                   title: t('全部放行？', 'Bypass all permissions?'),
                   text: t(
                     '所有命令会直接执行：不再确认计划、不再审批工具、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上做任何事。',
-                    'Every command will run directly: no tool approval, no file sandbox. Anyone who can message the bot can make it do anything on this host.',
+                    'Every command will run directly: no plan approval, no tool approval, no file sandbox. Anyone who can message the bot can make it do anything on this host.',
                   ),
                 },
               }
