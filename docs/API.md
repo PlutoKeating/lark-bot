@@ -51,7 +51,7 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | `toolCallSession(meta)` | 从工具调用的元数据里取出所属会话 |
 | `onFollowUp(listener)` | agent 自行开始的轮次 |
 | `refreshPermissions()` | 让权限变化对打开的会话生效 |
-| `listProviders()`、`defaultModel()` | 现在能用的模型，以及没有选择时用哪个 |
+| `providers` | `ProviderManager`：服务商、模型、密钥与默认模型的查询和修改，写进 agent 自己的配置与凭据库 |
 | `selectModel(id, route)` | 运行中换模型 |
 | `dispose()` | 停掉它启动的一切 |
 
@@ -59,8 +59,8 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 
 | 成员 | 作用 |
 | --- | --- |
-| `services` | 列出服务商、连接（存 key 并试一次）、移除 key |
-| `nativeCommand()` | `/compact`、`/goal` |
+| `nativeCommand()` | `/compact`、`/goal`；压缩量与目标进度以结构化字段返回 |
+| `pauseGoals()` | `/stop` 暂停两轮之间的目标 |
 
 ## 4. 提供给 agent 的工具
 
@@ -70,7 +70,10 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | --- | --- |
 | `lark_notify` | 发消息到当前或其他已知会话 |
 | `lark_ask_user` | 发提问卡并等待回答 |
+| `lark_request_plan_approval` | 把完整计划发到会话并等待批准 |
+| `lark_request_secret` | 请管理员在安全表单里填密钥，agent 看不到值 |
 | `lark_send_file` | 把文件发回当前会话 |
+| `lark_manual` | 渠道的安装、配置与诊断说明，以及全部命令 |
 | `lark_settings` | 读取设置、可选项与命令用法 |
 | `lark_configure` | 执行一条或多条设置命令 |
 | `lark_start_task` | 在本项目或其他项目另开话题 |

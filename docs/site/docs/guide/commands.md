@@ -66,8 +66,7 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 | `/agent use <agent>` | 换掉当前会话的 agent，聊天记录会带过去 |
 | `/agent reset` | 当前会话跟随默认 |
 | `/agent default <agent>` | 设默认 agent（管理员） |
-| `/provider` | 添加模型服务商、更换 API key（管理员） |
-| `/model` | 打开模型卡片：切换、恢复默认、设默认 |
+| `/config` | 打开模型卡片：切换模型，添加服务商、更换 API key、设默认（管理员）。`/model`、`/provider`、`/key` 打开同一张 |
 | `/model use <模型>` | 切换当前会话的模型 |
 | `/model default <模型>` | 设默认模型（管理员） |
 | `/role list\|show\|set\|clear\|save\|remove …` | 管理角色，保存和删除需要管理员 |

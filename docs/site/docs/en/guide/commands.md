@@ -66,8 +66,7 @@ Only admins, the group owner and group admins can change `/replies` settings.
 | `/agent use <agent>` | Change the agent of this conversation. The chat history comes along |
 | `/agent reset` | Follow the default in this conversation |
 | `/agent default <agent>` | Set the default agent (admin) |
-| `/provider` | Add a model provider or replace an API key (admin) |
-| `/model` | Open the model card: switch, reset, set the default |
+| `/config` | Open the model card: switch models; add a provider, replace an API key or set the default (admin). `/model`, `/provider` and `/key` open the same card |
 | `/model use <model>` | Switch the model of this conversation |
 | `/model default <model>` | Set the default model (admin) |
 | `/role list\|show\|set\|clear\|save\|remove …` | Manage roles. Saving and removing need an admin |

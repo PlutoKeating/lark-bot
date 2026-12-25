@@ -45,10 +45,10 @@ For a Lark app, add `--tenant lark`.
 In the direct chat, send:
 
 ```text
-/provider
+/config
 ```
 
-Type the name of the provider, for example DeepSeek, and paste the API key into the password field of the card. The bot tries it at once and then uses that provider’s newest model.
+Choose “Add a provider” in the menu of the card, pick one, for example DeepSeek, and paste the API key into the password field. The bot reads every model the provider offers now. Send `/config` again to pick one from the menu.
 
 Skip this step if the agent on your computer is already signed in.
 

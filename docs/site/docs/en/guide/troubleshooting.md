@@ -50,7 +50,7 @@ Make the terminal window larger so that the whole code is visible, then run it a
 
 ## The model returns an error
 
-Send `/provider` and enter the API key again. The bot tries it at once and passes on what the provider says, for example that the balance is used up. Send `/model` to switch to another model.
+Send `/config`, choose “Replace a key” and enter it again. The bot says at once when the provider refuses it. You can also switch to another model on the same card.
 
 If the error appears when you send an image, switch to a model that supports images.
 
