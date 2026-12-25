@@ -1,4 +1,14 @@
-import type { LarkModelsRequest, LarkModelsResult } from './dsh/sdk-extension.js';
+export interface AgentModelRoute {
+  provider: string;
+  model: string;
+}
+
+/** A provider the agent can use right now, with the models it offers. */
+export interface AgentProvider {
+  id: string;
+  name: string;
+  models: ReadonlyArray<{ id: string; name: string }>;
+}
 
 export type AgentEvent =
   | { type: 'system'; sessionId: string | undefined; cwd: string | undefined; model: string | undefined }
@@ -31,7 +41,7 @@ export type AgentEvent =
       type: 'error';
       message: string;
       terminationReason: 'failed' | 'interrupted' | 'timeout';
-      /** dsh refused to resume the session, so nothing of the prompt ran. */
+      /** The agent refused to resume the session, so nothing of the prompt ran. */
       resumeRejected?: true;
     };
 
@@ -83,7 +93,7 @@ export interface AgentRunOptions {
   bypassPermissions?: () => boolean;
   /** Runtime approval channel: invoked when the agent requests a one-shot permission. */
   onApprovalRequest?: (request: ApprovalRequest) => Promise<ApprovalOutcome>;
-  /** Runtime question channel (dsh `user-question/ask`); undefined means dismissed. */
+  /** Runtime question channel ; undefined means dismissed. */
   onUserQuestion?: (request: UserQuestionRequest) => Promise<UserQuestionAnswer[] | undefined>;
 }
 
@@ -107,7 +117,7 @@ export interface UserQuestionAnswer {
   custom?: string;
 }
 
-/** A turn dsh started by itself, e.g. after a background job or subagent finished. */
+/** A turn the agent started by itself, e.g. after a background job or subagent finished. */
 export interface FollowUpRun {
   runtimeKey: string;
   sessionId: string;
@@ -176,8 +186,10 @@ export interface AgentAdapter {
   isAvailable(): Promise<boolean>;
   checkAvailability(): Promise<AgentAvailability>;
   run(options: AgentRunOptions): AgentRun;
-  /** What the runtime can use right now; `fresh` when credentials changed a moment ago. */
-  listModels?(request: LarkModelsRequest, fresh: boolean): Promise<LarkModelsResult>;
+  /** Providers and models the agent can use right now. Signing in to them is the agent's own business. */
+  listProviders(): Promise<AgentProvider[]>;
+  /** The model the agent uses when none was chosen. */
+  defaultModel(): Promise<AgentModelRoute | undefined>;
   /** Apply `bypassPermissions` again to every open session, running or idle. */
   refreshPermissions?(): Promise<void>;
   /** Move an open session to another model from its next step on. False when it stays as it is. */
