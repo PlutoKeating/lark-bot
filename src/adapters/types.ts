@@ -185,6 +185,8 @@ export interface AgentAdapter {
   }): boolean;
   /** An id this agent accepts for a session that does not exist yet. */
   newSessionId(): string;
+  /** The conversation a call of one of the bridge's tools belongs to, from the metadata sent along with it. */
+  toolCallSession(meta: Record<string, unknown>): string | undefined;
   isAvailable(): Promise<boolean>;
   checkAvailability(): Promise<AgentAvailability>;
   run(options: AgentRunOptions): AgentRun;

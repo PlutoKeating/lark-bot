@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OpenCodeAdapter } from '../../src/adapters/opencode/adapter.js';
 import type { AgentEvent, AgentRun, AgentRunOptions } from '../../src/adapters/types.js';
+import { ToolServer, type ToolCall } from '../../src/notify/tool-server.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
 
 /** The connection is private; only a dying server needs it from outside. */
@@ -16,9 +17,14 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
   let root: string;
   let model: FakeModel;
   let adapter: OpenCodeAdapter;
+  let tools: ToolServer;
+  /** What the bridge's one tool does in the current test. */
+  let onTool: (args: Record<string, unknown>, call: ToolCall) => Promise<string>;
   const command = process.env.LARK_BOT_OPENCODE ?? 'opencode';
 
-  const create = (): OpenCodeAdapter => new OpenCodeAdapter({ command, stateDir: join(root, 'state') });
+  const create = (): OpenCodeAdapter => new OpenCodeAdapter({
+    command, stateDir: join(root, 'state'), mcp: () => ({ url: tools.url!, token: tools.token }),
+  });
   const options = (prompt: string, extra: Partial<AgentRunOptions> = {}): AgentRunOptions => ({
     runId: prompt, runtimeKey: 'scope', prompt, cwd: join(root, 'a'), sessionId: undefined,
     provider: 'fake', model: 'fake', images: undefined, stopGraceMs: undefined, ...extra,
@@ -41,6 +47,17 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'lark-bot-opencode-'));
     model = await startFakeModel();
+    tools = new ToolServer({
+      instructions: 'ZEBRA guidance',
+      sessionOf: (meta) => adapter.toolCallSession(meta),
+      tools: [{
+        name: 'send_file',
+        description: 'send a file',
+        inputSchema: { type: 'object', required: ['path'], properties: { path: { type: 'string' } } },
+        run: async (args, call) => ({ ok: true, text: await onTool(args, call) }),
+      }],
+    });
+    await tools.start();
     const config = join(root, 'home', '.config', 'opencode');
     await Promise.all([mkdir(join(root, 'a'), { recursive: true }), mkdir(join(root, 'b'), { recursive: true }), mkdir(config, { recursive: true })]);
     await writeFile(join(config, 'opencode.json'), JSON.stringify({
@@ -61,6 +78,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
 
   afterAll(async () => {
     await adapter.dispose();
+    await tools.stop();
     await model.close();
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
@@ -156,6 +174,33 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     const next = await collect(adapter.run(options('hi', { sessionId: sessionOf(events) })));
     expect(next.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
   }, 40_000);
+
+  it('offers the tools of the bridge without asking, for as long as a person needs', async () => {
+    const ask = vi.fn(async () => 'rejected' as const);
+    const onCall = vi.fn(async (_args: Record<string, unknown>, _call: ToolCall) => {
+      await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+      return 'the file arrived';
+    });
+    onTool = onCall;
+    const events = await collect(adapter.run(options('CALL lark_send_file {"path":"note.txt"} END', { onApprovalRequest: ask })));
+    expect(model.offered.at(-1)).toContain('lark_send_file');
+    expect(model.systems.some((system) => system.includes('ZEBRA guidance'))).toBe(true);
+    expect(onCall).toHaveBeenCalledWith({ path: 'note.txt' }, expect.objectContaining({ sessionId: sessionOf(events) }));
+    expect(events.some((event) => event.type === 'tool_result' && event.output.includes('the file arrived'))).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('tells a waiting tool when the user stops the turn', async () => {
+    const aborted = vi.fn();
+    const run = adapter.run(options('CALL lark_send_file {"path":"note.txt"} END'));
+    onTool = (_args, { signal }) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => { aborted(); resolve('cancelled'); });
+      void run.stop();
+    });
+    const events = await collect(run);
+    expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'interrupted' });
+    await vi.waitFor(() => expect(aborted).toHaveBeenCalled(), { timeout: 5_000 });
+  }, 30_000);
 
   it('switches the model of a session', async () => {
     const events = await collect(adapter.run(options('hi')));

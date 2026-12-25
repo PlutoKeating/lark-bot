@@ -41,6 +41,8 @@ function configContent(mcp: McpEndpoint | undefined): string {
           url: mcp.url,
           headers: { authorization: `Bearer ${mcp.token}` },
           oauth: false,
+          // The model sees each tool by name, and people see which one it uses.
+          codemode: false,
           timeout: { execution: MCP_CALL_TIMEOUT_MS },
         },
       },

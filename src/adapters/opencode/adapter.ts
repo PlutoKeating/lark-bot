@@ -281,6 +281,11 @@ export class OpenCodeAdapter implements AgentAdapter {
     return `ses_${randomUUID().replaceAll('-', '')}`;
   }
 
+  toolCallSession(meta: Record<string, unknown>): string | undefined {
+    const session = meta['ai.opencode/sessionID'];
+    return typeof session === 'string' ? this.rootSessionId(session) : undefined;
+  }
+
   async isAvailable(): Promise<boolean> {
     return (await this.checkAvailability()).ok;
   }

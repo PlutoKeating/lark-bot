@@ -5,6 +5,10 @@ export interface FakeModel {
   url: string;
   /** Text of the last message of every request, oldest first. */
   readonly seen: string[];
+  /** System prompt of every request. */
+  readonly systems: string[];
+  /** Names of the tools every request offered. */
+  readonly offered: string[][];
   close(): Promise<void>;
 }
 
@@ -14,12 +18,19 @@ export interface FakeModel {
  */
 export async function startFakeModel(): Promise<FakeModel> {
   const seen: string[] = [];
+  const systems: string[] = [];
+  const offered: string[][] = [];
   const server: Server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
     request.on('end', () => {
       void (async () => {
-        const messages = (JSON.parse(body) as { messages: Array<{ role: string; content: unknown }> }).messages;
+        const { messages, tools } = JSON.parse(body) as {
+          messages: Array<{ role: string; content: unknown }>;
+          tools?: Array<{ function: { name: string } }>;
+        };
+        systems.push(JSON.stringify(messages.filter(({ role }) => role === 'system')));
+        offered.push((tools ?? []).map((tool) => tool.function.name));
         const last = messages[messages.length - 1]!;
         const text = typeof last.content === 'string' ? last.content : JSON.stringify(last.content).replaceAll('\\"', '"');
         seen.push(text);
@@ -56,6 +67,8 @@ export async function startFakeModel(): Promise<FakeModel> {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     seen,
+    systems,
+    offered,
     close: () => new Promise((resolve) => {
       server.closeAllConnections();
       server.close(() => resolve());
