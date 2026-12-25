@@ -31,9 +31,23 @@ export const MCP_SERVER = 'lark';
 /** A person may take hours to answer a question or approve a change. */
 const MCP_CALL_TIMEOUT_MS = 24 * 60 * 60_000;
 
+/** What the agent does without asking. The bridge checks its own `lark_*` tools itself. */
+export const FREE_ACTIONS = [
+  'read', 'glob', 'grep', 'list', 'question', 'todowrite', 'skill', 'subagent', 'websearch', 'webfetch', 'lark_*',
+];
+
+/**
+ * Permissions are decided in the chat. A plugin such as Ultra Code's can approve on its own what should be asked;
+ * this makes OpenCode ask all the same. The last matching policy counts.
+ */
+const POLICIES = [
+  { action: 'experimental.tool.auto', resource: '*', effect: 'deny' },
+  ...FREE_ACTIONS.map((action) => ({ action: 'experimental.tool.auto', resource: `${action}:*`, effect: 'allow' })),
+];
+
 /** Added on top of the user's own configuration for this process only; no file changes. */
 function configContent(mcp: McpEndpoint | undefined): string {
-  return JSON.stringify(mcp === undefined ? {} : {
+  return JSON.stringify({ policies: POLICIES, ...(mcp === undefined ? {} : {
     mcp: {
       servers: {
         [MCP_SERVER]: {
@@ -47,7 +61,7 @@ function configContent(mcp: McpEndpoint | undefined): string {
         },
       },
     },
-  });
+  }) });
 }
 
 /** Start `opencode serve` on a free loopback port and wait until it listens. */

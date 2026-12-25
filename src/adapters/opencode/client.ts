@@ -1,5 +1,7 @@
 export interface OpenCodeEvent {
   type: string;
+  /** The project it is about. */
+  location?: { directory: string };
   data: Record<string, unknown>;
 }
 

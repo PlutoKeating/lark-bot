@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OpenCodeAdapter } from '../../src/adapters/opencode/adapter.js';
-import type { OpenCodeClient } from '../../src/adapters/opencode/client.js';
+import { OpenCodeClient } from '../../src/adapters/opencode/client.js';
 import type { AgentEvent, AgentRun, AgentRunOptions } from '../../src/adapters/types.js';
 import { ToolServer, type ToolCall } from '../../src/notify/tool-server.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
@@ -92,6 +92,30 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     expect(model.keys.at(-1)).toBe('Bearer good-key');
     await services.disconnect('deepseek');
     expect(await deepseek()).toMatchObject({ connected: false });
+  }, 40_000);
+
+  it('accepts a key that does not open the newest model, and says so', async () => {
+    const { services } = adapter;
+    expect(await services.connect('deepseek', 'limited-key', {})).toEqual({ ok: true, problem: expect.stringContaining('No access') });
+    await services.disconnect('deepseek');
+  }, 40_000);
+
+  it('returns to the old key when trying the new one breaks off', async () => {
+    const { services } = adapter;
+    await services.connect('deepseek', 'good-key', {});
+    const { client } = await serverOf(adapter);
+    const request = vi.spyOn(client, 'request');
+    const original = OpenCodeClient.prototype.request;
+    request.mockImplementation(function (this: OpenCodeClient, method: string, path: string, body?: unknown) {
+      if (path.endsWith('/prompt')) return Promise.reject(new Error('connection lost'));
+      return original.call(client, method, path, body);
+    } as typeof client.request);
+    await expect(services.connect('deepseek', 'unproven-key', {})).rejects.toThrow('connection lost');
+    request.mockRestore();
+    const newest = (await adapter.listProviders()).find(({ id }) => id === 'deepseek')!.models[0]!.id;
+    await collect(adapter.run(options('back to the old key', { provider: 'deepseek', model: newest })));
+    expect(model.keys.at(-1)).toBe('Bearer good-key');
+    await services.disconnect('deepseek');
   }, 40_000);
 
   it('answers and continues the same session, also after a restart', async () => {
@@ -255,6 +279,60 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     expect(await reads({ bypassPermissions: () => true })).toBe(true);
   }, 30_000);
 
+  it('knows the rules of every project when several are opened at once', async () => {
+    await adapter.dispose();
+    adapter = create();
+    const names = ['p1', 'p2', 'p3'];
+    await Promise.all(names.map(async (name) => {
+      await mkdir(join(root, name));
+      await writeFile(join(root, name, 'opencode.json'), JSON.stringify({ permissions: [{ action: 'shell', resource: '*', effect: 'deny' }] }));
+    }));
+    const starting = adapter.listProviders();
+    await Promise.all(names.map(async (name, index) => {
+      await new Promise((resolve) => { setTimeout(resolve, 500 + index * 60); });
+      await collect(adapter.run(options('CALL shell {"command":"touch ran","description":"x"} END', {
+        runtimeKey: name, cwd: join(root, name), onApprovalRequest: async () => 'allowed-once',
+      })));
+    }));
+    await starting;
+    expect(names.filter((name) => existsSync(join(root, name, 'ran')))).toEqual([]);
+  }, 40_000);
+
+  it('does not go on after a stop when a command is slow to end', async () => {
+    const followUps = vi.fn();
+    const off = adapter.onFollowUp(followUps);
+    const run = adapter.run(options(
+      `${background('sleep 20')} THEN CALL shell {"command":"trap '' TERM; sleep 8","description":"x"} END`,
+      { bypassPermissions: () => true },
+    ));
+    setTimeout(() => { void run.stop(); }, 3_000);
+    const events = await collect(run);
+    expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'interrupted' });
+    await new Promise((resolve) => { setTimeout(resolve, 1_500); });
+    expect(followUps).not.toHaveBeenCalled();
+    off();
+  }, 30_000);
+
+  it('still looks after a subagent that is continued after a restart', async () => {
+    const first = await collect(adapter.run(options(background('echo one'), { bypassPermissions: () => true })));
+    const sessionId = sessionOf(first);
+    const { client } = await serverOf(adapter);
+    const [child] = await client.request<Array<{ id: string }>>('GET', `/api/session?parentID=${sessionId}`);
+    await adapter.dispose();
+    adapter = create();
+    const ask = vi.fn(async () => 'allowed-once' as const);
+    const seen = model.seen.length;
+    const events = await collect(adapter.run(options(
+      `CALL subagent {"agent":"general","description":"d","sessionID":"${child!.id}","prompt":"TASK env"} END`,
+      { sessionId, onApprovalRequest: ask },
+    )));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
+    const output = model.seen.slice(seen).find((text) => text.includes('OPENCODE_SESSION_ID='));
+    expect(output).toBeDefined();
+    expect(output).not.toMatch(/OPENCODE_(SERVER_)?PASSWORD|OPENCODE_CONFIG_CONTENT/u);
+  }, 40_000);
+
   it('asks again when an answer does not fit the question', async () => {
     const onUserQuestion = vi.fn<NonNullable<AgentRunOptions['onUserQuestion']>>()
       .mockResolvedValueOnce([{ id: 'n', selected: [], custom: 'about five' }])
@@ -318,5 +396,16 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter with the real
     await vi.waitFor(() => expect(events.some(({ type }) => type === 'text')).toBe(true), { timeout: 10_000 });
     await adapter.dispose();
     expect(events.some(({ type }) => type === 'done' || type === 'error')).toBe(false);
+  }, 30_000);
+
+  it('leaves a task unfinished that was only starting when the bot shuts down', async () => {
+    for (const delay of [100, 500, 900]) {
+      const starting = create();
+      const events: AgentEvent[] = [];
+      void (async () => { for await (const event of starting.run(options('hi')).events) events.push(event); })();
+      await new Promise((resolve) => { setTimeout(resolve, delay); });
+      await starting.dispose();
+      expect(events.filter(({ type }) => type === 'error')).toEqual([]);
+    }
   }, 30_000);
 });

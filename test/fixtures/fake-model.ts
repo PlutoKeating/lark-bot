@@ -16,13 +16,14 @@ export interface FakeModel {
 
 /**
  * An OpenAI-compatible model that follows orders in the user's text: `CALL <tool> <json> END` calls
- * that tool, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens.
+ * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens.
  */
 export async function startFakeModel(): Promise<FakeModel> {
   const seen: string[] = [];
   const keys: string[] = [];
   const systems: string[] = [];
   const offered: string[][] = [];
+  let closed: string | undefined;
   const server: Server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
@@ -31,6 +32,15 @@ export async function startFakeModel(): Promise<FakeModel> {
         if (request.headers.authorization === 'Bearer wrong-key') {
           response.writeHead(401, { 'content-type': 'application/json' });
           return void response.end(JSON.stringify({ error: { message: 'Authentication Fails', type: 'authentication_error' } }));
+        }
+        // A good key of an account that may not use the first model it is tried on.
+        if (request.headers.authorization === 'Bearer limited-key') {
+          const { model } = JSON.parse(body) as { model: string };
+          closed ??= model;
+          if (model === closed) {
+            response.writeHead(403, { 'content-type': 'application/json' });
+            return void response.end(JSON.stringify({ error: { message: 'No access to this model', type: 'permission_error' } }));
+          }
         }
         keys.push(request.headers.authorization ?? '');
         const { messages, tools } = JSON.parse(body) as {
@@ -51,8 +61,13 @@ export async function startFakeModel(): Promise<FakeModel> {
           })}\n\n`);
         };
         // What a subagent is told to do is part of an order itself, so it has a form of its own.
-        const task = text.startsWith('You are a subagent') ? /TASK (.+)/u.exec(text)?.[1] : undefined;
-        const call = last.role !== 'user' ? null
+        const task = /^(You are a subagent|TASK )/u.test(text) ? /TASK (.+)/u.exec(text)?.[1] : undefined;
+        // `… THEN CALL …` makes the second call once the first has answered.
+        const order = messages.findLast(({ role }) => role === 'user');
+        const then = last.role === 'tool' && messages.at(-2)?.role === 'assistant' && messages.at(-3) === order
+          ? / THEN CALL (\S+) (\{.*?\}) END/su.exec(typeof order?.content === 'string' ? order.content : JSON.stringify(order?.content).replaceAll('\\"', '"'))
+          : null;
+        const call = last.role !== 'user' ? then
           : task === undefined ? /CALL (\S+) (\{.*?\}) END/su.exec(text)
           : ['', 'shell', JSON.stringify({ command: task, description: 'task' })];
         // A summary of the conversation has to follow the form it is asked for in.

@@ -12,7 +12,7 @@ import type { AgentEvent, AgentRunOptions } from '../../../src/adapters/types.js
 const SERVER = String.raw`#!/usr/bin/env node
 const { createServer } = require('node:http');
 let stream, streams = 0, approved = false;
-const send = (type, data) => stream.write('data: ' + JSON.stringify({ type, data }) + '\n\n');
+const send = (type, data, location) => stream.write('data: ' + JSON.stringify({ type, data, location }) + '\n\n');
 createServer((request, response) => {
   let body = '';
   request.on('data', (chunk) => { body += chunk; });
@@ -40,10 +40,10 @@ createServer((request, response) => {
     }
     if (path.endsWith('/form') || path.endsWith('/inbox')) return reply([]);
     if (path === '/api/model') {
-      send('model.updated', {});
+      send('plugin.updated', {}, { directory: new URL(request.url, 'http://x').searchParams.get('location[directory]') });
       return reply([]);
     }
-    if (request.url === '/api/session?parentID=ses_1') return reply([{ id: 'ses_2' }]);
+    if (request.url.startsWith('/api/session?parentID=ses_1&')) return reply([{ id: 'ses_2' }]);
     if (path.endsWith('/message')) return reply([{ type: 'assistant', content: [{ type: 'text', text: 'the answer' }] }]);
     if (path === '/api/session') return reply(request.method === 'GET' ? [] : { id: JSON.parse(body).id });
     reply(path.startsWith('/api/session/') ? { id: 'ses_1' } : []);

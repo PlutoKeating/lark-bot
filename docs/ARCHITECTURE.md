@@ -35,7 +35,7 @@
 1. `bridge/channel.ts` 收到事件，校验新鲜度、白名单与 @，算出 scope（私聊、群、话题或成员），再判断是命令、对提问的回答，还是任务。
 2. 任务先写入 `jobs.json`。同一 scope 有任务在跑时，按设置插话、排队或打断。
 3. `bridge/run-flow.ts` 按 scope 与目录续接会话，调用 `AgentAdapter.run()`，把事件交给 `run-presenter.ts` 展示。
-4. 审批与提问由 agent 通过 `onApprovalRequest`、`onUserQuestion` 提出，发成卡片，等人处理时空闲计时暂停。
+4. 审批与提问由 agent 通过 `onApprovalRequest`、`onUserQuestion` 提出，发成卡片，等人处理时空闲计时暂停。要不要问只由飞书里的权限决定：OpenCode 启动时带上 `experimental.tool.auto` 策略，插件（例如 Ultra Code）不能替人放行。
 5. agent 自行继续的轮次（后台任务完成、目标续跑）从 `onFollowUp` 进来，发回原会话。
 
 ## 约束

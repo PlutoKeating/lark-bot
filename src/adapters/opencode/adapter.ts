@@ -21,7 +21,7 @@ import type {
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
 import { OpenCodeServices } from './services.js';
-import { startServer, type McpEndpoint, type OpenCodeServer } from './server.js';
+import { FREE_ACTIONS, startServer, type McpEndpoint, type OpenCodeServer } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
 export interface OpenCodeAdapterOptions {
@@ -40,16 +40,15 @@ interface Rule {
   effect: 'allow' | 'deny' | 'ask';
 }
 
-/** The last matching rule decides. The bridge checks its own `lark_*` tools itself. */
+/** The last matching rule decides. */
 const ASK_FIRST: readonly Rule[] = [
   { action: '*', resource: '*', effect: 'ask' },
-  ...['read', 'glob', 'grep', 'list', 'question', 'todowrite', 'skill', 'subagent', 'websearch', 'webfetch', 'lark_*']
-    .map((action): Rule => ({ action, resource: '*', effect: 'allow' })),
+  ...FREE_ACTIONS.map((action): Rule => ({ action, resource: '*', effect: 'allow' })),
 ];
 /** Whoever sets this wants no limits at all, the agent's own included. */
 const ASK_NEVER: readonly Rule[] = [{ action: '*', resource: '*', effect: 'allow' }];
 
-const LOAD_TIMEOUT_MS = 10_000;
+const LOAD_TIMEOUT_MS = 60_000;
 const SERVER_LOST = 'OpenCode stopped unexpectedly';
 const RECONNECT_DELAY_MS = 250;
 const DEFAULT_STOP_GRACE_MS = 5_000;
@@ -122,6 +121,8 @@ class Activity {
   private inTurn = true;
   private lastEnd: OpenCodeEvent | undefined;
   private readonly subagents = new Set<string>();
+  /** A subagent ended during this turn, so its result may still wake the session. */
+  private resultDue = false;
   private wake: NodeJS.Timeout | undefined;
   private ended = false;
   private resolveSettled!: () => void;
@@ -151,7 +152,7 @@ class Activity {
       if (this.prompted && !this.stopRequested && (this.awaiting !== undefined || this.delivered.size === 0) && event.type !== 'session.execution.failed') return;
       this.inTurn = false;
       this.lastEnd = event;
-      return this.finishWhenQuiet();
+      return this.resultDue ? this.awaitWake() : this.finishWhenQuiet();
     }
     for (const translated of this.translator.translate(event)) this.events.push(translated);
   }
@@ -167,8 +168,8 @@ class Activity {
 
   subagentEnded(id: string): void {
     if (!this.subagents.delete(id)) return;
-    clearTimeout(this.wake);
-    this.wake = setTimeout(() => this.finishWhenQuiet(), WAKE_MS);
+    if (this.inTurn) this.resultDue = true;
+    else this.awaitWake();
   }
 
   /** Learn what happened while no events arrived. `end` is how the session's turn ended, if it is idle. */
@@ -206,8 +207,17 @@ class Activity {
     this.end({ type: 'error', message, terminationReason: 'failed', ...(resumeRejected ? { resumeRejected: true } : {}) });
   }
 
+  private awaitWake(): void {
+    this.resultDue = false;
+    clearTimeout(this.wake);
+    this.wake = setTimeout(() => {
+      this.wake = undefined;
+      this.finishWhenQuiet();
+    }, WAKE_MS);
+  }
+
   private finishWhenQuiet(): void {
-    if (this.inTurn || this.subagents.size > 0 || this.lastEnd === undefined) return;
+    if (this.wake !== undefined || this.inTurn || this.subagents.size > 0 || this.lastEnd === undefined) return;
     const { type, data } = this.lastEnd;
     if (this.stopRequested || type === 'session.execution.interrupted') this.complete('interrupted');
     else if (type === 'session.execution.failed') this.fail((data.error as { message: string }).message);
@@ -241,13 +251,14 @@ class Session {
   activity: Activity | undefined;
   model: AgentModelRoute | undefined;
   private opening: Promise<void> | undefined;
-  /** What the user's own OpenCode configuration forbids or wants to be asked about. */
+  /** The user's own OpenCode rules, from the first one that limits anything. */
   private restrictions: readonly Rule[] = [];
 
   constructor(
     readonly id: string,
     private readonly api: OpenCodeClient['request'],
-    private readonly environment: Record<string, string>,
+    /** Prepares a stored session and the subagents it already has. */
+    private readonly adopt: (id: string) => Promise<void>,
     /** The latest run; turns the agent starts by itself reuse its handlers. */
     public options: AgentRunOptions,
   ) {}
@@ -270,8 +281,10 @@ class Session {
       : await this.api<SessionInfo>('GET', this.path);
     const agents = await this.api<Array<{ id: string; permissions: Rule[] }>>('GET', `/api/agent?${locationQuery(this.options.cwd!)}`);
     const agent = agents.find(({ id }) => id === info.agent) ?? agents[0];
-    this.restrictions = agent?.permissions.filter(({ effect }) => effect !== 'allow') ?? [];
-    await setEnvironment(this.api, this.id, this.environment);
+    const rules = agent?.permissions ?? [];
+    const first = rules.findIndex(({ effect }) => effect !== 'allow');
+    this.restrictions = first < 0 ? [] : rules.slice(first);
+    await this.adopt(this.id);
     this.model = info.model && { provider: info.model.providerID, model: info.model.id };
   }
 
@@ -331,11 +344,6 @@ class Session {
     await this.api('POST', `/api/session/${id}/interrupt`)
       .catch((error: unknown) => log.warn('opencode', 'interrupt-failed', { error: errorMessage(error) }));
   }
-}
-
-/** Commands of the agent do not get to see the password of its server. Subagents do not inherit this. */
-function setEnvironment(api: OpenCodeClient['request'], sessionId: string, variables: Record<string, string>): Promise<void> {
-  return api('PUT', `/api/session/${sessionId}/environment`, { variables });
 }
 
 /** The agent has no use for the settings of the bot, and its commands could print them. */
@@ -440,7 +448,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     const activity = new Activity(session, true);
     session.track(activity);
     activity.started = this.start(activity, options, resumed === undefined)
-      .catch((error: unknown) => activity.fail(errorMessage(error)));
+      .catch((error: unknown) => this.failed(activity, error));
     return this.handleFor(options.runId, activity);
   }
 
@@ -505,7 +513,7 @@ export class OpenCodeAdapter implements AgentAdapter {
       existing.options = options;
       return existing;
     }
-    const session = new Session(id, this.api, this.environment, options);
+    const session = new Session(id, this.api, (stored) => this.adopt(stored), options);
     this.sessions.set(id, session);
     return session;
   }
@@ -517,11 +525,16 @@ export class OpenCodeAdapter implements AgentAdapter {
       await session.open(fresh);
     } catch (error) {
       this.sessions.delete(session.id);
-      return activity.fail(errorMessage(error), error instanceof OpenCodeError && !fresh);
+      return this.failed(activity, error, error instanceof OpenCodeError && !fresh);
     }
     await session.prepare();
     if (activity.stopRequested) return activity.complete('interrupted');
     activity.sent(await session.prompt(options.prompt, options.images, 'queue'));
+  }
+
+  /** Tasks the bot itself cuts short stay unfinished in its records, so that they can be continued. */
+  private failed(activity: Activity, error: unknown, resumeRejected = false): void {
+    if (!this.closing.signal.aborted) activity.fail(errorMessage(error), resumeRejected);
   }
 
   private async compact(session: Session): Promise<NativeCommandResult> {
@@ -579,8 +592,7 @@ export class OpenCodeAdapter implements AgentAdapter {
       this.sessions.clear();
       this.loaded.clear();
       this.releaseWatchers();
-      // Tasks the bot itself cuts short stay unfinished in its records, so that they can be continued.
-      if (!this.closing.signal.aborted) for (const { activity } of sessions) activity?.fail(SERVER_LOST);
+      for (const { activity } of sessions) if (activity) this.failed(activity, SERVER_LOST);
       for (const asking of this.asking.values()) asking.abort();
     });
     await new Promise<void>((ready) => { void this.listen(client, AbortSignal.any([ended.signal, this.closing.signal]), ready); });
@@ -641,8 +653,19 @@ export class OpenCodeAdapter implements AgentAdapter {
     }
   }
 
+  /** A subagent can be continued long after it was created, also after a restart of the bot. */
+  private async adopt(id: string): Promise<void> {
+    const { client } = await this.connect();
+    await Promise.all([id, ...await this.subagentsOf(client, id)].map((session) => this.setEnvironment(session)));
+  }
+
+  /** Commands of the agent do not get to see the password of its server. Subagents do not inherit this. */
+  private setEnvironment(id: string): Promise<void> {
+    return this.api('PUT', `/api/session/${id}/environment`, { variables: this.environment });
+  }
+
   private async subagentsOf(client: OpenCodeClient, id: string): Promise<string[]> {
-    const children = await client.request<SessionInfo[]>('GET', `/api/session?parentID=${id}`);
+    const children = await client.request<SessionInfo[]>('GET', `/api/session?parentID=${id}&limit=1000`);
     for (const child of children) this.parents.set(child.id, id);
     return (await Promise.all(children.map(async (child) => [child.id, ...await this.subagentsOf(client, child.id)]))).flat();
   }
@@ -654,7 +677,7 @@ export class OpenCodeAdapter implements AgentAdapter {
       const id = String(data.sessionID);
       this.parents.set(id, data.parentID);
       if (this.sessions.has(this.rootSessionId(id))) {
-        setEnvironment(this.api, id, this.environment)
+        this.setEnvironment(id)
           .catch((error: unknown) => log.warn('opencode', 'environment-failed', { error: errorMessage(error) }));
       }
       return;
@@ -717,7 +740,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     await this.ask(id, async () => {
       const source = data.source as { id: string } | undefined;
       const metadata = data.metadata as { input?: unknown } | undefined;
-      const outcome = await session.options.onApprovalRequest?.({
+      const outcome = session.options.bypassPermissions?.() === true ? 'allowed-once' : await session.options.onApprovalRequest?.({
         id,
         ...(source === undefined ? {} : { callId: source.id }),
         sessionId: session.id,
@@ -801,9 +824,13 @@ export class OpenCodeAdapter implements AgentAdapter {
     await this.connect();
     const where = locationQuery(directory);
     const load = async (): Promise<void> => {
-      const loaded = this.next(({ type }) => type === 'model.updated');
+      // The last of the events that announce what a directory has to offer.
+      const loaded = this.next(({ type, location }) => type === 'plugin.updated' && location?.directory === directory);
       await this.api('GET', `/api/model?${where}`);
-      await Promise.race([loaded, new Promise((resolve) => { setTimeout(resolve, LOAD_TIMEOUT_MS).unref(); })]);
+      const late = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error(`OpenCode did not finish loading ${directory}`)), LOAD_TIMEOUT_MS).unref();
+      });
+      await Promise.race([loaded, late]);
       await this.models(where);
     };
     const loading = this.loaded.get(directory) ?? load();

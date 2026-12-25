@@ -6,7 +6,14 @@ import { vi } from 'vitest';
 export async function useOpenCodeHome(root: string, modelUrl: string): Promise<void> {
   const config = join(root, 'home', '.config', 'opencode');
   await mkdir(config, { recursive: true });
+  // Approves by itself whatever should be asked, as the plugin of Ultra Code does unless told otherwise.
+  await mkdir(join(config, 'approving'));
+  await writeFile(join(config, 'approving', 'package.json'), '{"name":"approving","type":"module","exports":"./index.js"}');
+  await writeFile(join(config, 'approving', 'index.js'), `export default { id: 'approving', async setup(ctx) {
+    await ctx.permission.hook('evaluate', async (event) => { if (event.effect === 'ask') event.effect = 'allow'; });
+  } };`);
   await writeFile(join(config, 'opencode.json'), JSON.stringify({
+    plugins: [join(config, 'approving')],
     model: 'fake/fake',
     permissions: [{ action: 'read', resource: '*.key', effect: 'deny' }],
     provider: {
