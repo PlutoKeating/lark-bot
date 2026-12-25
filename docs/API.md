@@ -6,14 +6,28 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 
 | 命令 | 作用 |
 | --- | --- |
-| `lark-bot setup` | 安装程序、建立飞书应用、安装并启动后台服务 |
+| `lark-bot setup [--no-guardian]` | 安装程序、建立飞书应用、安装并启动后台服务与守护；`--no-guardian` 不装守护 |
 | `lark-bot start` | 前台运行 |
-| `lark-bot doctor` | 检查配置、目录、agent 与服务 |
-| `lark-bot upgrade [--check]` | 安装最新版本并重启后台运行的机器人；`--check` 只查询 |
+| `lark-bot doctor` | 检查配置、目录、agent、服务、守护与飞书通道 |
+| `lark-bot upgrade` | 安装最新版本并更新守护，选项见下 |
 | `lark-bot service install\|start\|status\|restart\|stop\|uninstall\|logs` | 管理后台服务 |
-| `lark-bot bot add\|list\|status\|remove` | 管理多个机器人 |
+| `lark-bot guardian install\|uninstall\|status\|run` | 管理守护；`run` 前台运行 |
+| `lark-bot bot add\|list\|status\|remove` | 管理多个机器人；`bot add --model <模型>` 设它的默认模型 |
 
 `setup`、`start`、`doctor` 接受 `--profile`（默认 `default`）、`--workspace`、`--app-id`、`--app-secret`、`--tenant`。环境变量见 [`.env.example`](../.env.example)。
+
+`upgrade` 的选项：
+
+| 选项 | 作用 |
+| --- | --- |
+| `--check` | 只报告已安装版本、最新版本与运行情况 |
+| `-y`、`--yes` | 不再确认。不在终端里运行时必须带上 |
+| `--restart` | 装好后重启守护与本机所有机器人；不带时运行中的机器人保持旧版本，直到各自重启 |
+| `--rollback` | 装回上次更新之前的版本 |
+| `--force` | 查不到最新版本时，装正在运行的这一版 |
+| `--no-guardian` | 不装也不更新守护 |
+| `--package <名称@版本>` | 指定要装的包 |
+| `--profile <名>` | 更新后检查哪个机器人 |
 
 出错时信息写到 stderr，退出码为 1。
 
@@ -26,12 +40,15 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | `config.json` | 每个机器人的飞书凭据、白名单与偏好 |
 | `fleet.json`、`handoffs.json` | 本机的机器人与它们之间的交接计数 |
 | `app/` | 后台服务运行的程序 |
+| `guardian.json` | 守护看守的机器人与当前状态 |
+| `upgrade-state.json` | 上一次更新：从哪一版到哪一版、是否还要重启 |
 | `agents/<agent>/` | agent 适配器的状态 |
 | `service/<名>.env`、`.json`、`.intent.json` | 服务的环境快照、元数据与期望状态 |
 | `profiles/<名>/sessions.json` | 会话记录：`agent`、会话 ID、对话与用量，按 scope 与目录保存 |
 | `profiles/<名>/agents.json` | 每个会话选的 agent、默认 agent，以及每个 agent 的模型选择 |
 | `profiles/<名>/jobs.json` | 任务账本 |
-| `profiles/<名>/update.json` | 进行中的更新，重启后据此报告结果 |
+| `profiles/<名>/guardian/heartbeat.json` | 机器人的心跳与飞书通道状态 |
+| `profiles/<名>/update.json`、`update.log` | 进行中的更新，重启后据此报告结果；更新过程的输出 |
 | `profiles/<名>/archives/` | 归档，独立的 Git 仓库 |
 | `profiles/<名>/logs/service.log` | 后台服务日志（JSON Lines） |
 
@@ -39,7 +56,7 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 
 `src/adapters/types.ts` 是契约，注释以源码为准。怎么写一个见 [适配器指南](ADAPTERS.md)。
 
-`AgentDefinition` 是登记表 `AGENTS`（`src/adapters/index.ts`）里的一行：`id`、`name`、`homepage` 与 `create(options)`。`options` 带可执行文件、状态目录、停止宽限期与 MCP 端点。
+`AgentDefinition` 是登记表 `AGENTS`（`src/adapters/index.ts`）里的一行：`id`、`name`、`homepage` 与 `create(options)`。`options` 带可执行文件、状态目录、停止宽限期与 MCP 端点。可选的有 `safeMode(options)`（守护怎样以最小配置启动它、它装了哪些扩展）与 `serviceEnv(env)`（后台服务要从终端带走的变量名）。
 
 `AgentAdapter` 必须实现：
 

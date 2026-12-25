@@ -36,6 +36,7 @@ See [Quick Start](docs/QUICK_START.md) (Chinese) for details.
 - **Approvals and questions**: when the agent wants to run a command, change files or needs a decision, it sends a card. Tap it, or just type.
 - **Change settings by asking**: say “use a stronger model” or “look into the login error separately”, and the agent does it.
 - **Update**: an administrator sends `/upgrade`.
+- **Repair from the chat**: when the bot does not start, a guardian process takes over Feishu; send `/safemode` and an agent without plugins helps you fix it.
 
 Send `/help` in Feishu for every command.
 
