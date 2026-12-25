@@ -40,6 +40,8 @@ describe('runSupervise', () => {
       markSpawned?.();
       return child;
     });
+    vi.stubEnv('LARK_BOT_APP_SECRET', 'of another bot');
+    vi.stubEnv('LARK_BOT_PERMISSION_DEFAULT', 'bypass');
     vi.useFakeTimers();
     try {
       const run = runSupervise(
@@ -61,9 +63,15 @@ describe('runSupervise', () => {
         [expect.stringMatching(/^PATH=/), 'node', '/opt/cli.js', 'start', '--profile', 'work', '--env-file', envFile],
         expect.anything(),
       );
+      // What starts the supervisor may be another bot; only the service's own settings count.
+      const { env } = spawn.mock.calls[0]![2] as { env: NodeJS.ProcessEnv };
+      expect(env).toMatchObject({ LARK_BOT_HOME: root, PATH: process.env.PATH });
+      expect(env).not.toHaveProperty('LARK_BOT_APP_SECRET');
+      expect(env).not.toHaveProperty('LARK_BOT_PERMISSION_DEFAULT');
       expect(child.kill.mock.calls.map((call) => call[0])).toEqual(['SIGTERM', 'SIGKILL']);
     } finally {
       vi.useRealTimers();
+      vi.unstubAllEnvs();
       await rm(root, { recursive: true, force: true });
     }
   }, 1_000);

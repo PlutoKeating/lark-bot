@@ -30,6 +30,11 @@ export function snapshotServiceEnv(
   return env;
 }
 
+/** What a bot may take over from the process that starts it: the settings of that one belong to another bot. */
+export function withoutBotSettings(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !key.startsWith('LARK_BOT_') || key === 'LARK_BOT_HOME'));
+}
+
 export function formatEnvFile(env: Record<string, string>): string {
   const lines: string[] = [];
   for (const [key, value] of Object.entries(env)) {

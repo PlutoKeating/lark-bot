@@ -27,7 +27,7 @@ import {
   restartGuardianService,
   restartProfileProcess,
 } from '../../upgrade/service.js';
-import { readServiceEnv } from '../../service/env-snapshot.js';
+import { readServiceEnv, withoutBotSettings } from '../../service/env-snapshot.js';
 import { restartInstalledProfileService, type ManagedServiceRestartResult } from '../../service/integration.js';
 import {
   loadUpgradeState,
@@ -74,7 +74,7 @@ export interface UpgradeOptions {
   listProcessesFn?: typeof import('../../guardian/process.js').listProcesses;
 }
 
-/** The first release came without a guardian: a rollback to it takes the guardian along. */
+/** The first release came without a guardian: going back to it takes the guardian along. */
 const LAST_WITHOUT_GUARDIAN = '0.1.0';
 
 const fetchLatest = (name: string): Promise<string | undefined> => latestPublishedVersion(name, fetchNpmLatestVersion);
@@ -106,8 +106,7 @@ async function defaultConfirm(prompt: string): Promise<boolean> {
 
 /** What this process was started with belongs to the bot it updates for; every other bot keeps its own. */
 async function envOfOtherBot(paths: AppPaths, profile: string, source: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
-  const common = Object.entries(source).filter(([key]) => !key.startsWith('LARK_BOT_') || key === 'LARK_BOT_HOME');
-  return { ...Object.fromEntries(common), ...await readServiceEnv(paths.serviceEnvFile(profile)) };
+  return { ...withoutBotSettings(source), ...await readServiceEnv(paths.serviceEnvFile(profile)) };
 }
 
 async function resolveTarget(
@@ -237,7 +236,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
   if (!target) return;
 
   const packageChanged = compareVersions(target.version, installed) !== 0;
-  const supported = !options.rollback || compareVersions(target.version, LAST_WITHOUT_GUARDIAN) > 0;
+  const supported = compareVersions(target.version, LAST_WITHOUT_GUARDIAN) > 0;
   const guardian = options.guardian !== false && supported;
   const guardianMissing = guardian && !detection.guardian.installed;
 

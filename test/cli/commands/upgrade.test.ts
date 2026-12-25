@@ -261,7 +261,9 @@ describe('lark-bot upgrade', () => {
     expect((await loadUpgradeState(harness.stateFile))?.lastUpgrade).toEqual({ ...lastUpgrade, pendingRestart: false });
   });
 
-  it.each([true, false])('takes the guardian along on the way back to 0.1.0, which has none (restart: %s)', async (restart) => {
+  it.each([
+    { rollback: true, restart: true }, { rollback: true, restart: false }, { packageSpec: 'lark-bot@0.1.0', restart: true },
+  ])('takes the guardian along on the way back to 0.1.0, which has none (%o)', async (options) => {
     const harness = makeHarness();
     harness.larkHome = await makeHome();
     harness.guardianRoot = await makeHome();
@@ -272,12 +274,12 @@ describe('lark-bot upgrade', () => {
       lastUpgrade: { at: '2026-08-15T23:00:00.000Z', fromVersion: '0.1.0', toVersion: '0.2.0', profile: 'default', packageSpec: 'lark-bot@0.2.0' },
     }));
 
-    await runWith(harness, { yes: true, rollback: true, restart });
+    await runWith(harness, { yes: true, ...options });
 
     expect(harness.install).toHaveBeenCalledWith(expect.anything(), 'lark-bot@0.1.0', expect.anything());
     expect(harness.installGuardian).not.toHaveBeenCalled();
-    expect(harness.uninstallGuardian).toHaveBeenCalledTimes(restart ? 1 : 0);
-    if (!restart) expect(harness.out.join('')).toContain('guardian uninstall');
+    expect(harness.uninstallGuardian).toHaveBeenCalledTimes(options.restart ? 1 : 0);
+    if (!options.restart) expect(harness.out.join('')).toContain('guardian uninstall');
   });
 
   it('reports up-to-date without touching anything', async () => {

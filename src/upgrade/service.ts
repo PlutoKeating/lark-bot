@@ -148,7 +148,7 @@ export async function restartProfileProcess(
   // runtime subprocesses) before relaunching.
   await new Promise((resolve) => setTimeout(resolve, 1_500));
   const spawn = options.spawn ?? spawnDetached;
-  const spawned: DetachedSpawn = spawn(process.execPath, [options.cliEntry, 'start', '--profile', profile]);
+  const spawned: DetachedSpawn = spawn(process.execPath, [options.cliEntry, 'start', '--profile', profile], options.env);
   return spawned.pid !== undefined
     ? {
         ok: true,

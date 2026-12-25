@@ -454,7 +454,8 @@ export async function startBridgeEngine(
     const { providers, models } = agents.forScope(scope);
     const ofRole = roleStore.roleForScope(scope)?.model;
     // A role can be used with every agent, but the provider of its model may only exist for some.
-    if (ofRole && await providers.routeOf(ofRole).catch(() => undefined)) return ofRole;
+    // A bare name has to be listed: an agent may otherwise try any name with its default provider.
+    if (ofRole && await (ofRole.includes('/') ? providers.routeOf(ofRole) : providers.resolveModelRoute(ofRole)).catch(() => undefined)) return ofRole;
     const chosen = models.default();
     if (chosen) return chosen;
     const route = await providers.defaultModelSelection().catch(() => undefined);

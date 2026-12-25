@@ -5,7 +5,7 @@ import { resolveAppPaths } from '../../config/app-paths.js';
 import { loadRuntimeEnv } from '../../config/env.js';
 import { serviceNameFor } from '../../service/command.js';
 import { ownPackageInfo } from '../../platform/own-package.js';
-import { readServiceEnv } from '../../service/env-snapshot.js';
+import { readServiceEnv, withoutBotSettings } from '../../service/env-snapshot.js';
 import {
   supervisorStatusFile,
   readLinuxProcessIdentity,
@@ -55,7 +55,7 @@ export async function runSupervise(
   const initialPaths = resolveAppPaths(initial.home);
   const envFile = options.envFile ?? initialPaths.serviceEnvFile(profile);
   const serviceEnv = await readServiceEnv(envFile);
-  const childEnv = { ...process.env, ...serviceEnv };
+  const childEnv = { ...withoutBotSettings(process.env), ...serviceEnv };
   const env = loadRuntimeEnv(childEnv);
   const paths = resolveAppPaths(env.home);
   const serviceName = serviceNameFor(profile);
