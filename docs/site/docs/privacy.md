@@ -41,8 +41,8 @@ Agent 自己也会联网，例如读取公开的模型目录；它执行任务�
 
 ## 你的权利
 
-对我们持有的你的个人信息，你可以要求查看、更正、删除，或反对我们处理。英国和欧盟的法律还给你限制处理和取得副本的权利，你也可以向所在地的数据保护机构投诉。我们处理反馈和邮箱的依据是你的同意，你随时可以撤回；传递 JellIt 的内容是为了提供你自己接上的功能。反馈不带账号，没有留下邮箱的，我们认不出是谁写的，也就无法单独找出来。
+对我们持有的你的个人信息，你可以要求查看、更正、删除，或反对我们处理。英国和欧盟的法律还给你限制处理和取得副本的权利，你也可以向所在地的数据保护机构投诉。行使这些权利，或有不便公开的隐私问题，请写信到 [support@causally.xyz](mailto:support@causally.xyz)。我们处理反馈和邮箱的依据是你的同意，你随时可以撤回；传递 JellIt 的内容是为了提供你自己接上的功能。反馈不带账号，没有留下邮箱的，我们认不出是谁写的，也就无法单独找出来。
 
 ## 政策变更
 
-内容有变时，我们会更新本页和生效日期。历史版本可在[源代码仓库](https://github.com/PlutoKeating/lark-bot)查看。有疑问请在 [GitHub Issues](https://github.com/PlutoKeating/lark-bot/issues) 提出。
+内容有变时，我们会更新本页和生效日期。历史版本可在[源代码仓库](https://github.com/PlutoKeating/lark-bot)查看。有疑问请写信到 [support@causally.xyz](mailto:support@causally.xyz)；可以公开的问题也可以在 [GitHub Issues](https://github.com/PlutoKeating/lark-bot/issues) 提出。

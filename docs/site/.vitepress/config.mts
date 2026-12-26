@@ -15,12 +15,12 @@ export default defineConfig({
     root: {
       label: '中文',
       lang: 'zh-CN',
-      description: '可靠的手：在手机上的飞书和 Lark 里，指挥你电脑上已经装好的 Claude Code、Codex、DeepSeek Harness、Ultra Code 和 OpenCode。免费，源码公开，没有后端服务。',
+      description: '可靠的手：在手机上的飞书和 Lark 里，指挥你电脑上已经装好的 Claude Code、Codex、DeepSeek Harness、Ultra Code 和 OpenCode。免费，源码公开，消息和代码不经过我们的服务器。',
     },
     en: {
       label: 'English',
       lang: 'en',
-      description: 'The reliable hand: direct the Claude Code, Codex, DeepSeek Harness, Ultra Code or OpenCode already on your computer from Feishu and Lark. Free, with public source.',
+      description: 'The reliable hand: direct the Claude Code, Codex, DeepSeek Harness, Ultra Code or OpenCode already on your computer from Feishu and Lark. Free, with public source; messages and code do not pass through our servers.',
     },
   },
   head: [

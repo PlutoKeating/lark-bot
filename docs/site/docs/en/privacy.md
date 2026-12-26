@@ -41,8 +41,8 @@ Issues and comments you post on GitHub are public and stored by GitHub. Before a
 
 ## Your rights
 
-You may ask us to show, correct or delete the personal information we hold about you, or object to our use of it. The laws of the United Kingdom and the European Union also let you restrict its use and receive a copy, and you may complain to the data protection authority where you live. We use feedback and email addresses with your consent, which you can withdraw at any time; we carry the content of JellIt to provide the function you connected yourself. Feedback carries no account. Without an email address we cannot tell who wrote it, and so cannot find it for you.
+You may ask us to show, correct or delete the personal information we hold about you, or object to our use of it. The laws of the United Kingdom and the European Union also let you restrict its use and receive a copy, and you may complain to the data protection authority where you live. To use these rights, or to raise a privacy matter in private, write to [support@causally.xyz](mailto:support@causally.xyz). We use feedback and email addresses with your consent, which you can withdraw at any time; we carry the content of JellIt to provide the function you connected yourself. Feedback carries no account. Without an email address we cannot tell who wrote it, and so cannot find it for you.
 
 ## Changes
 
-When this policy changes, we update this page and its effective date. Earlier versions are available in the [source repository](https://github.com/PlutoKeating/lark-bot). If you have questions, please open an issue on [GitHub](https://github.com/PlutoKeating/lark-bot/issues).
+When this policy changes, we update this page and its effective date. Earlier versions are available in the [source repository](https://github.com/PlutoKeating/lark-bot). If you have questions, write to [support@causally.xyz](mailto:support@causally.xyz). For anything that may be public, you can also open an issue on [GitHub](https://github.com/PlutoKeating/lark-bot/issues).

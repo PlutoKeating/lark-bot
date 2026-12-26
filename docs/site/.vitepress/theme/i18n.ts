@@ -29,7 +29,7 @@ const zh = {
     lead: 'HailIt 是可靠的手。你电脑上装好的 agent，出门以后在手机上的飞书里接着指挥：说一句，它动手；每做一步，手机轻轻告诉你；要你点头，点一下就行。',
     start: '下载',
     source: '快速开始',
-    meta: '免费 · 源码公开 · 在你自己的电脑上运行 · 没有后端服务',
+    meta: '免费 · 源码公开 · 在你自己的电脑上运行 · 消息和代码不经过我们的服务器',
   },
   chat: {
     label: '对话示意',
@@ -74,7 +74,7 @@ const zh = {
   },
   local: {
     title: '一切都在你的电脑上',
-    lead: '本项目没有服务器，也不要求注册账号。消息经飞书送达，代码留在本机，模型用你自己的。',
+    lead: '消息和代码不经过我们的服务器，也不要求注册账号。消息经飞书送达，代码留在本机，模型用你自己的。',
     cells: [
       { title: '不用公网', text: '本机主动连接飞书。不需要域名、服务器或内网穿透。', href: '/guide/quickstart' },
       { title: '接上就能用', text: '直接用你电脑上 agent 现有的登录和模型，不用再填 key。', href: '/guide/quickstart' },
@@ -106,7 +106,7 @@ const en: typeof zh = {
     lead: 'HailIt is the reliable hand. Direct the agent on your computer from Feishu or Lark on your phone: say it, and it gets to work. Your phone nudges you at each step, and when it needs your nod, one tap is enough.',
     start: 'Download',
     source: 'Quick start',
-    meta: 'Free · Public source · Runs on your computer · No backend service',
+    meta: 'Free · Public source · Runs on your computer · Messages and code do not pass through our servers',
   },
   chat: {
     label: 'Example conversation',
@@ -151,7 +151,7 @@ const en: typeof zh = {
   },
   local: {
     title: 'It all runs on your computer',
-    lead: 'This project has no servers and no accounts. Messages travel through Feishu or Lark, your code stays on your machine, and the model is your own.',
+    lead: 'Messages and code do not pass through our servers, and there is no account to create. Messages travel through Feishu or Lark, your code stays on your machine, and the model is your own.',
     cells: [
       { title: 'No public address', text: 'Your computer connects out to Feishu or Lark. You need no domain, server or tunnel.', href: '/guide/quickstart' },
       { title: 'Nothing to set up twice', text: 'It uses the sign-in and the models the agent on your computer already has. No key to enter again.', href: '/guide/quickstart' },
