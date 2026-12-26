@@ -1,4 +1,3 @@
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { hubOf } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
@@ -20,7 +19,6 @@ import { startChannel } from '../../src/bridge/channel.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
 import { JobLedger } from '../../src/bot/job-ledger.js';
-import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
 
 type Handlers = Record<string, (...args: never[]) => unknown>;
 
@@ -155,43 +153,8 @@ describe('startChannel', () => {
     expect(JSON.stringify(busy)).toContain('正在更新到 0.19.0，已进行 4 分钟');
   });
 
-  it('persists a current-scope mode card action and rejects stale or foreign actors', async () => {
-    const fake = makeChannel();
-    const executionModes = new ExecutionModeStore(':memory:');
-    await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
-      activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
-      concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
-      retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
-      archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
-      defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000,
-      resolveDefaultModel: async () => 'alpha/fast', executionModes,
-      accessManager: await openAccess(),
-      pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
-      defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
-    });
-
-    const handle = fake.handlers.cardAction as (event: unknown) => Promise<{ toast?: { type: string } } | undefined>;
-    const accepted = await handle({
-      chatId: 'chat-1', messageId: 'mode-card', operator: { openId: 'user-1' },
-      action: { value: { cmd: 'execution-mode', mode: 'deep', scope: 'chat-1', actorId: 'user-1' } },
-    });
-    expect(accepted?.toast?.type).toBe('success');
-    expect(executionModes.get('chat-1')).toBe('deep');
-
-    const rejected = await handle({
-      chatId: 'chat-1', messageId: 'mode-card', operator: { openId: 'user-2' },
-      action: { value: { cmd: 'execution-mode', mode: 'quick', scope: 'chat-1', actorId: 'user-1' } },
-    });
-    expect(rejected?.toast?.type).toBe('error');
-    expect(executionModes.get('chat-1')).toBe('deep');
-  });
-
   it('refuses every card action from someone removed from the allowlist', async () => {
     const fake = makeChannel();
-    const executionModes = new ExecutionModeStore(':memory:');
     await startChannel({
       appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
       sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
@@ -201,7 +164,7 @@ describe('startChannel', () => {
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      resolveDefaultModel: async () => 'alpha/fast', executionModes,
+      resolveDefaultModel: async () => 'alpha/fast',
       accessManager: { isAdmin: () => false, subscribe: vi.fn(), snapshot: () => ({ allowedUsers: ['ou_owner'], allowedChats: ['chat-other'], admins: [] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -210,15 +173,13 @@ describe('startChannel', () => {
     const handle = fake.handlers.cardAction as (event: unknown) => Promise<{ toast?: { type: string } } | undefined>;
     const rejected = await handle({
       chatId: 'chat-1', messageId: 'mode-card', operator: { openId: 'user-1' },
-      action: { value: { cmd: 'execution-mode', mode: 'deep', scope: 'chat-1', actorId: 'user-1' } },
+      action: { value: { cmd: 'console', line: '/new', scope: 'chat-1' } },
     });
     expect(rejected?.toast?.type).toBe('error');
-    expect(executionModes.get('chat-1')).toBe('balanced');
   });
 
   it('applies allowlist changes to the open connection', async () => {
     const fake = makeChannel();
-    const executionModes = new ExecutionModeStore(':memory:');
     const accessManager = await openAccess();
     await startChannel({
       appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
@@ -229,7 +190,7 @@ describe('startChannel', () => {
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      resolveDefaultModel: async () => 'alpha/fast', executionModes,
+      resolveDefaultModel: async () => 'alpha/fast',
       accessManager,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -479,10 +440,10 @@ describe('startChannel', () => {
     });
   });
 
-  it('records submitted question answers and plan decisions', async () => {
+  it('records submitted question answers and allows the rest of a turn', async () => {
     const fake = makeChannel();
     const questions = new QuestionRegistry();
-    const plans = new PlanApprovalRegistry();
+    const approvals = new ApprovalRegistry();
     const pendingQuestion = questions.register('chat-1:member:user-1', {
       question: 'Deploy now?',
       kind: 'single',
@@ -519,7 +480,7 @@ describe('startChannel', () => {
         isFlushing: vi.fn().mockReturnValue(false),
       } as never,
       questions,
-      plans,
+      approvals,
       defaultWorkspace: '/tmp/project',
       createChannel: fake.createChannel,
     });
@@ -542,45 +503,20 @@ describe('startChannel', () => {
     expect(response).toEqual({
       toast: { type: 'success', content: '回答已提交', i18n: { zh_cn: '回答已提交', en_us: 'Answer submitted' } },
     });
-    const pendingPlan = plans.register('chat-1', 'session-plan');
-    const planResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
-      chatId: 'chat-1',
-      messageId: 'plan-card-message',
-      operator: { openId: 'user-1' },
-      action: {
-        value: {
-          cmd: 'plan-submit',
-          id: pendingPlan.id,
-          decision: 'revise',
-          scope: 'chat-1',
-        },
-        formValue: { feedback: '先不要修改文件' },
-      },
+    const ask = (id: string, owner: string) => approvals.register('chat-1', { id, sessionId: 's', toolName: 'bash', reason: undefined, options: [] }, owner);
+    const [first, second, elsewhere] = [ask('a', 'run-1'), ask('b', 'run-1'), ask('c', 'run-2')];
+    const allowTurn = () => (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
+      chatId: 'chat-1', messageId: 'approval-card', operator: { openId: 'user-1' },
+      action: { value: { cmd: 'approve', id: 'a', outcome: 'allow-turn', scope: 'chat-1' } },
     });
-    await expect(pendingPlan.promise).resolves.toEqual({
-      decision: 'revise',
-      feedback: '先不要修改文件',
-    });
-    expect(planResponse).toEqual({
-      toast: { type: 'info', content: '已要求改计划', i18n: { zh_cn: '已要求改计划', en_us: 'Changes requested' } },
-    });
-
-    const stalePlanResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
-      chatId: 'chat-1',
-      messageId: 'plan-card-message',
-      operator: { openId: 'user-1' },
-      action: {
-        value: {
-          cmd: 'plan-submit',
-          id: pendingPlan.id,
-          decision: 'approved',
-          scope: 'chat-1',
-        },
-      },
-    });
-    expect(stalePlanResponse).toEqual({
-      toast: { type: 'error', content: '此计划卡已失效，请使用最新卡片', i18n: { zh_cn: '此计划卡已失效，请使用最新卡片', en_us: 'This plan card is stale; use the latest card' } },
-    });
+    expect(await allowTurn()).toMatchObject({ toast: { type: 'success', content: '已允许，这轮不再问' } });
+    await expect(Promise.all([first, second])).resolves.toEqual(['allowed-once', 'allowed-once']);
+    expect(approvals.allowsRest('chat-1', 'run-1')).toBe(true);
+    expect(approvals.pendingCount('chat-1', 'run-2')).toBe(1);
+    expect(approvals.allowsRest('chat-1', 'run-2')).toBe(false);
+    expect(await allowTurn()).toMatchObject({ toast: { type: 'error' } });
+    approvals.settleAll('chat-1', 'cancelled');
+    await expect(elsewhere).resolves.toBe('cancelled');
   });
 
   it('uses a non-mention text reply to the exact topic question card as its answer', async () => {
@@ -838,7 +774,6 @@ describe('startChannel', () => {
     const interrupt = vi.spyOn(activeRuns, 'interrupt').mockResolvedValue(1);
     const interruptRun = vi.spyOn(activeRuns, 'interruptRun').mockResolvedValue(true);
     const approvals = new ApprovalRegistry();
-    const plans = new PlanApprovalRegistry();
     const questions = new QuestionRegistry();
     approvals.register('chat-1:member:user-1', {
       id: 'member-approval',
@@ -851,7 +786,6 @@ describe('startChannel', () => {
       question: 'Proceed?',
       kind: 'text',
     });
-    const memberPlan = plans.register('chat-1:member:user-1', 'session-plan');
     const pending = {
       push: vi.fn(),
       size: vi.fn().mockReturnValue(0),
@@ -873,7 +807,6 @@ describe('startChannel', () => {
       roleStore: new RoleStore(':memory:'),
       approvals,
       questions,
-      plans,
       archiver: {
         archive: vi.fn(),
         list: vi.fn().mockResolvedValue([]),
@@ -924,12 +857,6 @@ describe('startChannel', () => {
         id: memberQuestion.id,
         scope: 'chat-1:member:user-1',
       },
-      {
-        cmd: 'plan-submit',
-        id: memberPlan.id,
-        decision: 'approved',
-        scope: 'chat-1:member:user-1',
-      },
     ]) {
       const rejected = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
         chatId: 'chat-1',
@@ -944,7 +871,6 @@ describe('startChannel', () => {
     expect(interrupt).not.toHaveBeenCalled();
     expect(approvals.pendingCount('chat-1:member:user-1')).toBe(1);
     expect(questions.pendingCount('chat-1:member:user-1')).toBe(1);
-    expect(plans.pendingCount('chat-1:member:user-1')).toBe(1);
 
     const missingOperator = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
       chatId: 'chat-1',

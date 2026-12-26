@@ -13,7 +13,6 @@ import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
 import { DensityStore } from '../../bot/density-store.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
-import { PlanApprovalRegistry } from '../../bot/plan-approvals.js';
 import { QuestionRegistry } from '../../bot/questions.js';
 import { RetentionStore } from '../../bot/retention-store.js';
 import { RoleStore } from '../../bot/role-store.js';
@@ -26,7 +25,6 @@ import {
   type NotificationPreference,
 } from '../../bot/notification-preference-store.js';
 import { ReplyPolicyStore } from '../../bot/reply-policy-store.js';
-import { ExecutionModeStore } from '../../bot/execution-mode-store.js';
 import { defaultLanguagePolicy, LanguagePolicyStore } from '../../bot/language-policy-store.js';
 import { startChannel, type BridgeChannel, type QueuedMessage } from '../../bridge/channel.js';
 import { adaptLarkChannel } from '../../bridge/lark-channel.js';
@@ -41,7 +39,6 @@ import { AGENT_GUIDANCE } from '../../notify/agent-guidance.js';
 import { ToolServer } from '../../notify/tool-server.js';
 import { bridgeTools, resolveNotifyDestination, type ToolHandlers } from '../../notify/tools.js';
 import { buildAskHandler } from '../../notify/ask-handler.js';
-import { buildPlanHandler } from '../../notify/plan-handler.js';
 import { buildFileHandler } from '../../notify/file-handler.js';
 import { NotificationDispatcher } from '../../notify/notification-dispatcher.js';
 import { NotificationChannelStore, OutboundSinkRegistry } from '../../notify/sinks/index.js';
@@ -235,7 +232,6 @@ export async function startBridgeEngine(
   const notificationChannels = new NotificationChannelStore(paths.notificationChannelsFile(profileName));
   const notificationSinks = new OutboundSinkRegistry(notificationChannels);
   const replyPolicies = new ReplyPolicyStore(paths.replyPoliciesFile(profileName));
-  const executionModes = new ExecutionModeStore(paths.executionModesFile(profileName));
   const languagePolicies = new LanguagePolicyStore(
     paths.languagePoliciesFile(profileName),
     defaultLanguagePolicy(activeProfile.tenant),
@@ -275,7 +271,6 @@ export async function startBridgeEngine(
     notificationPreferences.load(),
     notificationChannels.load(),
     replyPolicies.load(),
-    executionModes.load(),
     languagePolicies.load(),
   ]);
   process.env.LARK_BOT_REPLY_LANG = languagePolicies.get().plain;
@@ -290,12 +285,10 @@ export async function startBridgeEngine(
   const retentionStore = new RetentionStore();
   const approvals = new ApprovalRegistry();
   const questions = new QuestionRegistry();
-  const plans = new PlanApprovalRegistry(env.planGate);
   const permissions = new PermissionControl({
     store: permissionPolicies,
     activeRuns,
     approvals,
-    plans,
     agents,
   });
   const densityStore = new DensityStore();
@@ -358,18 +351,6 @@ export async function startBridgeEngine(
         sendCard: async (chatId, card, options) => {
           return liveChannel().sendCard(chatId, card, options);
         },
-        updateCard: async (messageId, card) => liveChannel().updateCard(messageId, card),
-      },
-    }),
-    plan: buildPlanHandler({
-      sessions,
-      tasks,
-      scopeDirectory,
-      plans,
-      permissionPolicies,
-      channel: {
-        sendCard: async (chatId, card, options) => liveChannel().sendCard(chatId, card, options),
-        sendMarkdown: async (chatId, markdown, options) => liveChannel().sendMarkdown(chatId, markdown, options),
         updateCard: async (messageId, card) => liveChannel().updateCard(messageId, card),
       },
     }),
@@ -527,7 +508,6 @@ export async function startBridgeEngine(
       onApprovalWaiting: (approvalScope, toolName, task) =>
         notificationDispatcher.scheduleApprovalReminder(approvalScope, toolName, task),
       questions,
-      plans,
       densityStore,
       channel: streaming,
       chatBubbles,
@@ -544,17 +524,8 @@ export async function startBridgeEngine(
       ...(activeProfile.preferences.stopGraceMs === undefined
         ? {}
         : { stopGraceMs: activeProfile.preferences.stopGraceMs }),
-      executionMode: executionModes.get(scope),
-      channelContext: {
-        channel: 'lark-bot',
-        tenant: activeProfile.tenant,
-        chatType: chatMode as 'p2p' | 'group' | 'topic',
-        scope,
-        bridgeProfile: profileName,
-        adapter: agent.id,
-        tools: tools.map(({ name }) => `lark_${name}`),
-        language: languagePolicies.get(),
-      },
+      chatType: chatMode as 'p2p' | 'group' | 'topic',
+      answerLanguage: languagePolicies.get().agent,
     };
   };
 
@@ -728,10 +699,8 @@ export async function startBridgeEngine(
       ? { defaultNotificationPreference: { ...defaultNotificationPreference, events: [...defaultNotificationPreference.events] } }
       : {}),
     replyPolicies,
-    executionModes,
     languagePolicies,
     questions,
-    plans,
     secretRequests,
     densityStore,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
@@ -972,7 +941,6 @@ export async function startBridgeEngine(
         permissionPolicies.flush(),
         notificationPreferences.flush(),
         replyPolicies.flush(),
-        executionModes.flush(),
         jobs.flush(),
       ]);
     },

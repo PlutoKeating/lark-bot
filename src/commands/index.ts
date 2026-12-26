@@ -16,7 +16,6 @@ import type { ConcurrencyStore } from '../bot/concurrency-store.js';
 import type { QuestionRegistry } from '../bot/questions.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { RetentionStore } from '../bot/retention-store.js';
-import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import type { RoleStore } from '../bot/role-store.js';
 import type { IsolationStore, ScopeIsolationMode } from '../bot/isolation-store.js';
 import type { AccessManager } from '../config/access-manager.js';
@@ -58,8 +57,6 @@ import type {
   DiagnosticFile,
   DiagnosticRequestSnapshot,
 } from '../diagnostics/bundle.js';
-import type { ExecutionMode, ExecutionModeStore } from '../bot/execution-mode-store.js';
-import { renderExecutionModeCard } from '../card/execution-mode-card.js';
 import { renderUpdateCard, updateProgressText } from '../card/update-card.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
 import { handleMenu } from './console.js';
@@ -129,7 +126,6 @@ export interface CommandContext {
   archiveMaxAgeDays: number;
   approvals: ApprovalRegistry | undefined;
   questions: QuestionRegistry | undefined;
-  plans?: PlanApprovalRegistry;
   densityStore: DensityStore | undefined;
   permissions?: PermissionControl;
   notificationPreferences?: NotificationPreferenceStore;
@@ -137,7 +133,6 @@ export interface CommandContext {
   notificationChannels?: NotificationChannelStore;
   notificationSinks?: OutboundSinkRegistry;
   replyPolicies?: ReplyPolicyStore;
-  executionModes?: ExecutionModeStore;
   agents: AgentHub;
   /** The agent this conversation works with. */
   agent: Agent;
@@ -240,7 +235,6 @@ export type StatusContext = Pick<
   | 'isolationMode'
   | 'approvals'
   | 'questions'
-  | 'plans'
   | 'permissions'
   | 'agent'
   | 'agents'
@@ -264,7 +258,6 @@ function conversationStateFor(ctx: StatusContext) {
     pending: {
       approvals: waiting(ctx.approvals),
       questions: waiting(ctx.questions),
-      plans: waiting(ctx.plans),
     },
     ...(ctx.jobs ? { jobs: ctx.jobs.counts(ctx.scope, cwd) } : {}),
   };
@@ -732,22 +725,24 @@ async function handleConcurrency(args: string, ctx: CommandContext): Promise<voi
 
 const PERMISSION_LABELS: Record<PermissionPolicy, { zh: string; en: string; effectZh: string; effectEn: string }> = {
   ask: {
-    zh: '每次询问', en: 'ask every time',
-    effectZh: '高风险操作会先发卡片等你批准。', effectEn: 'High-risk actions wait for your approval card.',
+    zh: '跟随 agent', en: 'as the agent is set',
+    effectZh: 'agent 按你给它配的权限做事，它要问的会发卡片给你。',
+    effectEn: 'The agent works with the permissions you gave it; what it asks for comes to you as a card.',
   },
   allow: {
-    zh: '自动放行工具', en: 'auto-allow tools',
-    effectZh: '工具审批自动通过；计划确认和 agent 自己的文件沙箱仍然有效。',
-    effectEn: 'Tool approvals pass automatically; plan approval and the agent’s own file sandbox still apply.',
+    zh: '自动允许', en: 'allow automatically',
+    effectZh: 'agent 要问的自动同意；它自己的文件沙箱仍然有效。',
+    effectEn: 'What the agent asks for is allowed automatically; its own file sandbox still applies.',
   },
   deny: {
-    zh: '直接拒绝', en: 'always deny',
-    effectZh: '高风险操作会被直接拒绝。', effectEn: 'High-risk actions are refused.',
+    zh: '一律拒绝', en: 'always deny',
+    effectZh: 'agent 要问的一律拒绝；它不用问的照做。',
+    effectEn: 'What the agent asks for is refused; what it may do without asking goes on.',
   },
   bypass: {
     zh: '全部放行', en: 'bypass all permissions',
-    effectZh: '⚠️ 所有命令直接执行：不发计划确认、不发工具审批、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
-    effectEn: '⚠️ Every command runs directly: no plan approval, no tool approval, no file sandbox. Anyone who can message the bot can make it run anything on this host.',
+    effectZh: '⚠️ agent 什么都不问，也不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
+    effectEn: '⚠️ The agent asks nothing and has no file sandbox. Anyone who can message the bot can make it run anything on this host.',
   },
 };
 
@@ -832,51 +827,6 @@ async function handleDensity(args: string, ctx: CommandContext): Promise<void> {
   }
   ctx.densityStore?.set(ctx.scope, density);
   await reply(ctx, `已设置当前会话卡片密度：**${density}**。`, `Set this session’s card density to **${density}**.`);
-}
-
-async function handleExecutionMode(args: string, ctx: CommandContext): Promise<void> {
-  const input = args.trim().toLowerCase();
-  if (!ctx.executionModes) {
-    await reply(ctx, '当前运行环境未启用执行模式存储。', 'Execution mode storage is unavailable in this runtime.');
-    return;
-  }
-  if (!input) {
-    const current = ctx.executionModes.get(ctx.scope);
-    const actorId = ctx.senderId;
-    if (ctx.channel.sendCard && actorId) {
-      try {
-        await ctx.channel.sendCard(ctx.chatId, renderExecutionModeCard({
-          scope: ctx.scope,
-          current,
-          actorId,
-        }), { replyTo: ctx.messageId, ...(ctx.threadId ? { threadId: ctx.threadId } : {}) });
-        return;
-      } catch {
-        // Preserve a complete text path when interactive cards are unavailable.
-      }
-    }
-    await reply(ctx,
-      `当前执行模式：**${current}**。可用 \`/mode quick|balanced|deep\` 切换；下一轮生效。`,
-      `Current execution mode: **${current}**. Use \`/mode quick|balanced|deep\`; changes apply next turn.`);
-    return;
-  }
-  if (input !== 'quick' && input !== 'balanced' && input !== 'deep') {
-    await reply(ctx, '用法：`/mode [quick|balanced|deep]`', 'Usage: `/mode [quick|balanced|deep]`');
-    return;
-  }
-  await ctx.executionModes.set(ctx.scope, input as ExecutionMode);
-  await reply(ctx,
-    `已将当前会话执行模式设为 **${input}**，从下一轮生效；正在运行的任务与现有上下文不受影响。`,
-    `Set this session’s execution mode to **${input}** for the next turn. Active work and existing context are unchanged.`);
-}
-
-async function handleEffortAlias(args: string, ctx: CommandContext): Promise<void> {
-  await reply(
-    ctx,
-    '`/effort` 是 `/mode` 的别名，只控制任务执行强度；模型推理档位由模型适配器决定。',
-    '`/effort` is an alias for `/mode`; it controls task execution intensity, not the model reasoning-effort setting.',
-  );
-  await handleExecutionMode(args, ctx);
 }
 
 async function handleAsk(args: string, ctx: CommandContext): Promise<void> {
@@ -1074,8 +1024,6 @@ const handlers: Record<string, Handler> = {
   '/retention': handleRetention,
   '/archive': handleArchive,
   '/density': handleDensity,
-  '/mode': handleExecutionMode,
-  '/effort': handleEffortAlias,
   '/agent': handleAgent,
   '/model': handleModel,
   '/config': handleModel,

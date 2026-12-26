@@ -10,7 +10,7 @@ export function deniedNotice(task: TaskContext, toolName: string, toolInput: unk
     `${toolVerb(toolName, locale)}${target ? ` ${inlineCode(target)}` : ''}`;
   const project = projectName(task);
   return bilingualMarkdown(
-    `⛔ **${project}** 有一步没有执行：${call('zh_cn')}\n这个会话的权限是「一律拒绝」。要改成每次问你，管理员发 \`/permission ask\`。`,
-    `⛔ **${project}** could not do this step: ${call('en_us')}\nThis conversation is set to “Always deny”. To be asked each time instead, an admin can send \`/permission ask\`.`,
+    `⛔ **${project}** 有一步没有执行：${call('zh_cn')}\n这个会话的权限是「一律拒绝」。要让它来问你，管理员发 \`/permission ask\`。`,
+    `⛔ **${project}** could not do this step: ${call('en_us')}\nThis conversation is set to “Always deny”. To be asked instead, an admin can send \`/permission ask\`.`,
   );
 }

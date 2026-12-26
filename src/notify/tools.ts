@@ -4,7 +4,6 @@ import { renderAgentManual } from './agent-manual.js';
 import type { AskPayload, AskResult } from './ask-handler.js';
 import type { ConfigurePayload, ConfigureResult } from './configure-handler.js';
 import type { FilePayload, FileResult } from './file-handler.js';
-import type { PlanPayload, PlanResult } from './plan-handler.js';
 import type { StartTaskPayload } from './start-task-handler.js';
 import type { AgentTool, ToolResult } from './tool-server.js';
 
@@ -39,7 +38,6 @@ export interface ToolHandlers {
   resolve(target: NotifyTarget): NotifyDestination | undefined;
   send(destination: NotifyDestination, message: { text: string; mentions?: MentionTarget[] }): Promise<void>;
   ask(payload: AskPayload, signal: AbortSignal): Promise<AskResult>;
-  plan(payload: PlanPayload, signal: AbortSignal): Promise<PlanResult>;
   file(payload: FilePayload): Promise<FileResult>;
   configure(payload: ConfigurePayload, signal: AbortSignal): Promise<ConfigureResult>;
   startTask(payload: StartTaskPayload): Promise<ConfigureResult>;
@@ -59,9 +57,9 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
     {
       name: 'notify',
       description:
-        'Send a Feishu/Lark message to the current chat or to another chat or thread the bot knows. Use this when a task finishes and another session, group or member should be notified.',
+        'Send a Feishu/Lark message to the current chat or to another chat or thread the bot knows.',
       inputSchema: schema(['text'], {
-        text: text('The message to send. Its reader sees only this message: name the project, what was being done, the result, and what they should do, if anything.'),
+        text: text('The message to send.'),
         scope: text('Target conversation: a chat id (oc_...) or a thread "chatId:threadId". Omit to send to the current chat.'),
         chat_id: text('Chat id, when only that is known.'),
         mention_user_ids: list('Feishu/Lark open_ids (ou_...) of the people to @mention.'),
@@ -80,21 +78,20 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
     },
     {
       name: 'ask_user',
-      description:
-        'Ask the user a question through a Feishu/Lark card when you need a decision, confirmation, or missing information before proceeding. The tool blocks until the user answers. Use it sparingly and only for choices or facts only the user can provide; resolve everything discoverable by inspection yourself first. The user follows several projects and may read only this card, hours later, without remembering this conversation: the card has to be enough to decide.',
-      inputSchema: schema(['task', 'background', 'question'], {
-        task: text('What you are working on, in one short line in the user’s language, e.g. "Fix the login page that logs people out". Name the goal, not the current step. The card shows the project itself.'),
-        background: text('What came up that makes this question necessary, in one to three plain sentences: what you found or did, and what hangs on the answer. Explain names and terms the user has not used.'),
-        question: text('The one decision or fact you need. No "as above" or "this approach". When you recommend an option, say which and why.'),
+      description: 'Ask the user a question on a Feishu/Lark card and wait for the answer. The card names the project by itself.',
+      inputSchema: schema(['question'], {
+        question: text('The question.'),
+        background: text('Shown above the question.'),
+        task: text('What the question belongs to, in one line. Without it the card quotes the request of the user.'),
         kind: { ...text('single = one choice, multi = several choices, text = free text. Defaults to single when options are given, otherwise text.'), enum: ['single', 'multi', 'text'] },
-        options: list('Choices for single and multi. Each says what happens when it is picked, in a few words.'),
+        options: list('Choices for single and multi.'),
       }),
       run: async (args, { sessionId, signal }) => {
         const { ok, answer, error } = await handlers.ask({
           sessionId,
-          task: args.task as string,
-          background: args.background as string,
           question: args.question as string,
+          ...(args.background === undefined ? {} : { background: args.background as string }),
+          ...(args.task === undefined ? {} : { task: args.task as string }),
           ...(args.kind === undefined ? {} : { kind: args.kind as QuestionKind }),
           ...(args.options === undefined ? {} : { options: args.options as string[] }),
         }, signal);
@@ -102,27 +99,9 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
       },
     },
     {
-      name: 'request_plan_approval',
-      description:
-        'Before modifying files, running scripts, or taking another substantial/high-risk action, draft a complete plan and call this tool before execution. It sends the full plan as a normal Feishu/Lark message, then waits for Approve or Continue planning plus optional feedback. Do not execute until approved. If revision is requested, revise the plan and call this tool again.',
-      inputSchema: schema(['task', 'summary', 'plan'], {
-        task: text('What you are working on, in one short line in the user’s language, e.g. "Fix the login page that logs people out".'),
-        summary: text('What will change and the main risk, in one to three plain sentences. The approval card shows only this, so someone who forgot the conversation can decide from it.'),
-        plan: text('Complete readable plan in Markdown.'),
-      }),
-      run: async (args, { sessionId, signal }) => {
-        const { ok, decision, wholeTurn, feedback, error } = await handlers.plan({
-          sessionId, task: args.task as string, summary: args.summary as string, plan: args.plan as string,
-        }, signal);
-        if (!ok) return failed(`Plan approval failed: ${error ?? 'cancelled'}`);
-        const remarks = [feedback, ...(wholeTurn ? ['This approval covers the rest of this turn.'] : [])].filter(Boolean).join(' ');
-        return { ok, text: `Plan decision: ${decision!}${remarks ? `; feedback: ${remarks}` : ''}` };
-      },
-    },
-    {
       name: 'send_file',
       description:
-        'Upload a local result file from the current workspace to the current Feishu/Lark chat. Use for reports, patches, images, archives, and logs. Missing, oversized, non-regular, or out-of-workspace files are refused.',
+        'Upload a local result file from the current workspace to the current Feishu/Lark chat. Missing, oversized, non-regular, or out-of-workspace files are refused.',
       inputSchema: schema(['path'], {
         path: text('Absolute path of the file, or a path relative to the project directory.'),
         file_name: text('Optional plain download filename.'),
@@ -139,7 +118,7 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
     {
       name: 'manual',
       description:
-        'How to operate and safely configure the active lark-bot Feishu/Lark channel. Read it before channel setup, upgrade, deployment, diagnostics, provider/model/credential/language configuration, or command discovery.',
+        'The manual of HailIt, the program that connects you with this Feishu/Lark chat: its commands, settings, installation, updates and diagnostics.',
       inputSchema: schema([], {}),
       run: async () => ({ ok: true, text: renderAgentManual() }),
     },
@@ -153,10 +132,10 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
     {
       name: 'configure',
       description:
-        'Change the settings of the Feishu/Lark channel you are working in, for this conversation or globally: model, permissions, role, timeouts, notifications and everything else a slash command can set. Use it when the user asks for such a change, or when the task clearly needs one. Changes take effect at once, in this turn where possible. Depending on the permission policy the user first approves a card; put related changes in one call. Read lark_settings first when unsure of a value. Never put a secret in a command.',
+        'Change the settings of the Feishu/Lark channel you are working in, for this conversation or globally: model, permissions, role, timeouts, notifications and everything else a slash command can set. Changes take effect at once, in this turn where possible. Depending on the permission setting the user first approves one card for the whole call.',
       inputSchema: schema(['commands', 'description'], {
         commands: { ...list('Command lines run in order, e.g. ["/model use provider/model", "/role reviewer"]. Add "global" to /permission for the global default; use "/model default <id>" for the default model.'), minItems: 1 },
-        description: text('What changes, why now, and what the user will notice, in one or two sentences in the user’s language. The approval card shows it to someone who may not remember this conversation.'),
+        description: text('What the change is for. The approval card shows it.'),
       }),
       run: async (args, { sessionId, signal }) => {
         const commands = args.commands as string[];
@@ -167,10 +146,10 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
     {
       name: 'start_task',
       description:
-        'Hand a separate piece of work to a new agent session in its own thread of the project’s Feishu/Lark group. Use it only when the user asks for that: “do this separately”, “start another one and look into the login error”, or, in the private chat, “have project X do …”. The new session knows nothing of this conversation and reports in its own thread, not here. All sessions of a project share its directory; if the user wants the work isolated, say in the request to use a separate git worktree.',
+        'Hand a separate piece of work to a new agent session in its own thread of the project’s Feishu/Lark group. The new session knows nothing of this conversation and reports in its own thread, not here. All sessions of a project share its directory.',
       inputSchema: schema(['title', 'request'], {
-        title: text('The task in a few words, in the user’s language. It heads the thread in a busy group.'),
-        request: text('The complete task in the user’s language: goal, relevant facts from this conversation, constraints and when it is done.'),
+        title: text('The task in a few words. It heads the thread.'),
+        request: text('The complete task; the new session sees nothing else.'),
         project: text('Name or absolute path of the project. Omit it for the project of this group; required in the private chat.'),
       }),
       run: async (args, { sessionId }) => settled(await handlers.startTask({

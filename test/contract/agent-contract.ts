@@ -12,12 +12,17 @@ import { collect, sessionOf, textOf } from '../fixtures/runs.js';
 export interface AgentUnderTest {
   definition: AgentDefinition;
   command: string;
-  /** Give the agent a home of its own under `root` whose only model is the one at `modelUrl`. */
+  /**
+   * Give the agent a home of its own under `root` whose only model is the one at `modelUrl`, and where the user
+   * wants to be asked before every shell command and before nothing else.
+   */
   useHome(root: string, modelUrl: string): Promise<void>;
   model: AgentModelRoute;
   otherModel: AgentModelRoute;
   contextWindow: number;
   shellTool: string;
+  /** What the model reads after a refusal, for an agent that words it itself. */
+  refusal?: RegExp;
   /** Orders for the fake model, see `startFakeModel`. */
   shell(command: string): string;
   read(path: string): string;
@@ -48,7 +53,7 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
     const options = (prompt: string, extra: Partial<AgentRunOptions> = {}): AgentRunOptions => ({
       runId: prompt, runtimeKey: 'scope', prompt, cwd: join(root, 'a'), sessionId: undefined,
       ...agent.model, images: undefined, stopGraceMs: undefined,
-      onApprovalRequest: async ({ risk }) => ({ outcome: risk === 'low' ? 'allowed-once' : 'rejected' }), ...extra,
+      onApprovalRequest: async () => ({ outcome: 'rejected' }), ...extra,
     });
 
     beforeAll(async () => {
@@ -109,33 +114,35 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
       expect(events.at(-1)).toMatchObject({ type: 'error', resumeRejected: true });
     }, 20_000);
 
-    it('asks before a command and follows the answer', async () => {
+    it('asks where the user configured it to ask, and follows the answer', async () => {
       const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>()
         .mockResolvedValueOnce({ outcome: 'allowed-once' })
-        .mockResolvedValueOnce({ outcome: 'rejected', denial: { layer: 'plan-gate', reason: 'no ZEBRA plan', toChange: 'ask' } });
+        .mockResolvedValueOnce({ outcome: 'rejected', denial: 'no ZEBRA today' });
       const order = agent.shell('echo from-shell');
       const allowed = await collect(adapter.run(options(order, { onApprovalRequest: ask })));
-      expect(ask.mock.calls[0]![0]).toMatchObject({ toolName: agent.shellTool, risk: 'high' });
+      expect(ask.mock.calls[0]![0]).toMatchObject({ toolName: agent.shellTool });
       expect(JSON.stringify(ask.mock.calls[0]![0].toolInput)).toContain('echo from-shell');
       expect(allowed).toContainEqual({ type: 'tool_result', id: expect.any(String), output: expect.stringContaining('from-shell'), isError: false });
       const rejected = await collect(adapter.run(options(order, { onApprovalRequest: ask })));
       expect(rejected.some((event) => event.type === 'tool_result' && event.output.includes('from-shell'))).toBe(false);
       expect(ask).toHaveBeenCalledTimes(2);
-      expect(model.seen.at(-1)).toContain('no ZEBRA plan');
+      expect(model.seen.at(-1)).toMatch(agent.refusal ?? /no ZEBRA today/u);
     }, 30_000);
 
-    it('says that reading is harmless, obeys a refusal all the same, and does not ask while permissions are bypassed', async () => {
-      const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>()
-        .mockResolvedValueOnce({ outcome: 'allowed-once' }).mockResolvedValue({ outcome: 'rejected' });
+    it('asks about nothing the user lets it do, and about nothing at all while permissions are bypassed', async () => {
+      const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'rejected' }));
       await writeFile(join(root, 'a', 'note.txt'), 'the note');
-      const reads = async (): Promise<boolean> => (await collect(adapter.run(options(agent.read(join(root, 'a', 'note.txt')), { onApprovalRequest: ask }))))
-        .some((event) => event.type === 'tool_result' && event.output.includes('the note'));
-      expect(await reads()).toBe(true);
-      expect(await reads()).toBe(false);
-      expect(ask.mock.calls.map(([{ risk }]) => risk)).toEqual(['low', 'low']);
-      ask.mockClear();
+      const read = await collect(adapter.run(options(agent.read(join(root, 'a', 'note.txt')), { onApprovalRequest: ask })));
+      expect(read.some((event) => event.type === 'tool_result' && event.output.includes('the note'))).toBe(true);
       await collect(adapter.run(options(agent.shell('echo x'), { onApprovalRequest: ask, bypassPermissions: () => true })));
       expect(ask).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('adds nothing to the system prompt but the notes that come with the tools', async () => {
+      await collect(adapter.run(options('hi')));
+      expect(model.systems.at(-1)).toContain('ZEBRA guidance');
+      expect(model.seen.at(-1)).toContain('hi');
+      expect(model.systems.at(-1)).not.toMatch(/approve[sd]? (the|a) plan|request_plan|smallest set of questions/iu);
     }, 30_000);
 
     it('turns a question into choices and hands the answer back', async () => {
@@ -195,7 +202,7 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
       expect(model.systems.some((system) => system.includes('ZEBRA guidance'))).toBe(true);
       expect(onCall).toHaveBeenCalledWith({ path: 'note.txt' }, expect.objectContaining({ sessionId: sessionOf(events) }));
       expect(events.some((event) => event.type === 'tool_result' && event.output.includes('the file arrived'))).toBe(true);
-      expect(ask.mock.calls.every(([{ risk }]) => risk === 'low')).toBe(true);
+      expect(ask).not.toHaveBeenCalled();
     }, 30_000);
 
     it('tells a waiting tool when the user stops the turn', async () => {
@@ -212,14 +219,14 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
 
 
     it('goes on until its subagents are done and lets them ask meanwhile', async () => {
-      const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async ({ risk }) => {
+      const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => {
         // Longer than the turn that started the subagent.
-        if (risk === 'high') await new Promise((resolve) => { setTimeout(resolve, 1_500); });
+        await new Promise((resolve) => { setTimeout(resolve, 1_500); });
         return { outcome: 'allowed-once' };
       });
       const seen = model.seen.length;
       const events = await collect(adapter.run(options(agent.background('echo from-subagent'), { onApprovalRequest: ask })));
-      expect(ask.mock.calls.filter(([{ risk }]) => risk === 'high')).toHaveLength(1);
+      expect(ask).toHaveBeenCalledOnce();
       const later = model.seen.slice(seen);
       expect(later.some((text) => text.includes('from-subagent'))).toBe(true);
       expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });

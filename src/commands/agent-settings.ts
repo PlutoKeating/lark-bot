@@ -1,4 +1,4 @@
-import { renderExecutionModePreamble, renderRolePreamble } from '../bridge/run-flow.js';
+import { renderRolePreamble } from '../bridge/run-flow.js';
 import { renderAgentCommandUsage } from './catalog.js';
 import { consoleSettings } from './console.js';
 import { tryHandleCommand, type CommandContext } from './index.js';
@@ -14,7 +14,6 @@ export async function describeSettings(ctx: CommandContext): Promise<string> {
     `agent: ${ctx.agent.id}`,
     `model: ${settings.model}${ctx.agent.models.get(ctx.scope) === undefined ? ' (default)' : ' (set for this conversation)'}`,
     `permission: ${permission.current}${permission.inherits ? ' (from the global default)' : ''}`,
-    `effort (/mode): ${settings.executionMode}`,
     `role: ${settings.role ?? 'none'}`,
     `directory: ${settings.cwd}`,
     `idle timeout: ${settings.timeoutMinutes === 0 ? 'off' : `${String(settings.timeoutMinutes)} min`}`,
@@ -44,10 +43,7 @@ export async function describeSettings(ctx: CommandContext): Promise<string> {
 /** Prompt text that settings contribute to a turn; a change in the middle of one has to be handed over. */
 export function settingsGuidance(ctx: CommandContext): string[] {
   const role = ctx.roleStore.roleForScope(ctx.scope);
-  return [
-    renderExecutionModePreamble(ctx.executionModes?.get(ctx.scope) ?? 'balanced'),
-    role ? renderRolePreamble(role) : '[Role instructions]\nNo role is set; drop any earlier role instructions.',
-  ];
+  return [role ? renderRolePreamble(role) : '[Role: none]'];
 }
 
 /** Run a command and return its reply instead of posting it; cards, files and other chats still get theirs. */

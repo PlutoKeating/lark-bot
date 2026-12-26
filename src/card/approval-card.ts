@@ -13,6 +13,8 @@ export interface ApprovalCardInput {
   toolInput?: unknown;
   options: readonly ApprovalOption[];
   actionScope?: string;
+  /** The request belongs to a turn, so everything else that turn asks for can be allowed at once. */
+  turn?: boolean;
 }
 
 /** Longer commands continue in the fold, and the card says so. */
@@ -25,7 +27,7 @@ const DIRECTORY_KEYS = ['workdir', 'cwd'];
 export function renderApprovalCard(input: ApprovalCardInput): object {
   const allow = input.options.some(({ kind }) => kind === 'allow_once' || kind === 'allow_always');
   const reject = input.options.some(({ kind }) => kind === 'reject_once' || kind === 'reject_always');
-  const decide = (outcome: 'allow' | 'reject') => ({
+  const decide = (outcome: 'allow' | 'allow-turn' | 'reject') => ({
     cmd: 'approve',
     id: input.id,
     outcome,
@@ -49,6 +51,7 @@ export function renderApprovalCard(input: ApprovalCardInput): object {
         ...reminderLine(input.task, locale),
         ...details(input, locale),
         ...(allow ? [button(zh ? '允许' : 'Allow', decide('allow'), { type: 'primary' })] : []),
+        ...(allow && input.turn ? [button(zh ? '允许，这轮不再问' : 'Allow, and don’t ask again this turn', decide('allow-turn'))] : []),
         ...(reject ? [button(zh ? '拒绝' : 'Reject', decide('reject'))] : []),
         ...(input.actionScope
           ? [button(

@@ -25,14 +25,14 @@ export function buildStartTaskHandler(
     const run = ctx.activeRuns.list(ctx.scope).find((candidate) => candidate.sessionId?.() === sessionId);
     // One task a person asked for must not grow into many that nobody did.
     if (run?.handedOver) {
-      return { ok: false, error: 'This task was itself started from another conversation. Do all of it here, or ask the user.' };
+      return { ok: false, error: 'This task was itself started from another conversation. A task started that way cannot start others.' };
     }
     let project = ctx.workspaces.projectOf(ctx.scope);
     if (task.project !== undefined) {
       const opened = await openProject(task.project, ctx);
       if ('problem' in opened) return { ok: false, error: opened.problem.en };
       if ('choices' in opened) {
-        return { ok: false, error: `Several projects match; ask the user which one: ${opened.choices.map(({ cwd }) => cwd).join(', ')}` };
+        return { ok: false, error: `Several projects match: ${opened.choices.map(({ cwd }) => cwd).join(', ')}` };
       }
       project = opened.project;
     }
@@ -51,7 +51,7 @@ export function buildStartTaskHandler(
     await ctx.startTask(project, { title: task.title, request: task.request, person: ctx.senderId, from: ctx.scope });
     return {
       ok: true,
-      result: `Started in a new thread of the group "${name}". Another agent works on it there and answers there; do not do the task yourself. Tell the user in one line, with this link to the group: ${ctx.projects.linkTo(chatId)}`,
+      result: `Started in a new thread of the group "${name}". Another session works on it there and answers there. Link to the group: ${ctx.projects.linkTo(chatId)}`,
     };
   };
 }

@@ -133,26 +133,24 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     expect(model.seen.some((text) => text.includes('hello there'))).toBe(true);
   }, 30_000);
 
-  it('holds a command until its plan and then the command itself were approved in the chat', async () => {
-    const command = 'CALL shell {"command":"echo made > made.txt && cat made.txt","description":"write"} END';
+  it('asks in the chat what the agent asks, and no more once the rest of the turn is allowed', async () => {
+    const make = (file: string) => `CALL shell {"command":"echo made > ${file}","description":"write"} END`;
     const since = shown.length;
-    await say(command);
+    await say(`${make('one.txt')} THEN ${make('two.txt')}`);
+    const approval = await appears('"cmd":"approve"', since);
+    expect(approval).toContain('one.txt');
+    expect(existsSync(join(root, 'project', 'one.txt'))).toBe(false);
+    await press(approval, (value) => value.cmd === 'approve' && value.outcome === 'allow-turn');
+    await vi.waitFor(() => expect(existsSync(join(root, 'project', 'two.txt'))).toBe(true), { timeout: 15_000 });
     await appears('tok0 tok1 tok2', since);
-    expect(model.seen.at(-1)).toContain('[policy-denial layer=plan-gate]');
-    expect(existsSync(join(root, 'project', 'made.txt'))).toBe(false);
+    expect(new Set(shown.slice(since).join('').match(/approval-[0-9a-f]{32}/gu)).size).toBe(1);
 
     const again = shown.length;
-    await say(`CALL lark_request_plan_approval {"task":"Make a file","summary":"Creates made.txt","plan":"1. write made.txt"} END THEN ${command}`);
-    const card = await appears('"cmd":"plan-submit"', again);
-    expect(card).toContain('Creates made.txt');
-    await press(card, (value) => value.cmd === 'plan-submit' && value.decision === 'approved');
-    const approval = await appears('"cmd":"approve"', again);
-    expect(approval).toContain('made.txt');
-    expect(existsSync(join(root, 'project', 'made.txt'))).toBe(false);
-    await press(approval, (value) => value.cmd === 'approve' && value.outcome === 'allow');
-    await vi.waitFor(() => expect(existsSync(join(root, 'project', 'made.txt'))).toBe(true), { timeout: 15_000 });
+    await say(make('three.txt'));
+    await press(await appears('"cmd":"approve"', again), (value) => value.cmd === 'approve' && value.outcome === 'reject');
     await appears('tok0 tok1 tok2', again);
-  }, 40_000);
+    expect(existsSync(join(root, 'project', 'three.txt'))).toBe(false);
+  }, 60_000);
 
   it('sends a file with a tool of the bridge', async () => {
     const since = shown.length;
@@ -181,13 +179,10 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     const since = shown.length;
     await say('/agent use dsh');
     await appears('DeepSeek Harness', since);
-    await say(`CALL lark_request_plan_approval {"task":"Make another","summary":"Creates second.txt","plan":"1. write it"} END THEN CALL bash {"command":"echo two > second.txt","description":"write"} END`);
-    const plan = await appears('"cmd":"plan-submit"', since);
-    // The new agent knows what was said to the one before, and the rules of the bot.
-    expect(model.systems.at(-1)).toContain('lark_request_plan_approval');
-    expect(model.seen.some((text) => text.includes('the word is heron') && text.includes('Make another'))).toBe(true);
-    await press(plan, (value) => value.cmd === 'plan-submit' && value.decision === 'approved');
+    await say('CALL bash {"command":"echo two > second.txt","description":"Make another"} END');
     const approval = await appears('"cmd":"approve"', since);
+    // The new agent knows what was said to the one before.
+    expect(model.seen.some((text) => text.includes('the word is heron') && text.includes('Make another'))).toBe(true);
     expect(approval).toContain('second.txt');
     await press(approval, (value) => value.cmd === 'approve' && value.outcome === 'allow');
     await vi.waitFor(() => expect(existsSync(join(root, 'project', 'second.txt'))).toBe(true), { timeout: 15_000 });

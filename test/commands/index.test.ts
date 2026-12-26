@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
@@ -31,7 +30,6 @@ import type { PermissionPolicy } from '../../src/bot/permission-policy-store.js'
 import type { PermissionControl } from '../../src/bot/permission-control.js';
 import type { NotificationPreference, NotificationPreferenceStore } from '../../src/bot/notification-preference-store.js';
 import type { ReplyPolicy, ReplyPolicyStore } from '../../src/bot/reply-policy-store.js';
-import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
 import { channelStubs } from '../fixtures/channel.js';
 
 vi.mock('../../src/upgrade/update-check.js', async (importOriginal) => {
@@ -359,7 +357,7 @@ describe('command router', () => {
     await tryHandleCommand('/permission deny', admin);
     expect(permissionPolicies.set).toHaveBeenCalledWith('chat-a', 'deny');
     await tryHandleCommand('/permission', admin);
-    expect(sendMarkdown).toHaveBeenLastCalledWith('chat-a', expect.stringContaining('直接拒绝'), { replyTo: 'msg-1' });
+    expect(sendMarkdown).toHaveBeenLastCalledWith('chat-a', expect.stringContaining('一律拒绝'), { replyTo: 'msg-1' });
 
     await tryHandleCommand('/permission bypass global', regular);
     expect(permissionPolicies.setGlobal).not.toHaveBeenCalled();
@@ -411,14 +409,11 @@ describe('command router', () => {
     const questions = new QuestionRegistry();
     void questions.register('chat-a', { question: 'Continue?', kind: 'text' }, 'session-1');
     const sendCard = vi.fn().mockResolvedValue('status-message');
-    const plans = new PlanApprovalRegistry();
-    void plans.register('chat-a', 'session-1');
     const ctx = makeContext({
       sessions,
       activeRuns,
       approvals,
       questions,
-      plans,
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -434,7 +429,7 @@ describe('command router', () => {
     );
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
     expect(json).toContain('上下文已用 25%');
-    expect(json).toContain('等你处理：1 个审批、1 个提问、1 个计划');
+    expect(json).toContain('等你处理：1 个审批、1 个提问');
     expect(json).not.toMatch(/run-1|session-1/u);
   });
 
@@ -587,12 +582,9 @@ describe('command router', () => {
     }, 'session-b');
     questions.register('chat-a', { kind: 'text', question: 'A?' }, 'session-a');
     questions.register('chat-a', { kind: 'text', question: 'B?' }, 'session-b');
-    const plans = new PlanApprovalRegistry();
-    plans.register('chat-a', 'session-a');
-    plans.register('chat-a', 'session-b');
-    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions, plans }));
+    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions }));
 
-    expect(input.pending).toEqual({ approvals: 1, questions: 1, plans: 1 });
+    expect(input.pending).toEqual({ approvals: 1, questions: 1 });
   });
 
   it('/status shows the directory the way a shell prompt does, with its Git branch', async () => {
@@ -964,43 +956,9 @@ describe('command router', () => {
     expect(call?.[0]).toBe('chat-a');
     const body = call?.[1] as string;
     expect(body).toContain('/model');
-    expect(body).toContain('/mode');
+    expect(body).not.toContain('/mode`');
     expect(body).toContain('/help');
     expect(body).toContain('/open');
-  });
-
-  it('/mode opens a plain-language card and persists a selected mode for the scope', async () => {
-    const modes = new ExecutionModeStore(':memory:');
-    const sendCard = vi.fn().mockResolvedValue('mode-card');
-    const ctx = makeContext({
-      executionModes: modes,
-      senderId: 'ou_user',
-      channel: { ...channelStubs(), sendMarkdown: vi.fn(), sendCard },
-    });
-
-    await tryHandleCommand('/mode', ctx);
-    const card = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(card).toContain('快速');
-    expect(card).toContain('均衡');
-    expect(card).toContain('深入');
-    expect(card).toContain('Quick');
-    expect(card).toContain('Balance');
-    expect(card).toContain('Deep');
-    expect(card).toContain('"cmd":"execution-mode"');
-
-    await tryHandleCommand('/mode deep', ctx);
-    expect(modes.get('chat-a')).toBe('deep');
-    expect(ctx.channel.sendMarkdown).toHaveBeenCalledWith(
-      'chat-a',
-      expect.stringContaining('下一轮'),
-      { replyTo: 'msg-1' },
-    );
-
-    await tryHandleCommand('/effort quick', ctx);
-    expect(modes.get('chat-a')).toBe('quick');
-    expect(ctx.channel.sendMarkdown).toHaveBeenCalledWith(
-      'chat-a', expect.stringContaining('别名'), { replyTo: 'msg-1' },
-    );
   });
 
   it('/version reports a newer npm version with the upgrade hint', async () => {

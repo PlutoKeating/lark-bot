@@ -8,8 +8,6 @@ describe('loadRuntimeEnv', () => {
     expect(env.home.endsWith('.lark-bot')).toBe(true);
     expect(env.tenant).toBe('feishu');
     expect(env.agentCommands).toEqual({});
-    expect(env.planGate).toBe(true);
-    expect(loadRuntimeEnv({ LARK_BOT_PLAN_GATE: 'off' }).planGate).toBe(false);
     expect(env.runTimeoutMs).toBe(300_000);
     expect(env.stopGraceMs).toBe(5_000);
     expect(env.groupNoAt).toBe(false);

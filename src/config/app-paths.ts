@@ -24,7 +24,6 @@ export interface AppPaths {
   notificationPreferencesFile: (profile: string) => string;
   notificationChannelsFile: (profile: string) => string;
   replyPoliciesFile: (profile: string) => string;
-  executionModesFile: (profile: string) => string;
   languagePoliciesFile: (profile: string) => string;
   archivesDir: (profile: string) => string;
   workspacesFile: (profile: string) => string;
@@ -63,7 +62,6 @@ export function resolveAppPaths(root: string = defaultHome()): AppPaths {
     notificationPreferencesFile: (profile) => profilePath(profile, 'notification-preferences.json'),
     notificationChannelsFile: (profile) => profilePath(profile, 'notification-channels.json'),
     replyPoliciesFile: (profile) => profilePath(profile, 'reply-policies.json'),
-    executionModesFile: (profile) => profilePath(profile, 'execution-modes.json'),
     languagePoliciesFile: (profile) => profilePath(profile, 'language-policy.json'),
     archivesDir: (profile) => profilePath(profile, 'archives'),
     workspacesFile: (profile) => profilePath(profile, 'workspaces.json'),

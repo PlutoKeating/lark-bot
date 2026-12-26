@@ -10,9 +10,9 @@ import type { SendOptions } from '../bridge/send-options.js';
 export interface AskPayload {
   sessionId: string;
   /** The task this belongs to, in one line. */
-  task: string;
+  task?: string;
   /** What came up that makes the question necessary. */
-  background: string;
+  background?: string;
   question: string;
   kind?: QuestionKind;
   options?: string[];
@@ -28,7 +28,7 @@ export interface AskHandlerDeps {
   sessions: SessionStore;
   scopeDirectory: ScopeDirectory;
   questions: QuestionRegistry;
-  tasks: Pick<RunningTasks, 'describe'>;
+  tasks: Pick<RunningTasks, 'describe' | 'of'>;
   channel: {
     sendCard(chatId: string, card: object, options?: SendOptions): Promise<string | undefined>;
     updateCard(messageId: string, card: object): Promise<void>;
@@ -57,8 +57,8 @@ export function buildAskHandler(
       payload.kind ?? (payload.options && payload.options.length > 0 ? 'single' : 'text');
     const input: Omit<QuestionCardInput, 'id'> = {
       kind,
-      task: deps.tasks.describe(payload.sessionId, payload.task),
-      background: payload.background,
+      task: payload.task === undefined ? deps.tasks.of(payload.sessionId) : deps.tasks.describe(payload.sessionId, payload.task),
+      ...(payload.background === undefined ? {} : { background: payload.background }),
       question: payload.question,
       ...(payload.options && payload.options.length > 0
         ? { options: payload.options }

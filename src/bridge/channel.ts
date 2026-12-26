@@ -18,7 +18,6 @@ import type { RetentionStore } from '../bot/retention-store.js';
 import type { RoleStore } from '../bot/role-store.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { IsolationStore } from '../bot/isolation-store.js';
-import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import {
   statusCardInputFor,
   tryHandleCommand,
@@ -40,7 +39,6 @@ import type { MessageReactions } from './message-reactions.js';
 import { consoleCard, handleConsoleAction, isConsoleRequest } from '../commands/console.js';
 import { COMMAND_CATALOG } from '../commands/catalog.js';
 import { syncQuickCommands } from '../onboard/quick-commands.js';
-import { EXECUTION_MODE_NAMES } from '../card/execution-mode-card.js';
 import { settleCard, type LocalizedText } from '../card/settled-card.js';
 import { updateProgressText } from '../card/update-card.js';
 import type { SendOptions } from './send-options.js';
@@ -57,7 +55,6 @@ import type { PermissionPolicyStore } from '../bot/permission-policy-store.js';
 import type { NotificationPreference, NotificationPreferenceStore } from '../bot/notification-preference-store.js';
 import type { NotificationChannelStore, OutboundSinkRegistry } from '../notify/sinks/index.js';
 import type { ReplyPolicyStore } from '../bot/reply-policy-store.js';
-import type { ExecutionModeStore } from '../bot/execution-mode-store.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
 import type { SecretRequestRegistry } from '../secret/registry.js';
 import { renderSecretCard } from '../card/secret-card.js';
@@ -104,7 +101,6 @@ export interface StartChannelDeps {
   pending: PendingQueue<QueuedMessage>;
   approvals?: ApprovalRegistry;
   questions?: QuestionRegistry;
-  plans?: PlanApprovalRegistry;
   densityStore?: DensityStore;
   permissionPolicies?: PermissionPolicyStore;
   permissions?: PermissionControl;
@@ -121,7 +117,6 @@ export interface StartChannelDeps {
   /** Route reconnect / crash / heartbeat fault classes to outbound sinks. */
   faultNotifier?: (scope: string, title: { zh: string; en: string }) => Promise<void>;
   replyPolicies?: ReplyPolicyStore;
-  executionModes?: ExecutionModeStore;
   languagePolicies?: LanguagePolicyStore;
   secretRequests?: SecretRequestRegistry;
   channelUpdates?: Pick<ChannelUpdate, 'check' | 'decide'>;
@@ -252,11 +247,11 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
     permissions,
     tenant: deps.tenant,
   });
-  const { approvals, questions, plans, overviewFile } = deps;
+  const { approvals, questions, overviewFile } = deps;
   let overview: ProjectOverview | undefined;
-  const activities = approvals && questions && plans
+  const activities = approvals && questions
     ? new ProjectActivities(
-        { workspaces: deps.workspaces, activeRuns: deps.activeRuns, approvals, questions, plans },
+        { workspaces: deps.workspaces, activeRuns: deps.activeRuns, approvals, questions },
         () => overview?.changed(),
       )
     : undefined;
@@ -332,7 +327,6 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       },
       approvals: deps.approvals,
       questions: deps.questions,
-      ...(deps.plans ? { plans: deps.plans } : {}),
       densityStore: deps.densityStore,
       ...(deps.permissions ? { permissions: deps.permissions } : {}),
       ...(deps.notificationPreferences ? { notificationPreferences: deps.notificationPreferences } : {}),
@@ -342,7 +336,6 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       ...(deps.notificationChannels ? { notificationChannels: deps.notificationChannels } : {}),
       ...(deps.notificationSinks ? { notificationSinks: deps.notificationSinks } : {}),
       ...(deps.replyPolicies ? { replyPolicies: deps.replyPolicies } : {}),
-      ...(deps.executionModes ? { executionModes: deps.executionModes } : {}),
       ...(deps.languagePolicies ? { languagePolicies: deps.languagePolicies } : {}),
       agents: deps.agents,
       agent: deps.agents.forScope(scope),
@@ -501,15 +494,11 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
 
     if (!botSender && msg.rawContentType === 'text') {
       // A waiting task needs this text: it cannot read an inserted message
-      // before its question or plan has been answered.
+      // before its question has been answered.
       const text = msg.content.trim();
       const question = deps.questions?.latestPending(scope);
       if (question && text && !text.startsWith('/')) {
         deps.questions?.resolve(scope, question.id, text);
-        void deps.reactions?.set(msg.messageId, 'Get');
-        return;
-      }
-      if (text && !text.startsWith('/') && !isConsoleRequest(text) && deps.plans?.answerLatest(scope, text)) {
         void deps.reactions?.set(msg.messageId, 'Get');
         return;
       }
@@ -760,8 +749,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
             ...(effectiveIsolation ? { isolationMode: effectiveIsolation } : {}),
             approvals: deps.approvals,
             questions: deps.questions,
-            ...(deps.plans ? { plans: deps.plans } : {}),
-            ...(deps.permissions ? { permissions: deps.permissions } : {}),
+                  ...(deps.permissions ? { permissions: deps.permissions } : {}),
             ...(deps.jobs ? { jobs: deps.jobs } : {}),
             agents: deps.agents,
             agent: deps.agents.forScope(scope),
@@ -802,38 +790,17 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         void deps.activeRuns.interruptRun(scope, value.runId).catch((error: unknown) => log.fail('channel', error, { scope, step: 'stop' }));
         return toast('info', '正在停止', 'Stopping');
       }
-      if (value?.cmd === 'execution-mode' && deps.executionModes) {
-        const mode = value.mode;
-        const actorId = typeof value.actorId === 'string' ? value.actorId : undefined;
-        if (
-          scope !== currentScope ||
-          actorId === undefined ||
-          actorId !== event.operator?.openId ||
-          (mode !== 'quick' && mode !== 'balanced' && mode !== 'deep')
-        ) {
-          return toast('error', '此卡片已失效，请重新发送 /mode', 'This card is stale; send /mode again');
-        }
-        try {
-          await deps.executionModes.set(scope, mode);
-          const name = EXECUTION_MODE_NAMES[mode];
-          void settleCard(channel, event.messageId, {
-            zh: `✅ 任务强度：${name.zh}，下一条消息生效`,
-            en: `✅ Effort: ${name.en}, from the next message`,
-          });
-          return toast('success', `已切换为${name.zh}`, `Switched to ${name.en}`);
-        } catch (error) {
-          log.fail('execution-mode', error, { scope });
-          return toast('error', '执行模式保存失败', 'Failed to save execution mode');
-        }
-      }
       if (value?.cmd === 'approve' && typeof value.id === 'string' && deps.approvals) {
-        const outcome = value.outcome === 'allow' ? 'allowed-once' : 'rejected';
-        const settled = deps.approvals.resolve(scope, value.id, outcome, event.operator.openId);
+        const restOfTurn = value.outcome === 'allow-turn';
+        const allowed = restOfTurn || value.outcome === 'allow';
+        const settled = restOfTurn
+          ? deps.approvals.allowRest(scope, value.id, event.operator.openId)
+          : deps.approvals.resolve(scope, value.id, allowed ? 'allowed-once' : 'rejected', event.operator.openId);
         if (!settled) {
           log.warn('card-action', 'stale', { kind: 'approval', scope, messageId: event.messageId });
           return toast('error', '此审批卡已失效，请使用最新卡片', 'This approval card is stale; use the latest card');
         }
-        const allowed = outcome === 'allowed-once';
+        if (restOfTurn) return toast('success', '已允许，这轮不再问', 'Allowed; no more questions this turn');
         return allowed ? toast('success', '已允许', 'Allowed') : toast('info', '已拒绝', 'Rejected');
       }
       if (value?.cmd === 'question-submit' && typeof value.id === 'string' && deps.questions) {
@@ -854,26 +821,6 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         }
         log.warn('card-action', 'stale', { kind: 'question', scope, messageId: event.messageId });
         return toast('error', '此问答卡已失效，请使用最新卡片', 'This question card is stale; use the latest card');
-      }
-      if (value?.cmd === 'plan-submit' && typeof value.id === 'string' && deps.plans) {
-        const decision = value.decision === 'approved' ? 'approved' : 'revise';
-        const rawFeedback = event.action.formValue?.feedback;
-        const feedback = typeof rawFeedback === 'string' && rawFeedback.trim()
-          ? rawFeedback.trim()
-          : undefined;
-        const settled = deps.plans.resolve(scope, value.id, {
-          decision,
-          ...(feedback ? { feedback } : {}),
-          ...(decision === 'approved' && value.wholeTurn === true ? { wholeTurn: true } : {}),
-        });
-        if (!settled) {
-          log.warn('card-action', 'stale', { kind: 'plan', scope, messageId: event.messageId });
-          return toast('error', '此计划卡已失效，请使用最新卡片', 'This plan card is stale; use the latest card');
-        }
-        const approved = decision === 'approved';
-        return approved
-          ? toast('success', '按计划开始', 'Started')
-          : toast('info', '已要求改计划', 'Changes requested');
       }
       if (value?.cmd === 'model') {
         try {

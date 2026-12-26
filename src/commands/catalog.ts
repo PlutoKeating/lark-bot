@@ -170,12 +170,6 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: [''] },
   },
   {
-    names: ['/mode', '/effort'],
-    area: 'configuration', zh: '`[quick|balanced|deep]` — 下一轮任务强度', en: '`[quick|balanced|deep]` — next-turn execution strength',
-    title: { zh: '任务强度', en: 'Effort' },
-    agent: { direct: [''] },
-  },
-  {
     names: ['/agent'],
     area: 'configuration', zh: '`[use <agent>|reset|default <agent>]` — 换一个 agent 来做，`default` 设默认（管理员）', en: '`[use <agent>|reset|default <agent>]` — let another agent do the work; `default` sets the default (admin)',
     title: { zh: '换 agent', en: 'Agent' },

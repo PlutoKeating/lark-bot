@@ -961,7 +961,7 @@ export class GuardianService {
       model,
       images: undefined,
       stopGraceMs: 5_000,
-      onApprovalRequest: async (request) => request.risk === 'low' ? { outcome: 'allowed-once' } : this.askApproval(scope, msg, { cwd, request: msg.content }, request),
+      onApprovalRequest: async (request) => this.askApproval(scope, msg, { cwd, request: msg.content }, request),
     });
     this.safeRuns.set(scope, {
       stop: () => {
@@ -1044,7 +1044,7 @@ export class GuardianService {
     ]));
   }
 
-  /** Repairing changes files and runs commands; each of them is decided on a card, as in normal operation. */
+  /** What the agent asks for is decided on a card, as in normal operation. */
   private async askApproval(
     scope: string,
     msg: NormalizedMessage,

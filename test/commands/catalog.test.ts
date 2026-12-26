@@ -42,6 +42,6 @@ describe('command catalog', () => {
     expect(rule('/archive list')).toEqual([false, false, false]);
     expect(rule('/archive LIST')).toEqual([true, false, false]);
     expect(rule('/reset')).toEqual([true, false, true]);
-    expect(agentCommand('  /mode\n deep ')?.line).toBe('/mode deep');
+    expect(agentCommand('  /density\n compact ')?.line).toBe('/density compact');
   });
 });

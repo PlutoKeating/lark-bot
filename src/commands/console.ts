@@ -39,7 +39,6 @@ export async function consoleSettings(ctx: CommandContext): Promise<Omit<Console
       global: ctx.permissions?.global() ?? 'ask',
     },
     busyMode: ctx.replyPolicies?.get(ctx.scope).whileBusy ?? 'steer',
-    executionMode: ctx.executionModes?.get(ctx.scope) ?? 'balanced',
     density: ctx.densityStore?.get(ctx.scope) ?? 'standard',
     notifications: ctx.notificationPreferences?.resolve(ctx.scope, ctx.defaultNotificationPreference) ? 'on' : 'off',
     language: ctx.languagePolicies?.get().plain ?? 'bilingual',

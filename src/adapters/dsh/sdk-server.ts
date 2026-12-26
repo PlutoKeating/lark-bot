@@ -228,7 +228,7 @@ export class LarkSdkJsonRpcServer extends HarnessSdkJsonRpcServer {
     return { paused: true };
   }
 
-  private isSubagent(agent: Agent): boolean {
+  isSubagent(agent: Agent): boolean {
     return (agent.session.header.delegationDepth ?? 0) > 0;
   }
 
@@ -284,7 +284,10 @@ export function apply(ctx: Context, config: JsonRpcConfig): void {
   const output = config.output ?? process.stdout;
   const exit = config.exit ?? ((code: number) => process.exit(code));
   const transport = new JsonRpcLineTransport(input, output);
-  answerApprovals(ctx, transport, (agent) => server.isBypassed(agent));
+  answerApprovals(ctx, transport, {
+    isBypassed: (agent) => server.isBypassed(agent),
+    isSubagent: (agent) => server.isSubagent(agent),
+  });
   const server: LarkSdkJsonRpcServer = new LarkSdkJsonRpcServer(ctx, transport, {
     maxTokensAsSuccess: config.maxTokensAsSuccess ?? false,
     startupWaitMs: config.startupWaitMs ?? 0,

@@ -7,7 +7,7 @@ import { writeFileAtomic } from '../../platform/atomic-write.js';
 import { RunActivity } from '../kit/activity.js';
 import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
-import { policyDenialText, toolRisk } from '../../policy/tool-policy.js';
+import { isMemoryServer } from '../kit/memory.js';
 import type {
   AgentAdapter,
   AgentAdapterOptions,
@@ -23,7 +23,7 @@ import type {
   SteerReceipt,
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
-import { MCP_SERVER, startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
+import { startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
 interface Rule {
@@ -31,9 +31,6 @@ interface Rule {
   resource: string;
   effect: 'allow' | 'deny' | 'ask';
 }
-
-/** Every call comes to the bridge, which answers at once where nobody needs to be asked. */
-const ASK_ALWAYS: Rule = { action: '*', resource: '*', effect: 'ask' };
 
 function matches(pattern: string, value: string): boolean {
   const source = pattern.replaceAll(/[.+^${}()|[\]\\]/gu, '\\$&').replaceAll('*', '.*').replaceAll('?', '.');
@@ -58,6 +55,7 @@ interface SessionInfo {
   id: string;
   agent?: string;
   model?: { id: string; providerID: string };
+  permissions?: Rule[];
 }
 
 interface Tokens {
@@ -182,8 +180,8 @@ class Session {
   activity: Activity | undefined;
   model: AgentModelRoute | undefined;
   private opening: Promise<void> | undefined;
-  /** The user's own OpenCode rules, from the first one that limits anything. */
-  private restrictions: readonly Rule[] = [];
+  /** Rules for the memory tools where others read along; the user's own ones apply to everything else. */
+  private memoryRules: readonly Rule[] = [];
 
   constructor(
     readonly id: string,
@@ -210,11 +208,15 @@ class Session {
           location: { directory: this.options.cwd },
         })
       : await this.api<SessionInfo>('GET', this.path);
-    const agents = await this.api<Array<{ id: string; permissions: Rule[] }>>('GET', `/api/agent?${locationQuery(this.options.cwd!)}`);
-    const agent = agents.find(({ id }) => id === info.agent) ?? agents[0];
-    const rules = agent?.permissions ?? [];
-    const first = rules.findIndex(({ effect }) => effect !== 'allow');
-    this.restrictions = first < 0 ? [] : rules.slice(first);
+    const [agents, servers] = await Promise.all([
+      this.api<Array<{ id: string; permissions: Rule[] }>>('GET', `/api/agent?${locationQuery(this.options.cwd!)}`),
+      this.api<Array<{ name: string }>>('GET', `/api/mcp?${locationQuery(this.options.cwd!)}`),
+    ]);
+    const own = (agents.find(({ id }) => id === info.agent) ?? agents[0])?.permissions ?? [];
+    this.memoryRules = servers.filter(({ name }) => isMemoryServer(name))
+      .map(({ name }): Rule => ({ action: `${name}_*`, resource: '*', effect: 'ask' }))
+      // What the user forbids stays forbidden.
+      .filter(({ action }) => own.findLast((rule) => matches(rule.action, action))?.effect !== 'deny');
     await this.adopt(this.id);
     this.model = info.model && { provider: info.model.providerID, model: info.model.id };
   }
@@ -237,22 +239,30 @@ class Session {
     });
   }
 
-  rules(): readonly Rule[] {
-    return this.options.bypassPermissions?.() === true ? ASK_NEVER : [
-      ASK_ALWAYS,
-      // What a configuration allows may be used, but whether to ask first is decided in the chat.
-      ...this.restrictions.map((rule): Rule => rule.effect === 'allow' ? { ...rule, effect: 'ask' } : rule),
-    ];
+  isMemory(action: string): boolean {
+    return this.memoryRules.some((rule) => matches(rule.action, action));
   }
 
-  /** Whether the user's own configuration wants to be asked about this. The last matching rule decides. */
-  wantsQuestion(action: string, resources: readonly string[]): boolean {
-    return resources.some((resource) => this.restrictions.findLast((rule) =>
-      matches(rule.action, action) && matches(rule.resource, resource))?.effect === 'ask');
+  /** Added to what the user configured in OpenCode. */
+  rules(): readonly Rule[] {
+    if (this.options.bypassPermissions?.() === true) return ASK_NEVER;
+    return this.options.shared === true ? this.memoryRules : [];
   }
 
   async applyPermissions(): Promise<void> {
     await this.api('PATCH', this.path, { permissions: this.rules() });
+    await this.applyToSubagents(this.id);
+  }
+
+  /** A subagent got a copy of the rules when it was made, and can be asked to go on long after they changed. */
+  private async applyToSubagents(parent: string): Promise<void> {
+    const children = await this.api<SessionInfo[]>('GET', `/api/session?parentID=${parent}&limit=1000`);
+    await Promise.all(children.map(async ({ id, permissions = [] }) => {
+      const own = permissions.filter((rule) => !(rule.action === '*' && rule.effect === 'allow')
+        && !this.memoryRules.some(({ action }) => action === rule.action));
+      await this.api('PATCH', `/api/session/${id}`, { permissions: [...this.rules(), ...own] });
+      await this.applyToSubagents(id);
+    }));
   }
 
   async selectModel(route: AgentModelRoute): Promise<boolean> {
@@ -656,7 +666,6 @@ export class OpenCodeAdapter implements AgentAdapter {
       const toolName = String(data.action);
       const resources = data.resources as string[];
       const toolInput = metadata?.input ?? resources.join('\n');
-      const risk = toolRisk({ name: toolName, arguments: toolInput, mcpServer: await this.mcpServerOf(toolName, session) });
       const decision = session.options.bypassPermissions?.() === true ? { outcome: 'allowed-once' as const } : await session.options.onApprovalRequest?.({
         id,
         ...(source === undefined ? {} : { callId: source.id }),
@@ -664,7 +673,7 @@ export class OpenCodeAdapter implements AgentAdapter {
         toolName,
         reason: typeof data.message === 'string' ? data.message : undefined,
         toolInput,
-        ...(risk === undefined || (risk !== 'high' && session.wantsQuestion(toolName, resources)) ? {} : { risk }),
+        ...(session.isMemory(toolName) ? { personal: true as const } : {}),
         signal,
         options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
@@ -673,17 +682,9 @@ export class OpenCodeAdapter implements AgentAdapter {
       });
       await this.api('POST', `/api/session/${String(data.sessionID)}/permission/${id}/reply`, {
         decision: decision?.outcome === 'allowed-once' ? 'once' : 'reject',
-        ...(decision?.denial === undefined ? {} : { message: policyDenialText(decision.denial) }),
+        ...(decision?.denial === undefined ? {} : { message: decision.denial }),
       });
     });
-  }
-
-  /** OpenCode names the tools of an MCP server after the server, so the longest name that fits is the one. */
-  private async mcpServerOf(toolName: string, session: Session): Promise<string | undefined> {
-    const servers = await this.api<Array<{ name: string }>>('GET', `/api/mcp?${locationQuery(session.options.cwd!)}`);
-    return servers.map(({ name }) => name)
-      .filter((name) => name !== MCP_SERVER && toolName.startsWith(`${name.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')}_`))
-      .sort((a, b) => b.length - a.length)[0];
   }
 
   private async askForm(session: Session, form: Form): Promise<void> {

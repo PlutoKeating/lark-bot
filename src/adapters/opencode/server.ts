@@ -32,15 +32,9 @@ export const MCP_SERVER = 'lark';
 /** A person may take hours to answer a question or approve a change. */
 const MCP_CALL_TIMEOUT_MS = 24 * 60 * 60_000;
 
-/**
- * Permissions are decided in the chat. A plugin such as Ultra Code's can approve on its own what should be asked;
- * this makes OpenCode ask all the same.
- */
-const POLICIES = [{ action: 'experimental.tool.auto', resource: '*', effect: 'deny' }];
-
 /** Added on top of the user's own configuration for this process only; no file changes. */
 function configContent({ mcp, config }: OpenCodeServerOptions): string {
-  return JSON.stringify({ ...config, policies: POLICIES, ...(mcp === undefined ? {} : {
+  return JSON.stringify({ ...config, ...(mcp === undefined ? {} : {
     mcp: {
       servers: {
         [MCP_SERVER]: {

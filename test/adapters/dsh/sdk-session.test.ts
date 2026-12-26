@@ -576,16 +576,16 @@ describe('SdkRuntime tools', () => {
 });
 
 describe('SdkRuntime approvals and questions', () => {
-  it('hands a tool call on with its risk and its arguments, and the answer back with the reason', async () => {
+  it('hands a tool call on with its arguments, and the answer back with the reason', async () => {
     const context = setup();
-    const decision = { outcome: 'rejected', denial: { layer: 'plan-gate', reason: 'r', toChange: 'c' } } as const;
+    const decision = { outcome: 'rejected', denial: 'not allowed' } as const;
     const onApprovalRequest = vi.fn().mockResolvedValue(decision);
     const run = await running(context, { onApprovalRequest });
     expect(await context.client.ask(LARK_APPROVAL, {
-      sessionId: 's1', toolName: 'bash', callId: 'call-1', toolInput: { command: 'rm x' }, risk: 'high',
+      sessionId: 's1', toolName: 'bash', callId: 'call-1', toolInput: { command: 'rm x' }, personal: true,
     })).toEqual(decision);
     expect(onApprovalRequest).toHaveBeenCalledWith(expect.objectContaining({
-      sessionId: 's1', toolName: 'bash', callId: 'call-1', toolInput: { command: 'rm x' }, risk: 'high',
+      sessionId: 's1', toolName: 'bash', callId: 'call-1', toolInput: { command: 'rm x' }, personal: true,
     }));
     await run.stop();
   });

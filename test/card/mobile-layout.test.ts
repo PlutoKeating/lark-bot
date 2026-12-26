@@ -3,11 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { CONSOLE_PAGES, renderConsoleCard } from '../../src/card/console-card.js';
 import { renderApprovalCard } from '../../src/card/approval-card.js';
 import { modelChoices, renderModelCard, renderModelPicker } from '../../src/card/model-card.js';
-import { renderPlanApprovalCard } from '../../src/card/plan-approval-card.js';
 import { renderSecretCard } from '../../src/card/secret-card.js';
 import { renderConfigureCard } from '../../src/card/configure-card.js';
 import { agentCommand } from '../../src/commands/catalog.js';
-import { renderExecutionModeCard } from '../../src/card/execution-mode-card.js';
 import { renderProcessCard } from '../../src/card/process-card.js';
 import { renderQuestionCard } from '../../src/card/question-card.js';
 import { renderProjectChoiceCard, renderProjectOpenedCard, renderProjectWelcomeCard } from '../../src/card/project-card.js';
@@ -33,7 +31,7 @@ const cards: Record<string, object> = {
       all: [{ id: 'a', name: 'Agent A', homepage: 'https://example.test', ok: true }, { id: 'b', name: 'Agent B', homepage: 'https://example.test', ok: false }],
       current: 'a', inherits: false, default: 'a',
     },
-    permission: { current: 'allow', inherits: false, global: 'ask' }, busyMode: 'steer', executionMode: 'balanced',
+    permission: { current: 'allow', inherits: false, global: 'ask' }, busyMode: 'steer',
     density: 'standard', notifications: 'off', language: 'zh', isolation: 'topic', concurrency: 6, timeoutMinutes: 5,
     projects: [{ name: 'web', cwd: '/web' }], roles: [{ id: 'r', name: 'R' }], role: 'R',
   })]))),
@@ -50,11 +48,9 @@ const cards: Record<string, object> = {
     renderQuestionCard({ task, id: 'q', kind, question: 'Which?', options: Array.from({ length: count }, (_, index) => `o${index}`) }),
   ]))),
   configure: renderConfigureCard({
-    task, id: 'c', scope: 'oc', description: 'why', commands: [agentCommand('/permission bypass')!, agentCommand('/mode deep')!],
+    task, id: 'c', scope: 'oc', description: 'why', commands: [agentCommand('/permission bypass')!, agentCommand('/density detailed')!],
   }),
-  mode: renderExecutionModeCard({ scope: 'oc', actorId: 'ou', current: 'deep' }),
   update: renderUpdateCard({ scope: 'oc', actorId: 'ou', offerId: 'o', current: '1.0.0', latest: '1.1.0' }),
-  plan: renderPlanApprovalCard({ task, summary: 's', id: 'p', actionScope: 'oc' }),
   secret: renderSecretCard({ id: 's', scope: 'oc', ownerId: 'ou', createdAt: 1 }),
   models: renderModelCard({ agent: { id: 'a', name: 'A' }, listing: { providers: [provider('a', 90), provider('b', 1)] }, current: { provider: 'a', model: 'model-1' }, standard: undefined }),
   'no models': renderModelCard({ agent: { id: 'a', name: 'A' }, listing: { providers: [] }, current: undefined, standard: undefined }),
@@ -63,7 +59,7 @@ const cards: Record<string, object> = {
   'many models found': renderModelPicker('a', modelChoices({ providers: [provider('a', 90)] }), 'use', true),
   status: renderStatusCard({
     scope: 'oc', isolation: 'p2p', directory: '/app', model: 'm', running: 0, queued: 0,
-    pending: { approvals: 1, questions: 0, plans: 0 }, permission: 'allow',
+    pending: { approvals: 1, questions: 0 }, permission: 'allow',
   }),
 };
 
