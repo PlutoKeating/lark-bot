@@ -324,7 +324,7 @@ interface Connection {
 export class OpenCodeAdapter implements AgentAdapter {
   private readonly command: string;
   /** For the commands of a session, whatever the server itself was started with. */
-  private readonly environment = agentEnvironment();
+  private readonly environment: NodeJS.ProcessEnv;
   private readonly sessions = new Map<string, Session>();
   private readonly parents = new Map<string, string>();
   /** Requests a person is looking at, so that a reconnect does not ask twice. */
@@ -341,8 +341,10 @@ export class OpenCodeAdapter implements AgentAdapter {
   constructor(
     private readonly options: AgentAdapterOptions,
     private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
+    extraEnv: Readonly<Record<string, string>> = {},
   ) {
     this.command = options.command ?? 'opencode';
+    this.environment = { ...agentEnvironment(), ...extraEnv };
   }
 
   newSessionId(): string {

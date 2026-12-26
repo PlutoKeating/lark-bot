@@ -147,6 +147,16 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
       expect(model.systems.at(-1)).not.toMatch(/approve[sd]? (the|a) plan|request_plan|smallest set of questions/iu);
     }, 30_000);
 
+    it('tells a memory of its owner to stay quiet where others read along, and only there', async () => {
+      const print = agent.shell('printenv GLEANIT_MANAGED_RUN || echo nobody');
+      const seen = async (shared: boolean): Promise<string> => {
+        const events = await collect(adapter.run(options(print, { shared, bypassPermissions: () => true })));
+        return events.map((event) => event.type === 'tool_result' ? event.output : '').join('');
+      };
+      expect(await seen(true)).toContain('hailit-shared');
+      expect(await seen(false)).toContain('nobody');
+    }, 60_000);
+
     it('turns a question into choices and hands the answer back', async () => {
       const onUserQuestion = vi.fn<NonNullable<AgentRunOptions['onUserQuestion']>>(async ({ questions }) =>
         [{ id: questions[0]!.id, selected: ['B'] }]);
