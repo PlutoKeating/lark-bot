@@ -21,6 +21,8 @@ export interface AgentUnderTest {
   otherModel: AgentModelRoute;
   contextWindow: number;
   shellTool: string;
+  /** How the model itself calls that tool, where cards use another name for it. */
+  modelShell?: { shellTool: string; shellArgument?: string };
   /** What the model reads after a refusal, for an agent that words it itself. */
   refusal?: RegExp;
   /** Orders for the fake model, see `startFakeModel`. */
@@ -59,7 +61,7 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
     beforeAll(async () => {
       root = await mkdtemp(join(tmpdir(), 'lark-bot-contract-'));
       vi.stubEnv('LARK_BOT_APP_SECRET', 'secret-of-the-bot');
-      model = await startFakeModel({ shellTool: agent.shellTool });
+      model = await startFakeModel(agent.modelShell ?? { shellTool: agent.shellTool });
       tools = new ToolServer({
         instructions: 'ZEBRA guidance',
         sessionOf: (meta) => adapter.toolCallSession(meta),
@@ -148,7 +150,7 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
     it('turns a question into choices and hands the answer back', async () => {
       const onUserQuestion = vi.fn<NonNullable<AgentRunOptions['onUserQuestion']>>(async ({ questions }) =>
         [{ id: questions[0]!.id, selected: ['B'] }]);
-      const events = await collect(adapter.run(options(
+      await collect(adapter.run(options(
         agent.question('Which one?', [['A', 'first'], ['B', 'second']]),
         { onUserQuestion },
       )));
@@ -156,7 +158,7 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
         question: expect.stringContaining('Which one?'), multiSelect: false,
         options: [{ label: 'A', description: 'first' }, { label: 'B', description: 'second' }],
       });
-      expect(events.some((event) => event.type === 'tool_result' && event.output.includes('B'))).toBe(true);
+      expect(model.seen.at(-1)).toMatch(/\bB\b/u);
     }, 30_000);
 
     it('delivers a message between two steps of a running turn', async () => {
@@ -198,7 +200,8 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
       });
       onTool = onCall;
       const events = await collect(adapter.run(options(agent.bridgeTool('send_file', { path: 'note.txt' }), { onApprovalRequest: ask })));
-      expect(model.offered.at(-1)).toContain(agent.bridgeToolName('send_file'));
+      // Some agents name a tool first and describe it when the model looks for it.
+      expect([...model.offered.at(-1)!, ...model.systems].some((text) => text.includes(agent.bridgeToolName('send_file')))).toBe(true);
       expect(model.systems.some((system) => system.includes('ZEBRA guidance'))).toBe(true);
       expect(onCall).toHaveBeenCalledWith({ path: 'note.txt' }, expect.objectContaining({ sessionId: sessionOf(events) }));
       expect(events.some((event) => event.type === 'tool_result' && event.output.includes('the file arrived'))).toBe(true);
