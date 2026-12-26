@@ -101,7 +101,7 @@ describe('ServiceManager', () => {
       expect(controller.calls).toContain('install:default');
       expect(controller.lastSpec).toMatchObject({
         nodePath: process.execPath,
-        cliJsPath: join(root, 'hailit', 'dist', 'cli.js'),
+        cliJsPath: join(root, 'lark-bot', 'dist', 'cli.js'),
         envFile: join(root, 'service', 'default.env'),
       });
       const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');

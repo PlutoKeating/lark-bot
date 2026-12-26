@@ -76,6 +76,18 @@ describe('guardian service units', () => {
     expect(state.profile).toBe('work');
   });
 
+  it('goes on watching its bot when it is installed again without naming one', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'guardian-install-again-'));
+    tempDirs.push(dir);
+    const env = loadRuntimeEnv({ LARK_BOT_HOME: dir });
+    const watched = async () => (await loadGuardianState(guardianStatePath(dir), newGuardianState())).profile;
+    await installGuardian({ env, profile: 'work', rootOverride: dir, dryRun: true });
+    await installGuardian({ env, rootOverride: dir, dryRun: true });
+    expect(await watched()).toBe('work');
+    await installGuardian({ env, profile: 'other', rootOverride: dir, dryRun: true });
+    expect(await watched()).toBe('other');
+  });
+
   it('prefers the installed package for the service CLI entry', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'guardian-install-entry-'));
     tempDirs.push(dir);

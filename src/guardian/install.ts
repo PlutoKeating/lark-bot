@@ -179,11 +179,11 @@ export async function installGuardian(
 ): Promise<InstallResult> {
   const messages: string[] = [];
   const root = options.rootOverride ?? homedir();
-  const profile = options.profile ?? options.env.guardianProfile;
   const paths = resolveAppPaths(options.env.home);
   const stateFile = guardianStatePath(paths.root);
-  const existing = await loadGuardianState(stateFile, newGuardianState(profile));
-  const state: GuardianState = { ...existing, profile };
+  const existing = await loadGuardianState(stateFile, newGuardianState(options.env.guardianProfile));
+  // Installed again, as an update does, it goes on watching the bot it was set up for.
+  const state: GuardianState = { ...existing, profile: options.profile ?? existing.profile };
   await saveGuardianState(stateFile, state);
   messages.push(`守护状态已写入 ${stateFile}（profile=${state.profile}）`);
 

@@ -19,6 +19,7 @@
 import { BotFleetStore } from '../../bot/fleet-store.js';
 import { resolveAppPaths, type AppPaths } from '../../config/app-paths.js';
 import { loadRuntimeEnv } from '../../config/env.js';
+import { guardianStatePath, loadGuardianState, newGuardianState } from '../../guardian/state.js';
 import { installGuardian, resolveGuardianCliEntry, uninstallGuardian } from '../../guardian/install.js';
 import { PACKAGE_NAME } from '../../platform/own-package.js';
 import { installApp, installedVersion, packageSpec } from '../../upgrade/app-install.js';
@@ -204,7 +205,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
   const source = options.env ?? process.env;
   const env = loadRuntimeEnv(source);
   const paths = resolveAppPaths(env.home);
-  const profile = options.profile ?? 'default';
+  const profile = options.profile ?? (await loadGuardianState(guardianStatePath(paths.root), newGuardianState())).profile;
   const stateFile = upgradeStatePath(paths.root);
   const confirm = options.confirmFn ?? defaultConfirm;
   const fleet = new BotFleetStore(paths.fleetFile);

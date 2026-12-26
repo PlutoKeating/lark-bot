@@ -30,6 +30,8 @@ describe('what the startup entries run', () => {
     await rm(paths.appDir, { recursive: true });
     await install(paths.appDir, 'lark-bot');
     expect(await start(entry)).toBe('lark-bot start --profile work\n');
+    // The guardian of 0.2 looks for exactly this in the path.
+    expect(entry.replaceAll('\\', '/')).toMatch(/\/lark-bot\/(?:.*\/)?dist\/cli\.js$/u);
     expect(matchProfileProcess(`node ${entry.replaceAll(' ', '\\ ')} start --profile work`, 'work')).toBe(true);
   });
 

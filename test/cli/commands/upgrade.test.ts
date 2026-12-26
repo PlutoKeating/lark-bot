@@ -239,6 +239,24 @@ describe('lark-bot upgrade', () => {
     expect((await loadUpgradeState(harness.stateFile))?.lastUpgrade.pendingRestart).toBe(false);
   });
 
+  it('goes back for the bot that the guardian watches when none is named', async () => {
+    const harness = makeHarness();
+    harness.larkHome = await makeHome();
+    harness.guardianRoot = await makeHome();
+    harness.stateFile = join(harness.larkHome, 'upgrade-state.json');
+    await installFakePackage(harness.larkHome, '0.12.0');
+    await installFakeGuardian(harness.guardianRoot);
+    await writeFile(join(harness.larkHome, 'guardian.json'), JSON.stringify({ schemaVersion: 1, profile: 'work' }));
+    await writeFile(harness.stateFile, JSON.stringify({
+      schemaVersion: 1,
+      lastUpgrade: { at: '2026-08-15T23:00:00.000Z', fromVersion: '0.10.2', toVersion: '0.12.0', profile: 'work', packageSpec: 'hailit@0.12.0', guardianInstalled: true, pendingRestart: false },
+    }));
+    harness.install.mockImplementation(async () => installFakePackage(harness.larkHome, '0.10.2'));
+    await runWith(harness, { yes: true, rollback: true });
+    expect(harness.runDoctor).toHaveBeenCalledWith(expect.objectContaining({ profile: 'work' }));
+    expect((await loadUpgradeState(harness.stateFile))?.lastUpgrade).toMatchObject({ profile: 'work', toVersion: '0.10.2' });
+  });
+
   it('finishes an update whose package the worker already replaced', async () => {
     const harness = makeHarness();
     harness.larkHome = await makeHome();

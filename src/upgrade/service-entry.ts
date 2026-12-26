@@ -7,10 +7,10 @@ import { FORMER_PACKAGE_NAME, PACKAGE_NAME } from '../platform/own-package.js';
 /**
  * What the startup entries of the system run. It stays where it is while updates replace the installed package, so it
  * finds a package from before the rename after going back to one, and the copy that was put aside when the computer
- * went off in the middle of a swap.
+ * went off in the middle of a swap. The path carries the former name, by which the guardian of 0.2 knows the bot.
  */
 export function serviceEntry(paths: AppPaths): string {
-  return join(paths.root, PACKAGE_NAME, 'dist', 'cli.js');
+  return join(paths.root, FORMER_PACKAGE_NAME, 'dist', 'cli.js');
 }
 
 const ENTRY = `// Starts the installed copy of HailIt, which updates replace as a whole.
@@ -37,7 +37,7 @@ await main();
 export async function placeServiceEntry(paths: AppPaths): Promise<string> {
   const file = serviceEntry(paths);
   await mkdir(dirname(file), { recursive: true });
-  await writeFileAtomic(join(paths.root, PACKAGE_NAME, 'package.json'), '{"type":"module"}\n');
+  await writeFileAtomic(join(paths.root, FORMER_PACKAGE_NAME, 'package.json'), '{"type":"module"}\n');
   await writeFileAtomic(file, ENTRY);
   return file;
 }
