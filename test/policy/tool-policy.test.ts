@@ -35,9 +35,13 @@ describe('the risk of a tool call', () => {
     expect(bash({ command: 'git log --oneline --no-merges' })).toBe('low');
   });
 
-  it('leaves the tools of an MCP server to a person, without a plan', () => {
-    expect(toolRisk({ name: 'github_create_issue', arguments: {}, external: true })).toBeUndefined();
-    expect(toolRisk({ name: 'files_delete_file', arguments: {}, external: true })).toBe('high');
+  it('leaves the tools of an MCP server to a person, without a plan, except the memory of the agent', () => {
+    const risk = (mcpServer: string, name: string) => toolRisk({ name, arguments: {}, mcpServer });
+    expect(risk('github', 'github_create_issue')).toBeUndefined();
+    expect(risk('github', 'gleanit_recall')).toBeUndefined();
+    expect(risk('files', 'files_delete_file')).toBe('high');
+    expect(risk('files', 'mcp__files__deleteFile')).toBe('high');
+    expect(risk('gleanit', 'mcp__gleanit__recall')).toBe('low');
   });
 
   it('is high for file-content readers and external path discovery', () => {

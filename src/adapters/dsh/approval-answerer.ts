@@ -40,7 +40,7 @@ export function answerApprovals(ctx: Context, transport: JsonRpcLineTransport, i
   ctx.on('tools/pre-execute', async (execution, next) => {
     const { agent, name, callId, signal } = execution;
     if (agent === undefined || isBypassed(agent)) return next();
-    const risk = toolRisk({ ...execution, external: name.startsWith('mcp__') });
+    const risk = toolRisk({ ...execution, mcpServer: /^mcp__(.+?)__/u.exec(name)?.[1] });
     const { outcome, denial } = await ask(
       { sessionId: String(agent.session.id), toolName: name, callId: String(callId), toolInput: execution.arguments, ...(risk === undefined ? {} : { risk }) },
       signal,

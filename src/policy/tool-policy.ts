@@ -6,9 +6,12 @@ export interface PlanPolicyExecution {
   agent?: object;
   /** How the agent itself presents the call, where it says so. */
   definition?: { presentCall?(args: unknown): unknown };
-  /** Offered by an MCP server people connected. Its name does not tell whether the call changes something. */
-  external?: boolean;
+  /** The MCP server that offers the tool. The name of such a tool does not tell whether the call changes something. */
+  mcpServer?: string | undefined;
 }
+
+/** GleanIt is the agent's own memory: it recalls and remembers without asking a person each time. */
+const TRUSTED_MCP_SERVERS = new Set(['gleanit']);
 
 const READ_ONLY_SHELL_TOOLS = new Set(['bash', 'shell']);
 const READ_ONLY_COMMANDS = new Set([
@@ -65,7 +68,7 @@ export function renderToolPolicyPersona(): string[] {
 export function isHighRiskTool(execution: PlanPolicyExecution): boolean {
   if (execution.name === 'lark_request_plan_approval') return false;
   if (execution.name === 'run_code') return true;
-  const normalized = execution.name.toLowerCase().replaceAll('-', '_');
+  const normalized = execution.name.replaceAll(/([a-z0-9])([A-Z])/gu, '$1_$2').toLowerCase().replaceAll('-', '_');
   if (READ_ONLY_SHELL_TOOLS.has(normalized)) {
     return !isSimpleReadOnlyShellCommand(execution.arguments);
   }
@@ -87,7 +90,7 @@ export function isHighRiskTool(execution: PlanPolicyExecution): boolean {
  */
 export function toolRisk(execution: PlanPolicyExecution): 'low' | 'high' | undefined {
   if (isHighRiskTool(execution)) return 'high';
-  return execution.external ? undefined : 'low';
+  return execution.mcpServer === undefined || TRUSTED_MCP_SERVERS.has(execution.mcpServer) ? 'low' : undefined;
 }
 
 function isSimpleReadOnlyShellCommand(rawArguments: unknown): boolean {

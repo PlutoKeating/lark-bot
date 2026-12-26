@@ -655,7 +655,7 @@ export class OpenCodeAdapter implements AgentAdapter {
       const toolName = String(data.action);
       const resources = data.resources as string[];
       const toolInput = metadata?.input ?? resources.join('\n');
-      const risk = toolRisk({ name: toolName, arguments: toolInput, external: await this.isExternal(toolName, session) });
+      const risk = toolRisk({ name: toolName, arguments: toolInput, mcpServer: await this.mcpServerOf(toolName, session) });
       const decision = session.options.bypassPermissions?.() === true ? { outcome: 'allowed-once' as const } : await session.options.onApprovalRequest?.({
         id,
         ...(source === undefined ? {} : { callId: source.id }),
@@ -677,10 +677,12 @@ export class OpenCodeAdapter implements AgentAdapter {
     });
   }
 
-  /** OpenCode names the tools of an MCP server after the server. */
-  private async isExternal(toolName: string, session: Session): Promise<boolean> {
+  /** OpenCode names the tools of an MCP server after the server, so the longest name that fits is the one. */
+  private async mcpServerOf(toolName: string, session: Session): Promise<string | undefined> {
     const servers = await this.api<Array<{ name: string }>>('GET', `/api/mcp?${locationQuery(session.options.cwd!)}`);
-    return servers.some(({ name }) => name !== MCP_SERVER && toolName.startsWith(`${name.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')}_`));
+    return servers.map(({ name }) => name)
+      .filter((name) => name !== MCP_SERVER && toolName.startsWith(`${name.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')}_`))
+      .sort((a, b) => b.length - a.length)[0];
   }
 
   private async askForm(session: Session, form: Form): Promise<void> {
