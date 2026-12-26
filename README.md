@@ -1,3 +1,7 @@
+> **已归档，不再维护。** HailIt 现在在 [Project.HailIt](https://github.com/PlutoKeating-Causally/Project.HailIt)。
+>
+> **Archived, not maintained.** HailIt now lives at [Project.HailIt](https://github.com/PlutoKeating-Causally/Project.HailIt).
+
 <img src="assets/hailit.png" width="120" alt="HailIt">
 
 # HailIt
