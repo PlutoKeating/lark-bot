@@ -1,6 +1,6 @@
 // Whether words ask for money to be spent. JellIt looks before it hands anything over and hands nothing of the kind, but it
 // cannot look at words that are sealed already, so they are looked at once more where they are opened. Everything below is
-// JellIt's own list, copied from its commit d9d5dea; change it there first (test/jellit/pays.test.ts).
+// JellIt's own list; change it there first. The test knows its fingerprint (test/jellit/pays.test.ts).
 
 /** Traditional characters of the words below, each followed by its simplified one. */
 const PLAIN = new Map('買买購购錢钱繳缴費费賬账帳账貸贷機机訂订車车單单銀银還还轉转匯汇給给儲储發发紅红續续員员門门電电話话網网學学業业罰罚稅税館馆場场飛飞禮礼報报險险塊块萬万幣币開开閱阅號号價价務务賠赔墊垫請请飯饭租租僱雇雇雇餘余額额債债約约條条協协議议頁页記记錄录統统計计調调試试碼码規规則则說说證证遞递預预掛挂東东唄呗'

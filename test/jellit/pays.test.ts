@@ -22,7 +22,7 @@ describe('what costs money', () => {
 
   it('is the list of JellIt, unchanged', async () => {
     const ours = await readFile(new URL('../../src/jellit/pays.ts', import.meta.url), 'utf8');
-    // The same part of the list in JellIt at d9d5dea.
+    // The fingerprint of the same part of the list in JellIt.
     expect(createHash('sha256').update(ours.slice(ours.indexOf('/** Traditional characters'))).digest('hex'))
       .toBe('3f40c8f6457f5dd76d505d1874ea39fad6ddfd98e5d108935e8f820348aee051');
   });

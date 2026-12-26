@@ -81,6 +81,7 @@ export class Seal {
 
   /** Undefined for anything the other side did not make for this place. */
   open(direction: Direction, { id, box }: Envelope): unknown {
+    if (typeof box !== 'string') return undefined;
     const data = Buffer.from(box, 'base64url');
     if (data.length <= NONCE + TAG) return undefined;
     const decipher = createDecipheriv('aes-256-gcm', this.keys[direction], data.subarray(0, NONCE), { authTagLength: TAG })

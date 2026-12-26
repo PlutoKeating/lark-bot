@@ -32,5 +32,6 @@ describe('Seal', () => {
     expect(seal.open('to-jellit', { ...envelope, id: 'other' })).toBeUndefined();
     expect(new Seal('other_channel_0000', vector.jellitPrivate, vector.hailitPublic, secret).open('to-jellit', envelope)).toBeUndefined();
     expect(new Seal(channel, vector.jellitPrivate, vector.hailitPublic, vector.token).open('to-jellit', envelope)).toBeUndefined();
+    for (const box of [undefined, null, 7, {}, '']) expect(seal.open('to-jellit', { id: 'x', box } as never)).toBeUndefined();
   });
 });
