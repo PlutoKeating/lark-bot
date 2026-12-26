@@ -38,7 +38,6 @@ const LABELS: Record<State, { zh: string; en: string; type: string }> = {
 type Request = (options: { method: string; url: string; params: object; data: object }) => Promise<{ data?: { failed_cards?: unknown[] } }>;
 
 export interface NudgedRun {
-  scope: string;
   chatId: string;
   /** Who is told: the people whose messages the run works on. */
   people: () => Iterable<string>;
@@ -69,7 +68,7 @@ export class StepNudges {
   watch(run: NudgedRun): RunNudges {
     return new RunNudges(
       run.waiting,
-      () => Date.now() >= this.pausedUntil && this.deps.wanted.get(run.scope),
+      () => Date.now() >= this.pausedUntil,
       this.deps.locale,
       (change) => this.show(run, change),
     );
@@ -87,7 +86,7 @@ export class StepNudges {
     const update_fields = [TITLE, PREVIEW, STATUS_LABEL, SHOWN_TIME, SORT_TIME, ...(felt ? [NOTIFY] : [])];
     try {
       for (const user_id of run.people()) {
-        if (!user_id) continue;
+        if (!user_id || !this.deps.wanted.get(user_id)) continue;
         const biz_id = `steps-${createHash('sha256').update(`${run.chatId}\n${user_id}`).digest('hex').slice(0, 32)}`;
         const app_feed_card = { biz_id, ...content };
         const { data } = await this.send('PUT', '/batch', { feed_cards: [{ user_id, app_feed_card, update_fields }] });
@@ -124,7 +123,7 @@ export class RunNudges {
 
   constructor(
     private readonly waiting: () => boolean,
-    private readonly wanted: () => boolean,
+    private readonly possible: () => boolean,
     private readonly locale: () => CardLocale,
     private readonly show: (change: Change) => Promise<void>,
   ) {}
@@ -162,7 +161,7 @@ export class RunNudges {
   }
 
   private change(change: Change): void {
-    if (!this.wanted()) return;
+    if (!this.possible()) return;
     this.shown = change;
     this.work = this.work.then(() => this.show(change));
   }

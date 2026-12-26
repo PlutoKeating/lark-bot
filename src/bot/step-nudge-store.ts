@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { writeFileAtomic } from '../platform/atomic-write.js';
 
-/** Conversations in which nobody wants to feel each step; everywhere else steps are announced. */
+/** People who do not want to feel each step; everybody else does. */
 export class StepNudgeStore {
   private quiet = new Set<string>();
   private saving: Promise<void> = Promise.resolve();
@@ -17,13 +17,13 @@ export class StepNudgeStore {
     }
   }
 
-  get(scope: string): boolean {
-    return !this.quiet.has(scope);
+  get(person: string): boolean {
+    return !this.quiet.has(person);
   }
 
-  async set(scope: string, on: boolean): Promise<void> {
-    if (on) this.quiet.delete(scope);
-    else this.quiet.add(scope);
+  async set(person: string, on: boolean): Promise<void> {
+    if (on) this.quiet.delete(person);
+    else this.quiet.add(person);
     const save = this.saving.then(() => writeFileAtomic(this.path, `${JSON.stringify({ quiet: [...this.quiet] }, null, 2)}\n`, { mode: 0o600 }));
     this.saving = save.catch(() => undefined);
     await save;

@@ -17,14 +17,14 @@ function setup() {
     const missing = !have.has(data.feed_cards![0]!.user_id);
     return { data: { failed_cards: missing ? [{ reason: '2' }] : [] } };
   });
-  let on = true;
+  const quiet = new Set<string>();
   let waiting = false;
   const nudges = new StepNudges({
-    request: request as never, wanted: { get: () => on }, locale: () => 'zh_cn', linkTo: (chat) => `https://x/${chat}`,
+    request: request as never, wanted: { get: (person) => !quiet.has(person) }, locale: () => 'zh_cn', linkTo: (chat) => `https://x/${chat}`,
   });
-  const watch = (people = ['ou_a']) => nudges.watch({ scope: 's', chatId: 'oc', people: () => people, title: '小店', waiting: () => waiting });
+  const watch = (people = ['ou_a']) => nudges.watch({ chatId: 'oc', people: () => people, title: '小店', waiting: () => waiting });
   const updates = () => sent.filter(({ method }) => method === 'PUT').map(({ data }) => data.feed_cards![0]!);
-  return { request, sent, watch, updates, turnOff: () => { on = false; }, wait: (value: boolean) => { waiting = value; } };
+  return { request, sent, watch, updates, turnOff: (person: string) => { quiet.add(person); }, wait: (value: boolean) => { waiting = value; } };
 }
 
 const step = (command: string) => ({ type: 'tool_use', id: command, name: 'bash', input: { command } }) as const;
@@ -81,7 +81,16 @@ describe('StepNudges', () => {
     ]);
   });
 
-  it('is silent where it is turned off, and pauses when Feishu refuses', async () => {
+  it('is silent for the person who turned it off, and for nobody else in the same conversation', async () => {
+    const { watch, updates, turnOff } = setup();
+    turnOff('ou_a');
+    const run = watch(['ou_a', 'ou_b']);
+    run.handle(step('ls'));
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(updates().map(({ user_id }) => user_id)).toEqual(['ou_b']);
+  });
+
+  it('is silent when it is turned off, and pauses when Feishu refuses', async () => {
     const { watch, request, turnOff } = setup();
     request.mockRejectedValueOnce(new Error('no permission'));
     const run = watch();
@@ -91,7 +100,7 @@ describe('StepNudges', () => {
     await vi.advanceTimersByTimeAsync(NUDGE_GAP_MS);
     expect(request).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    turnOff();
+    turnOff('ou_a');
     run.handle(step('three'));
     await vi.advanceTimersByTimeAsync(NUDGE_GAP_MS);
     expect(request).toHaveBeenCalledTimes(1);

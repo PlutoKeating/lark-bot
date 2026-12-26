@@ -429,7 +429,6 @@ async function followRun(
     ));
   const timeoutMs = (): number => input.runPolicies?.get(input.scope) ?? input.runTimeoutMs ?? 0;
   const nudges = input.handedOver ? undefined : input.stepNudges?.watch({
-    scope: input.scope,
     chatId: input.chatId,
     people: () => handle.speakers ?? [],
     title: projectName(taskOf(handle)),

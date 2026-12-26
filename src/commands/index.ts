@@ -808,20 +808,20 @@ async function handlePermission(args: string, ctx: CommandContext): Promise<void
 
 async function handleSteps(args: string, ctx: CommandContext): Promise<void> {
   const choice = args.trim().toLowerCase();
-  const { stepNudgeStore: store, scope } = ctx;
-  if (!store || !['', 'on', 'off'].includes(choice)) {
+  const { stepNudgeStore: store, senderId } = ctx;
+  if (!store || !senderId || !['', 'on', 'off'].includes(choice)) {
     await reply(ctx, '用法：`/steps [on|off]`', 'Usage: `/steps [on|off]`');
     return;
   }
-  if (choice) await store.set(scope, choice === 'on');
-  if (store.get(scope)) {
+  if (choice) await store.set(senderId, choice === 'on');
+  if (store.get(senderId)) {
     await reply(
       ctx,
       '每步轻提醒：**开**。agent 每做一步，消息列表里的进度就更新一次，手机轻轻提醒一下；挨得很近的几步只提醒一次。用 `/steps off` 关掉。',
       'Step nudges: **on**. With each step of the agent the progress in your message list changes and the phone notifies lightly; steps close together count as one. Turn it off with `/steps off`.',
     );
   } else {
-    await reply(ctx, '每步轻提醒：**关**。用 `/steps on` 打开。', 'Step nudges: **off**. Turn them on with `/steps on`.');
+    await reply(ctx, '每步轻提醒：**关**，只影响你自己。用 `/steps on` 打开。', 'Step nudges: **off**, for you alone. Turn them on with `/steps on`.');
   }
 }
 

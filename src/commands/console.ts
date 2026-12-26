@@ -40,7 +40,7 @@ export async function consoleSettings(ctx: CommandContext): Promise<Omit<Console
     },
     busyMode: ctx.replyPolicies?.get(ctx.scope).whileBusy ?? 'steer',
     density: ctx.densityStore?.get(ctx.scope) ?? 'standard',
-    steps: ctx.stepNudgeStore?.get(ctx.scope) === false ? 'off' : 'on',
+    steps: ctx.stepNudgeStore?.get(ctx.senderId ?? '') === false ? 'off' : 'on',
     notifications: ctx.notificationPreferences?.resolve(ctx.scope, ctx.defaultNotificationPreference) ? 'on' : 'off',
     language: ctx.languagePolicies?.get().plain ?? 'bilingual',
     isolation: ctx.isolationStore?.get(ctx.chatId) ?? 'topic',
