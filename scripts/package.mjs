@@ -83,7 +83,7 @@ async function linux() {
   run('ln', ['-s', '/opt/hailit/hailit', join(root, 'usr/bin/hailit')]);
   write(join(root, 'usr/share/applications/hailit.desktop'), fill(from('linux', 'hailit.desktop')));
   mkdirSync(join(root, 'usr/share/icons/hicolor/scalable/apps'), { recursive: true });
-  cpSync(join(repository, 'assets/hailit.svg'), join(root, 'usr/share/icons/hicolor/scalable/apps/hailit.svg'));
+  cpSync(join(repository, 'assets/brand/hailit-rounded.svg'), join(root, 'usr/share/icons/hicolor/scalable/apps/hailit.svg'));
   const license = readFileSync(join(repository, 'LICENSE'), 'utf8').trim();
   write(join(root, 'usr/share/doc/hailit/copyright'), fill(from('linux', 'copyright')).replace('@LICENSE@', license));
   const debArch = arch === 'x64' ? 'amd64' : 'arm64';

@@ -1,6 +1,6 @@
 {
   "name": "lark-bot",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "lark-bot 现在叫 HailIt，这个包把旧命令和旧服务接到 hailit 上。| lark-bot is now HailIt; this package leads its command and services there.",
   "type": "module",
   "bin": {
