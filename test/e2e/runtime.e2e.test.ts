@@ -23,7 +23,9 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
   let guardian: ChildProcess | undefined;
   let env: NodeJS.ProcessEnv;
 
-  const cli = (...args: string[]) => run(process.execPath, [appCli(paths), ...args], { env });
+  const cli = (...args: string[]) => run(process.execPath, [appCli(paths), ...args], { env }).catch((error: Error & { stdout?: string }) => {
+    throw new Error(`${error.message}\n${error.stdout ?? ''}`);
+  });
   const json = async <T>(...file: string[]): Promise<T> => JSON.parse(await readFile(join(...file), 'utf8')) as T;
   const until = <T>(check: () => Promise<T>, timeout = 30_000): Promise<T> => vi.waitFor(check, { timeout, interval: 100 });
   /** Processes that hold the Feishu connection right now. */

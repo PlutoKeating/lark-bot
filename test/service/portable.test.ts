@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,7 @@ import {
   buildDesktopEntry,
   quoteDesktopArg,
   PortableServiceController,
+  readLinuxProcessIdentity,
   readSupervisorStatus,
   supervisorStatusFile,
   type SupervisorStatus,
@@ -65,6 +67,23 @@ describe('readSupervisorStatus', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe.runIf(process.platform === 'linux')('readLinuxProcessIdentity', () => {
+  it('knows a process also while `env` turns into the program it starts', async () => {
+    for (let round = 0; round < 40; round += 1) {
+      const child = spawn('/usr/bin/env', [`PATH=${process.env.PATH ?? ''}`, 'sleep', '5'], { stdio: 'ignore' });
+      const exited = new Promise((resolve) => { child.once('exit', resolve); });
+      try {
+        for (let look = 0; look < 20; look += 1) {
+          expect((await readLinuxProcessIdentity(child.pid!))?.cmdline).toMatch(/sleep 5$/u);
+        }
+      } finally {
+        child.kill('SIGKILL');
+        await exited;
+      }
+    }
+  }, 30_000);
 });
 
 describe('PortableServiceController', () => {
