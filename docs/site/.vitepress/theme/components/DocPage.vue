@@ -3,6 +3,7 @@ import { onContentUpdated, useRoute } from 'vitepress';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useText } from '../i18n';
 import ArrowIcon from './ArrowIcon.vue';
+import PlusIcon from './PlusIcon.vue';
 
 const t = useText();
 const route = useRoute();
@@ -19,7 +20,7 @@ const outline = ref<Array<{ id: string; text: string }>>([]);
 const active = ref<string>();
 
 function track(): void {
-  const passed = outline.value.filter(({ id }) => document.getElementById(id)!.getBoundingClientRect().top < 140);
+  const passed = outline.value.filter(({ id }) => document.getElementById(id)!.getBoundingClientRect().top < 100);
   active.value = (passed.at(-1) ?? outline.value[0])?.id;
 }
 
@@ -46,14 +47,14 @@ onUnmounted(() => removeEventListener('scroll', track));
       </div>
     </nav>
     <div class="docs-main">
-      <details ref="menu" class="docs-menu">
-        <summary>{{ t.docs.menu }}</summary>
+      <details ref="menu" class="docs-menu site-faq-item">
+        <summary><span>{{ t.docs.menu }}</span><PlusIcon /></summary>
         <a v-for="[slug, label] in pages" :key="slug" :href="link(slug)" :aria-current="slug === current ? 'page' : undefined">{{ label }}</a>
       </details>
       <article ref="article" class="prose"><Content /></article>
       <nav class="pager">
-        <a v-if="previous" class="link-arrow back" :href="link(previous[0])"><ArrowIcon />{{ previous[1] }}</a>
-        <a v-if="next" class="link-arrow next" :href="link(next[0])">{{ next[1] }}<ArrowIcon /></a>
+        <a v-if="previous" class="site-link back" :href="link(previous[0])"><ArrowIcon />{{ previous[1] }}</a>
+        <a v-if="next" class="site-link next" :href="link(next[0])">{{ next[1] }}<ArrowIcon /></a>
       </nav>
     </div>
     <nav class="docs-outline" :aria-label="t.docs.outline">

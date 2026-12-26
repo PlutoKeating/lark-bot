@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useData } from 'vitepress';
 import DocPage from './components/DocPage.vue';
+import DownloadPage from './components/DownloadPage.vue';
 import HomePage from './components/HomePage.vue';
 import InfoPage from './components/InfoPage.vue';
 import SiteFooter from './components/SiteFooter.vue';
@@ -12,17 +13,22 @@ const t = useText();
 </script>
 
 <template>
-  <a class="skip" href="#main">{{ t.skip }}</a>
-  <SiteHeader />
-  <main id="main">
-    <section v-if="page.isNotFound" class="hero frame">
-      <h1 class="display">{{ t.missing.title }}</h1>
-      <p class="lead">{{ t.missing.text }}</p>
-      <div class="actions"><a class="button-solid" :href="`${t.prefix}/`">{{ t.home }}</a></div>
-    </section>
-    <HomePage v-else-if="frontmatter.layout === 'home'" />
-    <InfoPage v-else-if="frontmatter.layout === 'info'" />
-    <DocPage v-else />
-  </main>
-  <SiteFooter />
+  <a class="site-skip" href="#main">{{ t.skip }}</a>
+  <div class="site-page">
+    <div class="site-frame">
+      <SiteHeader />
+      <main id="main" class="site-main" tabindex="-1" data-skel="stack">
+        <header v-if="page.isNotFound" class="site-head">
+          <h1 class="site-h1" data-skel="page-title">{{ t.missing.title }}</h1>
+          <p class="site-lead">{{ t.missing.text }}</p>
+          <div class="site-actions"><a class="site-btn" :href="`${t.prefix}/`">{{ t.missing.back }}</a></div>
+        </header>
+        <HomePage v-else-if="frontmatter.layout === 'home'" />
+        <DownloadPage v-else-if="frontmatter.layout === 'download'" />
+        <InfoPage v-else-if="frontmatter.layout === 'info'" />
+        <DocPage v-else />
+      </main>
+      <SiteFooter />
+    </div>
+  </div>
 </template>

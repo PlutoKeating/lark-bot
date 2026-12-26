@@ -14,8 +14,8 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <div class="command">
+  <div class="site-command">
     <code>{{ command }}</code>
-    <button type="button" :aria-label="`${t.close.copy}: ${command}`" @click="copy"><span aria-live="polite">{{ copied ? t.close.copied : t.close.copy }}</span></button>
+    <button type="button" class="site-copy" :aria-label="`${t.copy.idle}: ${command}`" @click="copy"><span aria-live="polite">{{ copied ? t.copy.done : t.copy.idle }}</span></button>
   </div>
 </template>

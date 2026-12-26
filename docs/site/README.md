@@ -1,6 +1,6 @@
 # HailIt 官网
 
-官网首页、使用指南和站点信息页，中英文各一份。由 Cloudflare Pages 直连 GitHub 仓库构建：`main` 上 `docs/site/` 有改动就自动发布（项目名 `lark-bot`，根目录 `docs/site`，命令 `pnpm build`，输出 `.vitepress/dist`）。
+官网首页、下载页、使用指南和站点信息页，中英文各一份。由 Cloudflare Pages 直连 GitHub 仓库构建：`main` 上 `docs/site/` 有改动就自动发布（项目名 `lark-bot`，根目录 `docs/site`，命令 `pnpm build`，输出 `.vitepress/dist`）。
 
 ## 技术栈
 
@@ -27,11 +27,13 @@ pnpm typecheck    # 检查配置和主题的类型
     index.ts        主题入口
     SiteLayout.vue  按页面类型选择布局
     i18n.ts         首页、导航和侧栏的中英文文案
-    site.css        样式
+    family.css      各产品官网共用的骨架：页头、首页各段、内页、页脚
+    site.css        对话演示与文档页的样式
     components/     页眉、页脚、首页、文档页等组件
     fonts/          自托管字体及许可证
 docs/
   index.md          中文首页
+  download.md       下载页，版本取根目录 package.json
   about.md  privacy.md  terms.md
   guide/            中文使用指南，6 篇
   en/               英文页面，结构与中文相同
@@ -42,11 +44,14 @@ docs/
 
 ## 页面与链接
 
-- 首页的 frontmatter 用 `layout: home`，关于、隐私和条款页用 `layout: info`，其余按文档页显示。
+- 首页的 frontmatter 用 `layout: home`，下载页用 `layout: download`，关于、隐私和条款页用 `layout: info`，其余按文档页显示。
 - URL 不带扩展名，例如 `/guide/quickstart` 和 `/en/guide/quickstart`。
 - 侧栏顺序和标题在 `theme/i18n.ts` 里维护，与每篇的 `#` 标题保持一致。
 
 ## 内容维护
 
+- 版面与 Causally Inc. 其他产品的官网相同：尺寸在 `family.css` 里写像素，换产品只换开头的 `--site-*` 变量。元素上的 `data-skel` 供跨站对齐检查。
+- 下载链接指向 `package.json` 当前版本的发行文件，先发出安装包再更新官网。
+- 隐私政策与条款改动时，同步改页首的日期与版本。
 - 中英文同步修改。内容以源码为准，命令对照 `src/commands/catalog.ts`。
 - 改动命令、权限、通知渠道或安装要求时，一并更新 `docs/public/llms.txt`。

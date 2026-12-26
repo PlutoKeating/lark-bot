@@ -56,5 +56,5 @@ writeFileSync(site('og.png'), await shot(`<style>
 @font-face{font-family:Sora;font-weight:500;src:url(data:font/woff2;base64,${font(500)})}
 main{box-sizing:border-box;width:1200px;height:630px;padding:0 96px;background:#0b1512;color:#eef3ef;display:flex;align-items:center;gap:80px;font-family:Sora,"Noto Sans SC"}
 h1{margin:0 0 28px;font-size:104px;line-height:1;font-weight:500;letter-spacing:-.03em}p{margin:0;font-size:42px;line-height:1.5}
-</style><main>${svg('hailit-rounded.svg', 340)}<div><h1>Hail<span style="color:#7fe0be">It</span></h1><p>当 agent 开始工作，<br>人开始生活</p></div></main>`, 1200, 630));
+</style><main>${svg('hailit-rounded.svg', 340)}<div><h1><span style="color:#5fb89a">Hail</span>It</h1><p>当 agent 开始工作，<br>人开始生活</p></div></main>`, 1200, 630));
 await browser.close();

@@ -16,7 +16,7 @@ description: 打开安装包，扫码，就能在聊天里指挥你电脑上的 
 
 ## 用安装包
 
-从[下载页](https://github.com/PlutoKeating/lark-bot/releases/latest)取你系统的那一个，它自带运行所需的一切：
+从[下载页](/download)取你系统的那一个，它自带运行所需的一切：
 
 | 系统 | 文件 | 打开方式 |
 | --- | --- | --- |

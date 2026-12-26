@@ -16,7 +16,7 @@ Your computer connects out to Feishu or Lark, so you need no public address, dom
 
 ## With the installer
 
-Get the one for your system from the [download page](https://github.com/PlutoKeating/lark-bot/releases/latest). It brings everything it needs:
+Get the one for your system from the [download page](/en/download). It brings everything it needs:
 
 | System | File | How to open it |
 | --- | --- | --- |

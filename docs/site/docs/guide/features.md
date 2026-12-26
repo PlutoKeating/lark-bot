@@ -85,7 +85,7 @@ description: 怎么看进度、随时插话、用控制台点选操作，以及�
 
 ## 让它记得你
 
-发 `/memory` 接上 [GleanIt](https://gleanit.plutokeating.beer)，它把你们聊过的事记在你自己的电脑上，换 agent 也带得走。群里不会自动带出你的私人记忆。不接也照常用。
+发 `/memory` 接上 [GleanIt](https://gleanit.causally.xyz)，它把你们聊过的事记在你自己的电脑上，换 agent 也带得走。群里不会自动带出你的私人记忆。不接也照常用。
 
 ## 接手 JellIt 里的事
 

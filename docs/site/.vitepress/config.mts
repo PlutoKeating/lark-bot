@@ -1,6 +1,6 @@
 import { defineConfig, type HeadConfig } from 'vitepress';
 
-const ORIGIN = 'https://lark-bot.plutokeating.beer';
+const ORIGIN = 'https://hailit.causally.xyz';
 const urlOf = (page: string): string =>
   `${ORIGIN}/${page.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')}`;
 
@@ -9,18 +9,18 @@ export default defineConfig({
   title: 'HailIt',
   titleTemplate: ':title · HailIt',
   cleanUrls: true,
-  appearance: 'dark',
+  appearance: 'force-dark',
   sitemap: { hostname: ORIGIN },
   locales: {
     root: {
       label: '中文',
       lang: 'zh-CN',
-      description: '可靠的手：在手机上的飞书和 Lark 里，指挥你电脑上已经装好的 Claude Code、Codex、DeepSeek Harness、Ultra Code 和 OpenCode。免费，源码公开，消息和代码不经过我们的服务器。',
+      description: '在手机上的飞书和 Lark 里，指挥你电脑上已经装好的 Claude Code、Codex、DeepSeek Harness、Ultra Code 和 OpenCode。免费，源码公开，消息和代码不经过我们的服务器。',
     },
     en: {
       label: 'English',
       lang: 'en',
-      description: 'The reliable hand: direct the Claude Code, Codex, DeepSeek Harness, Ultra Code or OpenCode already on your computer from Feishu and Lark. Free, with public source; messages and code do not pass through our servers.',
+      description: 'Direct the Claude Code, Codex, DeepSeek Harness, Ultra Code or OpenCode already on your computer from Feishu and Lark. Free, with public source; messages and code do not pass through our servers.',
     },
   },
   head: [
@@ -34,8 +34,9 @@ export default defineConfig({
     ['meta', { property: 'og:image', content: `${ORIGIN}/og.png` }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
+  vite: { server: { fs: { allow: ['../..'] } } },
   markdown: {
-    theme: { light: 'github-light', dark: 'github-dark' },
+    theme: 'github-dark',
     codeCopyButtonTitle: '复制 / Copy',
   },
   transformHead({ page, title, description }): HeadConfig[] {

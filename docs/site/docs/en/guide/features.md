@@ -85,7 +85,7 @@ Then switch to it under “More → Role” in the console. It applies to the cu
 
 ## Let it remember you
 
-`/memory` connects [GleanIt](https://gleanit.plutokeating.beer), which keeps what you talked about on your own computer, also when you change agents. In groups your private memories are not brought up. Everything works without it.
+`/memory` connects [GleanIt](https://gleanit.causally.xyz), which keeps what you talked about on your own computer, also when you change agents. In groups your private memories are not brought up. Everything works without it.
 
 ## Take over from JellIt
 
