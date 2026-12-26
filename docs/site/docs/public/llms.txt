@@ -2,7 +2,7 @@
 
 > 可靠的手：在手机上的飞书和 Lark 里，指挥自己电脑上已经装好的 coding agent。当 agent 开始工作，人开始生活。
 
-HailIt（原名 lark-bot）是运行在用户自己电脑上的独立程序，支持 Claude Code、Codex、DeepSeek Harness（`dsh`）、Ultra Code 和 OpenCode 2。它只接通、只转发：不改 agent 的做事方式，agent 的安装、登录、服务商、key 和权限设置由 agent 自己管。没有后端服务，也没有账号系统。它主动连接飞书或 Lark，不需要公网地址、域名或内网穿透。维护者是 PlutoKeating，免费，源码公开，许可证为 MIT + NO CLAUDE（MITNC-1.0）。
+HailIt（原名 lark-bot）是运行在用户自己电脑上的独立程序，支持 Claude Code、Codex、DeepSeek Harness（`dsh`）、Ultra Code 和 OpenCode 2。它只接通、只转发：不改 agent 的做事方式，agent 的安装、登录、服务商、key 和权限设置由 agent 自己管。聊天内容不经过我们的服务器，也没有账号系统；接上 JellIt 时经我们的中转传递密文，反馈只在用户自己点发送时发出。它主动连接飞书或 Lark，不需要公网地址、域名或内网穿透。由 Causally Inc. 开发和运营，免费，源码公开，许可证为 MIT + NO CLAUDE（MITNC-1.0）。
 
 ## 关键信息
 

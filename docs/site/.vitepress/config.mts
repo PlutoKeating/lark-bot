@@ -20,14 +20,14 @@ export default defineConfig({
     en: {
       label: 'English',
       lang: 'en',
-      description: 'The reliable hand: direct the Claude Code, Codex, DeepSeek Harness, Ultra Code or OpenCode already on your computer from Feishu and Lark. Free, with public source and no backend service.',
+      description: 'The reliable hand: direct the Claude Code, Codex, DeepSeek Harness, Ultra Code or OpenCode already on your computer from Feishu and Lark. Free, with public source.',
     },
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
     ['link', { rel: 'icon', sizes: '32x32', href: '/favicon.ico' }],
     ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
-    ['meta', { name: 'author', content: 'PlutoKeating' }],
+    ['meta', { name: 'author', content: 'Causally Inc.' }],
     ['meta', { name: 'theme-color', content: '#0d1613' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'HailIt' }],

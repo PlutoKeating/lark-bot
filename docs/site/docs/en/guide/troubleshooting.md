@@ -72,7 +72,7 @@ No. Your computer connects out to Feishu or Lark. An ordinary home or office net
 
 ## Where does my code go?
 
-Your code stays on your computer. Content the bot reads for a task is sent to the model service you choose, and chat messages travel through Feishu or Lark. This project has no servers. See the [privacy policy](/en/privacy).
+Your code stays on your computer. Content the bot reads for a task is sent to the model service you choose, and chat messages travel through Feishu or Lark. None of this passes through our servers. Two things do use services of ours: once you connect JellIt, its tasks and their progress travel through our relay, encrypted; and feedback you write and send yourself goes to our feedback service. See the [privacy policy](/en/privacy).
 
 ## Report a problem
 

@@ -6,7 +6,7 @@ description: License, responsibilities and disclaimers for HailIt.
 
 Effective date: December 26, 2026
 
-HailIt is a small tool with public source that runs on your own computer and is maintained by PlutoKeating as an individual. We offer no hosted service and charge no fees. By using the software and this website, you accept these terms.
+HailIt is provided by Causally Inc. (“we”). Its source is public, it runs on your own computer, and it is free of charge. We run the relay used after you connect JellIt and the service that receives feedback. We may change or end them; the rest of HailIt keeps working without them. By using the software and this website, you accept these terms.
 
 ## License
 
@@ -33,7 +33,11 @@ The software and this website are provided “as is”, without warranty of any 
 
 ## Limitation of liability
 
-To the fullest extent permitted by law, PlutoKeating and other contributors are not liable for any loss arising from the use of, or inability to use, the software. This includes data loss, business interruption and third-party charges. Liability that cannot be excluded by law is unaffected.
+To the fullest extent permitted by law, we and other contributors are not liable for any loss arising from the use of, or inability to use, the software. This includes data loss, business interruption and third-party charges. Liability that cannot be excluded by law is unaffected, including liability for death or personal injury caused by negligence, and for fraud.
+
+## Governing law
+
+These terms are governed by the laws of the Commonwealth of Massachusetts, USA, without regard to its conflict of laws rules. If you are a consumer in the United Kingdom or the European Union, you keep the mandatory protections of the law where you live, and you may bring a claim before the courts there.
 
 ## Changes and contact
 

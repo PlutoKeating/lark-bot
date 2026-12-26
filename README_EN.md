@@ -13,7 +13,7 @@ Feishu / Lark on your phone ⇄ HailIt on your computer ⇄ the agent you instal
      say it, or nod               connects and forwards      its own sign-in, models and permissions
 ```
 
-HailIt does not change how an agent works: no rules added to its prompt, no plans imposed, and the permissions you gave it stay in force. There is no backend service, and you need no public IP, domain or server.
+HailIt does not change how an agent works: no rules added to its prompt, no plans imposed, and the permissions you gave it stay in force. What you and the agent say does not pass through our servers, and you need no public IP, domain or server of your own.
 
 ## Supported agents
 
