@@ -18,7 +18,7 @@ async function setup(overrides: Partial<JellitDeps> = {}) {
   const deps = {
     file: join(root, 'jellit.json'),
     ask: vi.fn(async (_task: HandedTask) => `om_${++asked}`), settle: vi.fn(async () => undefined), begin: vi.fn(async () => undefined),
-    stop: vi.fn(async () => undefined), onUnpaired: vi.fn(async () => undefined), fetcher: jellit.fetcher as unknown as typeof fetch, stepGapMs: 5, ...overrides,
+    stop: vi.fn(async () => undefined), onUnpaired: vi.fn(async () => undefined), fetcher: jellit.fetcher as unknown as typeof fetch, stepGapMs: 5, retryMs: [5], ...overrides,
   };
   const make = (): JellitLink => {
     const link = new JellitLink(deps);
@@ -97,6 +97,29 @@ describe('JellitLink', () => {
     jellit.setDown(false);
     await make().start(() => 'stopped');
     await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting', 'working', 'stopped']));
+  });
+
+  it('stays paired when the relay is away or wrong for a while, and still says what it had to', async () => {
+    const { jellit, link, deps } = await setup();
+    jellit.mistake(503, 503, 503, 503, 503, 503, 410, 410, 410, 410, 503, 401, 404, 410, 410);
+    jellit.put(task('t1'));
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting']));
+    expect(link.paired).toBeDefined();
+    expect(deps.onUnpaired).not.toHaveBeenCalled();
+  });
+
+  it('keeps how a task ended, also over a restart', async () => {
+    const { jellit, link, deps } = await setup();
+    for (const id of ['yes', 'no']) jellit.put(task(id));
+    await vi.waitFor(() => expect(states(jellit.updates, 'no')).toEqual(['waiting']));
+    await link.decide('no', false, 'ou_me');
+    await link.decide('yes', true, 'ou_me');
+    await link.ended('om_1', 'completed', 'the letter is written');
+    const { tasks } = JSON.parse(await readFile(deps.file, 'utf8')) as { tasks: HandedTask[] };
+    expect(tasks).toMatchObject([
+      { id: 'yes', state: 'done', seq: 3, end: { result: 'the letter is written' } },
+      { id: 'no', state: 'declined', seq: 2, end: { at: expect.any(String) as string } },
+    ]);
   });
 
   it('forgets everything when either side ends it', async () => {

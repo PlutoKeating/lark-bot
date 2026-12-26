@@ -1,4 +1,5 @@
 import type { HandedTask } from '../jellit/link.js';
+import { pays } from '../jellit/pays.js';
 import { localizedCard, type CardLocale } from './i18n.js';
 import { body, button, header, inlineCode, link, md, note, shortPath, text } from './kit.js';
 import { oneLine } from './task-context.js';
@@ -20,6 +21,7 @@ export function renderHandedTaskCard(task: Pick<HandedTask, 'id' | 'title' | 'wh
       body: body(
         md(`**${oneLine(task.title, 100)}**`),
         text(task.what),
+        ...(pays(`${task.title}\n${task.what}`) ? [md(t('**这件事可能要花钱**', '**This may cost money**'))] : []),
         note(t(`在 ${inlineCode(shortPath(cwd))} 里做`, `Works in ${inlineCode(shortPath(cwd))}`)),
         button(t(`交给 ${agent}`, `Give it to ${agent}`), run(`/jellit do ${task.id}`, scope), { type: 'primary' }),
         button(t('不做', 'No'), run(`/jellit skip ${task.id}`, scope)),

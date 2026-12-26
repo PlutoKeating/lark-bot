@@ -13,12 +13,15 @@ export function jellitSide() {
   let seal: Seal | undefined;
   let gone = false;
   let down = false;
+  const wrong: number[] = [];
   let wake = (): void => {};
   const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const { pathname, origin } = new URL(String(input));
     expect(origin).toBe('https://relay.example');
     expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${relayToken({ secret, channel })}`);
     if (down) throw new TypeError('fetch failed');
+    const mistaken = wrong.shift();
+    if (mistaken !== undefined) return new Response('', { status: mistaken });
     if (gone) return new Response('', { status: 410 });
     const route = `${init?.method} ${pathname.replace(`/v1/agent/${channel}`, '')}`;
     if (init?.body) stored.push(String(init.body));
@@ -29,7 +32,7 @@ export function jellitSide() {
       return new Response('');
     }
     if (route === 'GET /inbox') {
-      while (inbox.length === 0 && !init?.signal?.aborted && !gone) {
+      while (inbox.length === 0 && !init?.signal?.aborted && !gone && wrong.length === 0) {
         await new Promise<void>((resolve) => { wake = resolve; init!.signal!.addEventListener('abort', () => resolve(), { once: true }); });
       }
       init?.signal?.throwIfAborted();
@@ -51,6 +54,8 @@ export function jellitSide() {
     put: (content: object) => { inbox.push(seal!.close('to-hailit', content)); wake(); },
     putRaw: (envelope: Envelope) => { inbox.push(envelope); wake(); },
     end: () => { gone = true; wake(); },
+    /** Answers the next requests with these instead, whatever they ask. */
+    mistake: (...answers: number[]) => { wrong.push(...answers); wake(); },
     setDown: (value: boolean) => { down = value; },
   };
 }

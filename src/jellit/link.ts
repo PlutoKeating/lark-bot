@@ -18,6 +18,8 @@ export interface HandedTask {
   expiresAt: number;
   state: TaskState;
   seq: number;
+  /** How it ended, kept because JellIt holds on to a letter for one day only. */
+  end?: { at: string; result?: string };
   /** The card that asks about it; the work answers there. */
   messageId?: string;
 }
@@ -49,6 +51,7 @@ export interface JellitDeps {
   fetcher?: typeof fetch;
   now?: () => number;
   stepGapMs?: number;
+  retryMs?: readonly number[];
 }
 
 const OVER: ReadonlySet<TaskState> = new Set(['declined', 'done', 'failed', 'stopped']);
@@ -60,6 +63,8 @@ const MAX_RESULT = 8_000;
 const MAX_STEP = 200;
 const LONGEST_MS = 24 * 60 * 60_000;
 const RETRY_MS = [1_000, 5_000, 30_000, 120_000, 300_000];
+/** Refused this often in a row, over some minutes, the pairing is really gone and not just answered wrongly once. */
+const REFUSALS = 5;
 
 function text(value: unknown, max: number): string | undefined {
   return typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : undefined;
@@ -193,12 +198,14 @@ export class JellitLink {
     if (!this.pairing || OVER.has(task.state)) return;
     task.state = state;
     task.seq += 1;
+    const at = new Date(this.now()).toISOString();
     if (OVER.has(state)) {
+      task.end = { at, ...(more.result === undefined ? {} : { result: more.result }) };
       clearTimeout(this.steps.get(task.id)?.timer);
       this.steps.delete(task.id);
     }
     // A step nobody has fetched yet is replaced by the next one on the other side, by its number.
-    this.pairing.unsent.push(this.sealOf(this.pairing).close('to-jellit', { type: 'update', task: task.id, seq: task.seq, state, at: new Date(this.now()).toISOString(), ...more }));
+    this.pairing.unsent.push(this.sealOf(this.pairing).close('to-jellit', { type: 'update', task: task.id, seq: task.seq, state, at, ...more }));
     await this.save();
     this.sending ??= this.deliver().finally(() => { this.sending = undefined; });
   }
@@ -213,7 +220,7 @@ export class JellitLink {
         attempt = 0;
         await this.save();
       } catch (error) {
-        if (error instanceof RelayError && error.over) return;
+        // Whether the pairing is over is for the listener to find out.
         await this.pause(error, attempt++);
       }
     }
@@ -228,16 +235,17 @@ export class JellitLink {
     if (pairing.unsent.length > 0) this.sending ??= this.deliver().finally(() => { this.sending = undefined; });
     const relay = this.relayOf(pairing);
     const seal = this.sealOf(pairing);
-    for (let attempt = 0; !signal.aborted;) {
+    for (let attempt = 0, refused = 0; !signal.aborted;) {
       try {
         for (const envelope of await relay.receive(signal)) {
           await this.accept(seal.open('to-hailit', envelope), pairing);
           await relay.done(envelope.id);
         }
-        attempt = 0;
+        attempt = refused = 0;
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof RelayError && error.over) {
+        refused = error instanceof RelayError && error.over ? refused + 1 : 0;
+        if (refused >= REFUSALS) {
           await this.forget();
           await this.deps.onUnpaired(pairing);
           return;
@@ -249,7 +257,8 @@ export class JellitLink {
 
   private async pause(error: unknown, attempt: number): Promise<void> {
     log.warn('jellit', 'relay-unreachable', { error, attempt });
-    const wait = (error instanceof RelayError ? error.retryAfterMs : undefined) ?? RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]!;
+    const retries = this.deps.retryMs ?? RETRY_MS;
+    const wait = (error instanceof RelayError ? error.retryAfterMs : undefined) ?? retries[Math.min(attempt, retries.length - 1)]!;
     const { signal } = this.ending;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, wait);
