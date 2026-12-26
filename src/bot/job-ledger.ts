@@ -282,6 +282,10 @@ export class JobLedger {
       .slice(0, Math.max(0, limit));
   }
 
+  stateOf(messageId: string): JobState | undefined {
+    return this.data.records[messageId]?.state;
+  }
+
   get(messageId: string, scope: string, workspaceCwd: string): JobRecord | undefined {
     const record = this.data.records[messageId];
     if (

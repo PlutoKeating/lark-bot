@@ -1,0 +1,4 @@
+#!/bin/sh
+resources="$(cd "$(dirname "$0")/../Resources" && pwd)"
+[ $# -gt 0 ] || set -- open
+exec "$resources/node/bin/node" "$resources/app/node_modules/hailit/bin/hailit.mjs" "$@"

@@ -46,7 +46,7 @@ function managerFor(options: ServiceCommandOptions): ServiceManager {
 
 export function formatServiceStatus(status: ServiceStatus, heartbeat: HeartbeatPayload | undefined): string {
   return [
-    'lark-bot 后台服务',
+    'HailIt 后台服务',
     `  name:      ${status.name}`,
     `  platform:  ${status.platform}`,
     `  installed: ${status.installed ? '是' : '否'}`,

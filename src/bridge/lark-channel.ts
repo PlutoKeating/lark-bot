@@ -4,13 +4,10 @@ import type {
   SendOptions,
 } from '@larksuite/channel';
 import { createHash } from 'node:crypto';
-import type { LiveCard, StreamingChannel } from './types.js';
+import { liveCard } from './live-card.js';
+import type { StreamingChannel } from './types.js';
 import type { MentionTarget, SendOptions as BridgeSendOptions } from './send-options.js';
-import { log } from '../core/logger.js';
 
-const CARD_PATCH_INTERVAL_MS = 300;
-const CARD_PATCH_ATTEMPTS = 3;
-const CARD_PATCH_RETRY_MS = 500;
 
 /**
  * Whether Feishu refused a request with one of these codes. The SDK throws the
@@ -112,66 +109,6 @@ function toLarkSendOptions(options: BridgeSendOptions | undefined): SendOptions 
   return sendOptions;
 }
 
-/**
- * Patches one card message. Bursts of updates collapse into the newest version,
- * one request at a time, below Feishu's limit of 5 updates per second.
- */
-class PatchedCard implements LiveCard {
-  private latest: object | undefined;
-  private timer: NodeJS.Timeout | undefined;
-  private inFlight: Promise<void> = Promise.resolve();
-  private gone = false;
-
-  constructor(
-    private readonly channel: LarkChannel,
-    private readonly messageId: string,
-  ) {}
-
-  update(card: object): void {
-    this.latest = card;
-    if (this.gone || this.timer !== undefined) return;
-    this.timer = setTimeout(() => { void this.flush(); }, CARD_PATCH_INTERVAL_MS);
-    this.timer.unref();
-  }
-
-  async settle(card: object): Promise<void> {
-    this.latest = card;
-    await this.flush();
-  }
-
-  private flush(): Promise<void> {
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    this.inFlight = this.inFlight.then(() => this.patch());
-    return this.inFlight;
-  }
-
-  private async patch(): Promise<void> {
-    const card = this.latest;
-    if (card === undefined || this.gone) return;
-    this.latest = undefined;
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        await this.channel.updateCard(this.messageId, card);
-        return;
-      } catch (error) {
-        if (refusedWith(error, MESSAGE_WITHDRAWN)) {
-          // Someone removed the card on purpose; the messages carry the result.
-          this.gone = true;
-          return;
-        }
-        log.warn('lark-card', 'patch-failed', {
-          messageId: this.messageId,
-          attempt,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        if (attempt >= CARD_PATCH_ATTEMPTS) return;
-        await new Promise((resolve) => setTimeout(resolve, CARD_PATCH_RETRY_MS * attempt));
-      }
-    }
-  }
-}
-
 export function adaptLarkChannel(channel: LarkChannel): StreamingChannel {
   return {
     async sendMarkdown(chatId, markdown, options) {
@@ -232,13 +169,21 @@ export function adaptLarkChannel(channel: LarkChannel): StreamingChannel {
       const result = await channel.send(chatId, { card }, toLarkSendOptions(options));
       return result.messageId;
     },
-    async createChat(opts) {
-      return channel.createChat(opts);
-    },
+    createChat: (chat) => channel.createChat(chat),
     async openCard(chatId, card, options) {
       const sent = await channel.send(chatId, { card }, toLarkSendOptions(options));
       if (!sent.messageId) throw new Error('Feishu returned no message_id for the card');
-      return new PatchedCard(channel, sent.messageId);
+      const { messageId } = sent;
+      return liveCard(messageId, async (next) => {
+        try {
+          await channel.updateCard(messageId, next);
+          return true;
+        } catch (error) {
+          // Someone removed it on purpose.
+          if (refusedWith(error, MESSAGE_WITHDRAWN)) return false;
+          throw error;
+        }
+      });
     },
     addReaction: (messageId, emojiType) => channel.addReaction(messageId, emojiType),
     removeReaction: (messageId, reactionId) => channel.removeReaction(messageId, reactionId),

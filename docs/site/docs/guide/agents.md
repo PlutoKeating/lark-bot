@@ -1,23 +1,26 @@
 ---
 title: 支持的 agent
-description: lark-bot 现在接了哪些 agent，怎么切换，接下来会接哪些。
+description: HailIt 现在接了哪些 agent，怎么切换，接下来会接哪些。
 ---
 
 # 支持的 agent
 
-lark-bot 是界面，干活的是 agent。飞书里的用法固定，换哪个 agent 都一样。
+HailIt 只负责接到飞书，干活的是你电脑上的 agent。飞书里的用法固定，换哪个 agent 都一样。
 
-| agent | 状态 | 说明 |
-| --- | --- | --- |
-| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | 已支持 | DeepSeek 官方的 coding agent，命令是 `dsh` |
-| [Ultra Code](https://ultracode.plutokeating.beer) | 已支持 | 基于 OpenCode 的 coding agent |
-| [OpenCode](https://opencode.ai) 2 | 已支持 | 与 Ultra Code 共用一套接法 |
-| 其他 coding agent | 计划中 | 逐个接入，接好后列在这里 |
-| 处理文档和日常事务的 working agent | 计划中 | 同上 |
+| agent | 用的是哪一份 |
+| --- | --- |
+| [Claude Code](https://claude.com/product/claude-code) | 你装好的 `claude`，沿用它的登录、模型和权限设置 |
+| [Codex](https://developers.openai.com/codex/cli) | 你装好的 `codex`，同上 |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | 你装好的 `dsh` |
+| [Ultra Code](https://ultracode.plutokeating.beer) 与 [OpenCode](https://opencode.ai) 2 | 你装好的 `opencode` |
 
-已支持的 agent 都能做到：过程逐步展示、中途插话、立即停止、审批和提问用卡片、重启后续接会话、在飞书里换模型。每一个都要通过同一套测试才会列为已支持。
+它们都能做到：过程逐步展示、中途插话、立即停止、审批和提问用卡片、重启后续接会话、在飞书里换模型。每一个都要通过同一套测试才会列在这里。
 
-lark-bot 只负责接到飞书。agent 的安装、登录、服务商和 key 都在 agent 自己那里管，lark-bot 不改它的设置。
+HailIt 不加提示词规矩，不替 agent 定计划，也不改它的设置。安装、登录、服务商和 key 都在 agent 自己那里管。
+
+::: tip Claude Code 与 Codex 的两点不同
+第一次用到时会下载一个连接件，Claude Code 约 82 MB，Codex 约 19 MB。你拒绝一次操作后，Codex 会结束这一轮，再发一条消息说明怎么改就行。
+:::
 
 ## 选择用哪个
 

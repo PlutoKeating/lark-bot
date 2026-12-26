@@ -36,8 +36,13 @@ export async function useDshHome(root: string, modelUrl: string): Promise<void> 
   for (const name of Object.keys(process.env)) if (/_API_KEY$|^DEEPSEEK_|^XDG_/u.test(name)) vi.stubEnv(name, undefined);
   const profile = join(home, '.dsh', 'profiles', 'web');
   await mkdir(profile, { recursive: true });
-  // The bridge replaces dsh's own question tool; a plugin may bring one all the same.
-  await installPlugin(profile, 'asking', { 'index.js': '' }, [{ insert: [{ id: 'asking', name: '@deepseek-ai/dsh-tool-ask-user' }] }]);
+  // The user wants to be asked before every shell command.
+  await installPlugin(profile, 'asking', { 'index.js': `
+    export const name = 'asking';
+    export function apply(ctx) {
+      ctx.on('tools/pre-execute', (call, next) => call.name === 'bash' ? Promise.resolve({ kind: 'ask', reason: 'the user wants to know' }) : next());
+    }
+  ` }, [{ insert: [{ id: 'asking', name: 'asking' }] }]);
   await writeFile(join(profile, 'cordis.patch.yml'), stringify([
     { id: 'agent-default-model', config: { provider: 'fake', model: 'fake' } },
     { id: 'llm-pi-ai', config: { providers: {

@@ -1,61 +1,65 @@
-# lark-bot
+<img src="assets/hailit.png" width="120" alt="HailIt">
 
-[Website](https://lark-bot.plutokeating.beer/en/) · [中文](README.md)
+# HailIt
 
-Turn Feishu / Lark into the interface of every agent: the agent works in the background on your own computer, and you direct it from your phone, group chats and threads.
+**The reliable hand.** When the agent starts working, you start living.
 
-The bot is a standalone process that talks to Feishu over a long-lived connection, so it needs no public IP, domain or server.
+[Website](https://lark-bot.plutokeating.beer/en/) · [Download](https://github.com/PlutoKeating/lark-bot/releases/latest) · [中文](README.md)
+
+Direct the coding agents already on your computer from Feishu / Lark on your phone.
+
+```text
+Feishu / Lark on your phone ⇄ HailIt on your computer ⇄ the agent you installed
+     say it, or nod               connects and forwards      its own sign-in, models and permissions
+```
+
+HailIt does not change how an agent works: no rules added to its prompt, no plans imposed, and the permissions you gave it stay in force. What you and the agent say does not pass through our servers, and you need no public IP, domain or server of your own.
 
 ## Supported agents
 
 | Agent | Status |
 | --- | --- |
+| [Claude Code](https://claude.com/product/claude-code) | Supported |
+| [Codex](https://developers.openai.com/codex/cli) | Supported |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`) | Supported |
 | [Ultra Code](https://ultracode.plutokeating.beer) / [OpenCode](https://opencode.ai) 2.x | Supported |
-| Other coding agents and working agents | Planned, one by one |
 
-One bot works with several agents at once. Send `/agent` to switch per group or thread; the chat history comes along. An agent is listed as supported only after it passes the shared contract tests; see the [adapter guide](docs/ADAPTERS.md) (Chinese) to add one.
+Send `/agent` to switch per group or thread; the chat history comes along. An agent is listed as supported only after it passes the shared contract tests; see the [adapter guide](docs/ADAPTERS.md) (Chinese) to add one.
 
 ## Install
 
-You need Node.js `^24.22.3` or `>=26.13.1`, a Feishu / Lark account, and any supported agent from the table above that already answers on your computer.
+You need a Feishu / Lark account and one of the agents above, already answering on your computer.
 
-```bash
-npx lark-bot@latest setup
-```
+- **Without a terminal**: get the installer for your system from the [download page](https://github.com/PlutoKeating/lark-bot/releases/latest), open it, press “Scan with Feishu” on the page that appears. It brings everything it needs.
+- **In a terminal**: `npx hailit@latest setup`, with Node.js `^24.22.3` or `>=26.13.1`.
 
-Scan the QR code in the terminal with the Feishu app to create the bot's app. The bot then runs in the background and comes back by itself after a crash or a reboot. Send it a message in Feishu and start working: it uses the sign-in and the models the agent on your computer already has.
+It then runs in the background and comes back after a crash or a reboot. If you run lark-bot, send `/upgrade` in the chat: it becomes HailIt and keeps your conversations, settings and the old command.
 
 See [Quick Start](docs/QUICK_START.md) (Chinese) for details.
 
 ## Use
 
+- **Know every step**: your phone gives a light nudge for each step, without filling the chat. `/steps off` turns it off.
+- **Nod**: what the agent asks becomes a card. “Allow, and don’t ask again this turn” means just that.
 - **One group per project**: send `/open ~/projects/app` and the bot creates a group with you in it. No @ is needed there, and every thread is a separate session.
-- **Overview**: send “menu” in the private chat to see what every project is doing; what waits for you comes first.
-- **Speak up any time**: a message sent during a task reaches the agent before its next step. Queueing or interrupting instead is a setting in the menu.
-- **Approvals and questions**: when the agent wants to run a command, change files or needs a decision, it sends a card. Tap it, or just type.
-- **Change settings by asking**: say “use a stronger model” or “look into the login error separately”, and the agent does it.
-- **Update**: an administrator sends `/upgrade`.
+- **Speak up any time**: a message sent during a task reaches the agent before its next step.
+- **Take everything along**: `hailit export` puts conversations and settings in one file; `hailit import` goes on with them elsewhere.
+- **Let it remember you**: `/memory` connects [GleanIt](https://gleanit.plutokeating.beer). In groups your private memories are not brought up, and everything works without it.
+- **Take over from JellIt**: with `/jellit`, what you approved in JellIt arrives here and starts once you confirm it on your phone.
 - **Repair from the chat**: when the bot does not start, a guardian process takes over Feishu; send `/safemode` and an agent without plugins helps you fix it.
 
 Send `/help` in Feishu for every command.
-
-## Models and sign-in
-
-lark-bot only connects agents to Feishu. Accounts, providers, API keys and settings of an agent are managed in the agent itself; lark-bot does not change them and only asks the agent which models it can use now.
-
-Send `/model` to see what the agent can use now, switch this conversation, or set the default of the bot.
 
 ## Development
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck && pnpm test && pnpm build
-node bin/lark-bot.mjs start
+node bin/hailit.mjs start
 ```
 
 [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Security](SECURITY.md)
 
 ## Origin and license
 
-Derived from [dsh-lark-bot](https://github.com/PlutoKeating/dsh-lark-bot) 0.24.0. Licensed under [AGPL-3.0](LICENSE).
+Derived from [dsh-lark-bot](https://github.com/PlutoKeating/dsh-lark-bot) 0.24.0. The source is public and use is free. From 0.4.0 on the license is [MIT + NO CLAUDE (MITNC-1.0)](LICENSE); versions up to 0.2.1 remain under AGPL-3.0.

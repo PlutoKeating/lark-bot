@@ -2,14 +2,16 @@ import type { NativeCommandResult } from '../../src/adapters/types.js';
 import { withAgent } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
+import { GroupConsent } from '../../src/bot/group-consent.js';
+import { StepNudgeStore } from '../../src/bot/step-nudge-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
@@ -31,7 +33,6 @@ import type { PermissionPolicy } from '../../src/bot/permission-policy-store.js'
 import type { PermissionControl } from '../../src/bot/permission-control.js';
 import type { NotificationPreference, NotificationPreferenceStore } from '../../src/bot/notification-preference-store.js';
 import type { ReplyPolicy, ReplyPolicyStore } from '../../src/bot/reply-policy-store.js';
-import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
 import { channelStubs } from '../fixtures/channel.js';
 
 vi.mock('../../src/upgrade/update-check.js', async (importOriginal) => {
@@ -359,7 +360,7 @@ describe('command router', () => {
     await tryHandleCommand('/permission deny', admin);
     expect(permissionPolicies.set).toHaveBeenCalledWith('chat-a', 'deny');
     await tryHandleCommand('/permission', admin);
-    expect(sendMarkdown).toHaveBeenLastCalledWith('chat-a', expect.stringContaining('直接拒绝'), { replyTo: 'msg-1' });
+    expect(sendMarkdown).toHaveBeenLastCalledWith('chat-a', expect.stringContaining('一律拒绝'), { replyTo: 'msg-1' });
 
     await tryHandleCommand('/permission bypass global', regular);
     expect(permissionPolicies.setGlobal).not.toHaveBeenCalled();
@@ -411,14 +412,11 @@ describe('command router', () => {
     const questions = new QuestionRegistry();
     void questions.register('chat-a', { question: 'Continue?', kind: 'text' }, 'session-1');
     const sendCard = vi.fn().mockResolvedValue('status-message');
-    const plans = new PlanApprovalRegistry();
-    void plans.register('chat-a', 'session-1');
     const ctx = makeContext({
       sessions,
       activeRuns,
       approvals,
       questions,
-      plans,
       channel: { ...channelStubs(),
         sendMarkdown: vi.fn().mockResolvedValue(undefined),
         sendCard,
@@ -434,7 +432,7 @@ describe('command router', () => {
     );
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
     expect(json).toContain('上下文已用 25%');
-    expect(json).toContain('等你处理：1 个审批、1 个提问、1 个计划');
+    expect(json).toContain('等你处理：1 个审批、1 个提问');
     expect(json).not.toMatch(/run-1|session-1/u);
   });
 
@@ -587,12 +585,9 @@ describe('command router', () => {
     }, 'session-b');
     questions.register('chat-a', { kind: 'text', question: 'A?' }, 'session-a');
     questions.register('chat-a', { kind: 'text', question: 'B?' }, 'session-b');
-    const plans = new PlanApprovalRegistry();
-    plans.register('chat-a', 'session-a');
-    plans.register('chat-a', 'session-b');
-    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions, plans }));
+    const input = await statusCardInputFor(makeContext({ sessions, approvals, questions }));
 
-    expect(input.pending).toEqual({ approvals: 1, questions: 1, plans: 1 });
+    expect(input.pending).toEqual({ approvals: 1, questions: 1 });
   });
 
   it('/status shows the directory the way a shell prompt does, with its Git branch', async () => {
@@ -791,10 +786,61 @@ describe('command router', () => {
     );
   });
 
+  it('/invite shows which groups the owner allowed, and takes that back', async () => {
+    const groupConsent = new GroupConsent(join(tmpdir(), `groups-${randomUUID()}.json`));
+    await groupConsent.decide('oc_team', 'this');
+    const ctx = makeContext({ senderId: 'ou_owner', groupConsent, accessManager: makeAccessManager({ admins: ['ou_owner'] }) });
+    const list = async (): Promise<string> => {
+      vi.mocked(ctx.channel.sendMarkdown).mockClear();
+      await tryHandleCommand('/invite list', ctx);
+      return vi.mocked(ctx.channel.sendMarkdown).mock.calls[0]![1];
+    };
+    expect(await list()).toMatch(/oc_team[^]*第一次用时先问管理员/u);
+    await tryHandleCommand('/invite remove group oc_team', ctx);
+    expect(groupConsent.of('oc_team')).toBeUndefined();
+    await groupConsent.decide('oc_team', 'all');
+    expect(await list()).toContain('都放行了');
+    // Taking back one group works while all are allowed, and the answer says what happened.
+    const remove = async (group: string): Promise<string> => {
+      vi.mocked(ctx.channel.sendMarkdown).mockClear();
+      await tryHandleCommand(`/invite remove group ${group}`, ctx);
+      return vi.mocked(ctx.channel.sendMarkdown).mock.calls[0]![1];
+    };
+    for (const group of ['oc_team', 'oc_never_seen']) {
+      expect(await remove(group)).toContain('不能再用了');
+      expect(groupConsent.of(group)).toBe('no');
+    }
+    expect(groupConsent.of('oc_other')).toBe('yes');
+    expect(await list()).toContain('除了 oc_team, oc_never_seen');
+    expect(await remove('oc_team')).toContain('先问你');
+    expect(groupConsent.of('oc_team')).toBeUndefined();
+    await tryHandleCommand('/invite remove group all', ctx);
+    expect([groupConsent.all, groupConsent.allowed]).toEqual([false, []]);
+  });
+
+  it('/open lets the group work that an administrator made with it, and nobody else\'s', async () => {
+    for (const [senderId, created, allowed] of [['ou_owner', true, ['oc_new']], ['ou_owner', false, []], ['ou_member', true, []]] as const) {
+      const groupConsent = new GroupConsent(join(tmpdir(), `groups-${randomUUID()}.json`));
+      const project = { chatId: 'oc_new', name: 'tmp', cwd: '/tmp', members: [senderId], lastOpened: 1 };
+      await tryHandleCommand('/open /tmp', makeContext({
+        senderId, groupConsent, accessManager: makeAccessManager({ admins: ['ou_owner'] }),
+        channel: { ...channelStubs(), sendCard: async () => 'card' },
+        projects: { open: async () => ({ project, created }), linkTo: (chatId: string) => `https://link.test/${chatId}`, welcome: async () => {}, checkMembers: async () => {} },
+      }));
+      expect(groupConsent.allowed).toEqual(allowed);
+    }
+  });
+
+  it('/steps turns the nudges off for the person who says so', async () => {
+    const stepNudgeStore = new StepNudgeStore(join(tmpdir(), `steps-${randomUUID()}.json`));
+    await tryHandleCommand('/steps off', makeContext({ senderId: 'ou_a', stepNudgeStore }));
+    expect([stepNudgeStore.get('ou_a'), stepNudgeStore.get('ou_b')]).toEqual([false, true]);
+  });
+
   it('lets an admin generate and download a diagnostic bundle in the original thread', async () => {
     const sendFile = vi.fn().mockResolvedValue(undefined);
     const createDiagnosticBundle = vi.fn().mockResolvedValue({
-      fileName: 'lark-bot-diagnostic-20260820.md',
+      fileName: 'hailit-diagnostic-20260820.md',
       content: Buffer.from('# diagnostic'),
     });
     const ctx = makeContext({
@@ -817,7 +863,7 @@ describe('command router', () => {
     }));
     expect(sendFile).toHaveBeenCalledWith(
       'chat-a',
-      'lark-bot-diagnostic-20260820.md',
+      'hailit-diagnostic-20260820.md',
       expect.any(Buffer),
       { replyTo: 'msg-1', threadId: 'thread-a' },
     );
@@ -953,73 +999,25 @@ describe('command router', () => {
     expect(ctx.accessManager.snapshot().admins).toContain('ou_new_admin');
   });
 
-  it('answers /help with the command index including the model command', async () => {
-    const ctx = makeContext();
+  /** What the bot says to one command, as text. */
+  async function answerTo(line: string): Promise<string> {
+    const said: string[] = [];
+    const sendMarkdown = async (chatId: string, markdown: string): Promise<void> => { said.push(`${chatId}: ${markdown}`); };
+    await expect(tryHandleCommand(line, makeContext({ channel: { ...channelStubs(), sendMarkdown } }))).resolves.toBe(true);
+    return said.join('\n');
+  }
 
-    const handled = await tryHandleCommand('/help', ctx);
-
-    expect(handled).toBe(true);
-    const call = (ctx.channel.sendMarkdown as ReturnType<typeof vi.fn>).mock
-      .calls[0];
-    expect(call?.[0]).toBe('chat-a');
-    const body = call?.[1] as string;
-    expect(body).toContain('/model');
-    expect(body).toContain('/mode');
-    expect(body).toContain('/help');
-    expect(body).toContain('/open');
+  it('/help lists the commands that exist, in the chat that asked', async () => {
+    const help = await answerTo('/help');
+    expect(help).toMatch(/^chat-a: /u);
+    for (const command of ['/model', '/open', '/help']) expect(help).toContain(command);
+    expect(help).not.toContain('/mode`');
   });
 
-  it('/mode opens a plain-language card and persists a selected mode for the scope', async () => {
-    const modes = new ExecutionModeStore(':memory:');
-    const sendCard = vi.fn().mockResolvedValue('mode-card');
-    const ctx = makeContext({
-      executionModes: modes,
-      senderId: 'ou_user',
-      channel: { ...channelStubs(), sendMarkdown: vi.fn(), sendCard },
-    });
-
-    await tryHandleCommand('/mode', ctx);
-    const card = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(card).toContain('快速');
-    expect(card).toContain('均衡');
-    expect(card).toContain('深入');
-    expect(card).toContain('Quick');
-    expect(card).toContain('Balance');
-    expect(card).toContain('Deep');
-    expect(card).toContain('"cmd":"execution-mode"');
-
-    await tryHandleCommand('/mode deep', ctx);
-    expect(modes.get('chat-a')).toBe('deep');
-    expect(ctx.channel.sendMarkdown).toHaveBeenCalledWith(
-      'chat-a',
-      expect.stringContaining('下一轮'),
-      { replyTo: 'msg-1' },
-    );
-
-    await tryHandleCommand('/effort quick', ctx);
-    expect(modes.get('chat-a')).toBe('quick');
-    expect(ctx.channel.sendMarkdown).toHaveBeenCalledWith(
-      'chat-a', expect.stringContaining('别名'), { replyTo: 'msg-1' },
-    );
-  });
-
-  it('/version reports a newer npm version with the upgrade hint', async () => {
-    const ctx = makeContext();
-    await tryHandleCommand('/version', ctx);
-    const body = (ctx.channel.sendMarkdown as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[1] as string;
-    expect(body).toContain('版本');
-    expect(body).toContain('0.14.0');
-    expect(body).toContain('/upgrade');
-  });
-
-  it('/version says already latest when the versions match', async () => {
-    vi.mocked(latestVersion).mockResolvedValueOnce('0.13.1');
-    const ctx = makeContext();
-    await tryHandleCommand('/version', ctx);
-    const body = (ctx.channel.sendMarkdown as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[1] as string;
-    expect(body).toContain('已是最新');
+  it.each([['0.14.0', ['0.14.0', '/upgrade']], ['0.13.1', ['已是最新']]])('/version with %s on npm', async (published, expected) => {
+    vi.mocked(latestVersion).mockResolvedValueOnce(published);
+    const version = await answerTo('/version');
+    for (const part of ['0.13.1', ...expected]) expect(version).toContain(part);
   });
 
   it('/upgrade lets an admin check and receive an owner-bound confirmation card', async () => {
@@ -1089,6 +1087,8 @@ describe('command router', () => {
 
     await tryHandleCommand('/jobs retry job-a', ctx);
     expect(requeueJob).toHaveBeenCalledWith('job-a', 'chat-a', '/tmp/default');
+    await tryHandleCommand('/jobs retry job-a job-b', ctx);
+    expect(requeueJob).toHaveBeenLastCalledWith('job-b', 'chat-a', '/tmp/default');
     expect(jobs.counts('chat-a', '/tmp/default').queued).toBe(1);
   });
 });

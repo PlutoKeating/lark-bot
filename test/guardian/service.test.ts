@@ -985,11 +985,9 @@ describe('GuardianService', () => {
       run: (options) => ({
         runId: options.runId,
         events: (async function* () {
-          // Reading is part of finding out what broke; nobody is asked about it.
-          outcomes.push((await options.onApprovalRequest!({ id: 'r0', toolName: 'read', reason: undefined, options: [], risk: 'low' } as never)).outcome);
           outcomes.push((await options.onApprovalRequest!({
             id: 'r1', toolName: 'shell', reason: undefined, toolInput: { command: 'rm broken' },
-            options: [{ optionId: 'y', name: 'Yes', kind: 'allow_once' }], risk: 'high',
+            options: [{ optionId: 'y', name: 'Yes', kind: 'allow_once' }],
           } as never)).outcome);
           yield { type: 'final_text', content: 'repaired' };
           yield { type: 'done', sessionId: undefined, terminationReason: 'normal' };
@@ -1012,10 +1010,10 @@ describe('GuardianService', () => {
     } as never);
     await press('ou_stranger');
     await sleep(20);
-    expect(outcomes).toEqual(['allowed-once']);
+    expect(outcomes).toEqual([]);
     await press('ou_admin');
     await task;
-    expect(outcomes).toEqual(['allowed-once', 'allowed-once']);
+    expect(outcomes).toEqual(['allowed-once']);
     expect(harness.sent.at(-1)?.input).toEqual({ markdown: 'repaired' });
   });
 });

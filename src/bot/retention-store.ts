@@ -1,9 +1,11 @@
+import type { ScopeValues } from './scope-settings.js';
+
 /**
  * Per-scope live-message retention overrides. `undefined` means the profile /
  * environment default applies. Mirrors `RunPolicyStore` semantics.
  */
 export class RetentionStore {
-  private readonly retentions = new Map<string, number>();
+  constructor(private readonly retentions: ScopeValues<number> = new Map()) {}
 
   get(scope: string): number | undefined {
     return this.retentions.get(scope);

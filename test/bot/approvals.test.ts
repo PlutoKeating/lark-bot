@@ -56,6 +56,30 @@ describe('ApprovalRegistry', () => {
     await expect(first).resolves.toBe('rejected');
   });
 
+  it('allows the rest of one run and nobody else\'s, except what decides who may do what', async () => {
+    const registry = new ApprovalRegistry();
+    const decided: string[] = [];
+    const ask = (id: string, run: string, guarded = false, scope = 'chat-a') =>
+      registry.register(scope, { ...request(id), guarded }, run, (person) => decided.push(`${id} ${person}`));
+    const mine = [ask('one', 'run-1'), ask('two', 'run-1')];
+    const guarded = ask('rights', 'run-1', true);
+    void ask('other', 'run-2');
+    void ask('elsewhere', 'run-1', false, 'chat-b');
+
+    expect(registry.allowRest('chat-a', 'gone', 'me')).toBe(false);
+    expect(registry.allowsRest('chat-a', 'run-1')).toBe(false);
+    expect(registry.allowRest('chat-a', 'one', 'me')).toBe(true);
+    expect(await Promise.all(mine)).toEqual(['allowed-once', 'allowed-once']);
+    expect(decided).toEqual(['one me', 'two me']);
+    expect([registry.pendingCount('chat-a', 'run-1'), registry.pendingCount('chat-a', 'run-2'), registry.pendingCount('chat-b')]).toEqual([1, 1, 1]);
+    expect([registry.allowsRest('chat-a', 'run-1'), registry.allowsRest('chat-a', 'run-2'), registry.allowsRest('chat-b', 'run-1')]).toEqual([true, false, false]);
+
+    // The next run asks again.
+    registry.settleSession('chat-a', 'run-1', 'cancelled');
+    expect(await guarded).toBe('cancelled');
+    expect(registry.allowsRest('chat-a', 'run-1')).toBe(false);
+  });
+
   it('does not treat a topic/member scope prefix as the parent chat scope', async () => {
     const registry = new ApprovalRegistry();
     const topic = registry.register('chat-a:thread-a', request('call-topic'), 'session-topic');

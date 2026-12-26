@@ -3,7 +3,6 @@ import { bilingualMarkdown, localizedCard } from '../../src/card/i18n.js';
 import { renderQuestionCard } from '../../src/card/question-card.js';
 import { renderStatusCard } from '../../src/card/status-card.js';
 import { renderApprovalCard } from '../../src/card/approval-card.js';
-import { renderPlanApprovalCard } from '../../src/card/plan-approval-card.js';
 import { renderModelCard } from '../../src/card/model-card.js';
 
 describe('card i18n', () => {
@@ -91,7 +90,7 @@ describe('card i18n', () => {
     const cards = [
       renderStatusCard({
         scope: 'chat-1', isolation: 'group', directory: '/repo', model: 'm', running: 0, queued: 0,
-        pending: { approvals: 0, questions: 0, plans: 0 }, permission: 'ask',
+        pending: { approvals: 0, questions: 0 }, permission: 'ask',
       }),
       renderQuestionCard({ task: { cwd: '/repo' }, id: 'q1', kind: 'text', question: 'Keep this?' }),
       renderApprovalCard({
@@ -100,7 +99,6 @@ describe('card i18n', () => {
           { optionId: 'no', name: '拒绝', kind: 'reject_once' },
         ],
       }),
-      renderPlanApprovalCard({ task: { cwd: '/repo' }, summary: 's', id: 'p1', actionScope: 'chat-1' }),
       renderModelCard({ agent: { id: 'a', name: 'A' }, listing: { providers: [] }, current: { provider: 'p', model: 'm' }, standard: undefined }),
     ] as Array<Record<string, any>>;
 

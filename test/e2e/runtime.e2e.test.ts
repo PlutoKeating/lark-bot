@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { openSync } from 'node:fs';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +24,9 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
   let guardian: ChildProcess | undefined;
   let env: NodeJS.ProcessEnv;
 
-  const cli = (...args: string[]) => run(process.execPath, [appCli(paths), ...args], { env });
+  const cli = (...args: string[]) => run(process.execPath, [appCli(paths), ...args], { env }).catch((error: Error & { stdout?: string }) => {
+    throw new Error(`${error.message}\n${error.stdout ?? ''}`);
+  });
   const json = async <T>(...file: string[]): Promise<T> => JSON.parse(await readFile(join(...file), 'utf8')) as T;
   const until = <T>(check: () => Promise<T>, timeout = 30_000): Promise<T> => vi.waitFor(check, { timeout, interval: 100 });
   /** Processes that hold the Feishu connection right now. */
@@ -41,7 +44,10 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
     const found = entries.find(({ content }) => JSON.stringify(content ?? '').includes(text));
     if (!found) throw new Error(`"${text}" is not in the chat:\n${JSON.stringify(entries).slice(-2_000)}`);
     return found;
-  }, timeout);
+  }, timeout).catch(async (error: Error) => {
+    const log = await readFile(join(root, 'guardian.log'), 'utf8').catch(() => '');
+    throw new Error(`${error.message}\n${log.slice(-6_000)}`);
+  });
   const guardianMode = async (): Promise<string> => (await json<{ mode: string }>(paths.root, 'guardian.json')).mode;
   /** Ask for the update in the chat and confirm it on the card. */
   const update = async (): Promise<number> => {
@@ -73,11 +79,11 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
       LARK_BOT_GUARDIAN_STALE_MS: '1500',
       LARK_BOT_GUARDIAN_ENGINE_DEAD_MS: '3000',
     };
-    await computer.registry.publish('0.2.0');
+    await computer.registry.publish('0.4.1');
     await run(process.execPath, [
       join(import.meta.dirname, '..', '..', 'dist', 'cli.js'), 'setup',
       '--profile', profile, '--app-id', 'cli_test', '--app-secret', 'secret', '--tenant', 'feishu', '--agent', 'opencode',
-    ], { env: { ...env, LARK_BOT_SETUP_PACKAGE: 'lark-bot@0.2.0' } });
+    ], { env: { ...env, LARK_BOT_SETUP_PACKAGE: 'hailit@0.4.1' } });
   }, 120_000);
 
   afterAll(async () => {
@@ -92,64 +98,65 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
   it('runs in the background without systemd and comes back when its process is killed', async () => {
     expect((await cli('service', 'status', '--profile', profile)).stdout).toContain('linux-portable');
     const first = await until(enginePid);
-    expect(await connected()).toEqual(['lark-bot']);
+    expect(await connected()).toEqual(['hailit']);
     process.kill(first, 'SIGKILL');
     await until(async () => expect(await enginePid()).not.toBe(first));
-    await until(async () => expect(await connected()).toEqual(['lark-bot']));
+    await until(async () => expect(await connected()).toEqual(['hailit']));
   }, 60_000);
 
   it('hands Feishu to the guardian while the bot hangs, and takes it back afterwards', async () => {
-    guardian = spawn(process.execPath, [appCli(paths), 'guardian', 'run', '--profile', profile], { env, stdio: 'ignore' });
+    const guardianLog = openSync(join(root, 'guardian.log'), 'a');
+    guardian = spawn(process.execPath, [appCli(paths), 'guardian', 'run', '--profile', profile], { env, stdio: ['ignore', guardianLog, guardianLog] });
     const pid = await enginePid();
     await until(async () => expect((await json<{ profileSeenUp: boolean }>(paths.root, 'guardian.json')).profileSeenUp).toBe(true));
     process.kill(pid, 'SIGSTOP');
     await until(async () => expect(await guardianMode()).toBe('takeover'));
     const since = (await computer.feishu()).length;
     await computer.say('/safemode status');
-    expect(await appears('守护已接管', since)).toMatchObject({ source: 'lark-bot-guardian' });
+    expect(await appears('守护已接管', since)).toMatchObject({ source: 'hailit-guardian' });
     process.kill(pid, 'SIGCONT');
     await until(async () => expect(await guardianMode()).toBe('standby'));
-    expect(await connected()).toEqual(['lark-bot']);
+    expect(await connected()).toEqual(['hailit']);
     expect(await enginePid()).toBe(pid);
   }, 60_000);
 
   it('updates from the chat and says so once the new version runs', async () => {
-    await computer.registry.publish('0.3.0');
+    await computer.registry.publish('0.5.0');
     const since = await update();
-    await appears('已更新到 `0.3.0`', since, 90_000);
-    expect(installedVersion(paths)).toBe('0.3.0');
-    expect(await connected()).toEqual(['lark-bot']);
+    await appears('已更新到 `0.5.0`', since, 90_000);
+    expect(installedVersion(paths)).toBe('0.5.0');
+    expect(await connected()).toEqual(['hailit']);
     await until(async () => expect(await json(paths.root, 'upgrade-state.json')).toMatchObject({
-      lastUpgrade: { fromVersion: '0.2.0', toVersion: '0.3.0' },
+      lastUpgrade: { fromVersion: '0.4.1', toVersion: '0.5.0' },
     }));
   }, 120_000);
 
   it('keeps the running version when the new one does not start', async () => {
     const pid = await enginePid();
-    await computer.registry.publish('0.4.0', 'throw new Error("broken build");');
-    await appears('没能更新到 `0.4.0`', await update(), 90_000);
-    expect(installedVersion(paths)).toBe('0.3.0');
+    await computer.registry.publish('0.6.0', 'throw new Error("broken build");');
+    await appears('没能更新到 `0.6.0`', await update(), 90_000);
+    expect(installedVersion(paths)).toBe('0.5.0');
     expect(await enginePid()).toBe(pid);
     await expect(access(`${paths.appDir}.previous`)).rejects.toThrow();
   }, 120_000);
 
   it('rescues a version that breaks later: guardian, safe mode with the real agent, rollback', async () => {
-    await computer.registry.publish('0.5.0', 'if (process.argv[2] === "start") throw new Error("broken at start");');
+    await computer.registry.publish('0.7.0', 'if (process.argv[2] === "start") throw new Error("broken at start");');
     await update();
     await until(async () => expect(await guardianMode()).toBe('takeover'), 120_000);
-    expect(installedVersion(paths)).toBe('0.5.0');
+    expect(installedVersion(paths)).toBe('0.7.0');
 
     let since = (await computer.feishu()).length;
     await computer.say('/safemode');
     await appears('安全模式已就绪', since, 60_000);
     since = (await computer.feishu()).length;
     await computer.say('why does the bot not start?');
-    expect(await appears('tok0 tok1 tok2', since, 60_000)).toMatchObject({ source: 'lark-bot-guardian' });
+    expect(await appears('tok0 tok1 tok2', since, 60_000)).toMatchObject({ source: 'hailit-guardian' });
 
     await cli('upgrade', '--profile', profile, '--rollback', '--yes', '--restart');
-    expect(installedVersion(paths)).toBe('0.3.0');
+    expect(installedVersion(paths)).toBe('0.5.0');
     await until(async () => expect(await guardianMode()).toBe('standby'));
-    await until(async () => expect(await connected()).toEqual(['lark-bot']));
+    await until(async () => expect(await connected()).toEqual(['hailit']));
   }, 300_000);
 
   it('stays down when it was stopped on purpose', async () => {
@@ -158,9 +165,9 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
     const since = (await computer.feishu()).length;
     await computer.say('/safemode exit');
     await appears('当前不在安全模式', since);
-    expect(await connected()).toEqual(['lark-bot-guardian']);
+    expect(await connected()).toEqual(['hailit-guardian']);
     await cli('service', 'start', '--profile', profile);
-    await until(async () => expect(await connected()).toEqual(['lark-bot']));
+    await until(async () => expect(await connected()).toEqual(['hailit']));
   }, 60_000);
 });
 

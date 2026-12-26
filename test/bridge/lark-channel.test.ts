@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { adaptLarkChannel } from '../../src/bridge/lark-channel.js';
 import type { LarkChannel } from '@larksuite/channel';
 
-describe('adaptLarkChannel', () => {
+describe('the Feishu channel', () => {
   it('uploads an in-memory file without granting local filesystem access', async () => {
     const send = vi.fn().mockResolvedValue({ messageId: 'file-message' });
     const channel = { send } as unknown as LarkChannel;
@@ -64,45 +64,33 @@ describe('adaptLarkChannel', () => {
       .rejects.toThrow('no message_id');
   });
 
-  it('sends a live card once and merges a burst of updates into the newest version', async () => {
-    const send = vi.fn().mockResolvedValue({ messageId: 'card-1' });
-    const updateCard = vi.fn().mockResolvedValue(undefined);
-    const bridge = adaptLarkChannel({ send, updateCard } as unknown as LarkChannel);
+  describe('a live card', () => {
+    async function open(updateCard: ReturnType<typeof vi.fn>) {
+      const send = vi.fn(async () => ({ messageId: 'om_live' }));
+      const card = await adaptLarkChannel({ send, updateCard } as unknown as LarkChannel).openCard('oc_chat', { v: 0 });
+      return { card, send, shown: () => updateCard.mock.calls.map(([, { v }]) => v as number) };
+    }
 
-    const card = await bridge.openCard('oc_chat', { v: 0 });
-    card.update({ v: 1 });
-    card.update({ v: 2 });
-    await vi.waitFor(() => expect(updateCard).toHaveBeenCalled());
-    await card.settle({ v: 3 });
+    it('skips the versions nobody would have had time to see', async () => {
+      const { card, send, shown } = await open(vi.fn(async () => undefined));
+      for (const v of [1, 2, 3]) card.update({ v });
+      await vi.waitFor(() => expect(shown()).toEqual([3]));
+      card.update({ v: 4 });
+      await card.settle({ v: 5 });
+      expect(shown()).toEqual([3, 5]);
+      expect(send).toHaveBeenCalledOnce();
+    });
 
-    expect(send).toHaveBeenCalledOnce();
-    expect(updateCard.mock.calls).toEqual([['card-1', { v: 2 }], ['card-1', { v: 3 }]]);
-  });
+    it('tries again when Feishu does not answer, and gives up quietly', async () => {
+      const { card, shown } = await open(vi.fn(async () => { throw new Error('timeout'); }));
+      await card.settle({ v: 1 });
+      expect(shown()).toEqual([1, 1, 1]);
+    });
 
-  it('retries a failed patch and never fails the run over a card', async () => {
-    const updateCard = vi.fn()
-      .mockRejectedValueOnce(new Error('temporary timeout'))
-      .mockResolvedValue(undefined);
-    const send = vi.fn().mockResolvedValue({ messageId: 'card-1' });
-    const bridge = adaptLarkChannel({ send, updateCard } as unknown as LarkChannel);
-    const card = await bridge.openCard('oc_chat', { v: 0 });
-    await card.settle({ v: 1 });
-    expect(updateCard).toHaveBeenCalledTimes(2);
-
-    updateCard.mockReset().mockRejectedValue(new Error('down'));
-    await expect(card.settle({ v: 2 })).resolves.toBeUndefined();
-  });
-
-  it('leaves a card alone after someone withdrew it', async () => {
-    const updateCard = vi.fn().mockRejectedValue(
-      Object.assign(new Error('The message was withdrawn'), { code: 230011 }),
-    );
-    const send = vi.fn().mockResolvedValue({ messageId: 'card-1' });
-    const bridge = adaptLarkChannel({ send, updateCard } as unknown as LarkChannel);
-    const card = await bridge.openCard('oc_chat', { v: 0 });
-    await card.settle({ v: 1 });
-    await card.settle({ v: 2 });
-    expect(updateCard).toHaveBeenCalledOnce();
-    expect(send).toHaveBeenCalledOnce();
+    it('shows nothing more once somebody withdrew the message', async () => {
+      const { card, shown } = await open(vi.fn(async () => { throw Object.assign(new Error('gone'), { code: 230011 }); }));
+      for (const v of [1, 2]) await card.settle({ v });
+      expect(shown()).toEqual([1]);
+    });
   });
 });

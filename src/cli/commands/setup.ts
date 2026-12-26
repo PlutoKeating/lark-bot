@@ -3,6 +3,7 @@ import { loadRuntimeEnv } from '../../config/env.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { installGuardian } from '../../guardian/install.js';
+import type { RegistrationDeps } from '../../onboard/registration.js';
 import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
 import { installApp, ownPackageSpec } from '../../upgrade/app-install.js';
@@ -29,6 +30,9 @@ export interface SetupDeps {
   agents?: readonly AgentDefinition[];
   service?: { install(): Promise<ServiceStatus> };
   installGuardian?: typeof installGuardian;
+  /** How the code to scan is shown; in the terminal without it. */
+  onboarding?: RegistrationDeps;
+  onStep?: (step: 'install' | 'scan' | 'start') => void;
 }
 
 /** Everything a new bot needs: the package, a Feishu app, a service that keeps it running, and its safety net. */
@@ -46,35 +50,38 @@ export async function runSetup(options: SetupOptions = {}, deps: SetupDeps = {})
   const picked = pickAgent(agents, options.agent);
 
   const spec = ownPackageSpec(source);
+  deps.onStep?.('install');
   output(`正在安装 ${spec}……\n`);
   await (deps.install ?? installApp)(paths, spec, { env: source });
 
+  deps.onStep?.('scan');
   const store = new ConfigStore(paths.configFile);
   await store.load();
-  await (deps.ensureProfile ?? ensureBotProfile)(store, { env, profileName, allowOnboarding: true });
+  await (deps.ensureProfile ?? ensureBotProfile)(store, { env, profileName, allowOnboarding: true, ...(deps.onboarding && { onboarding: deps.onboarding }) });
 
   const choices = new AgentChoices(paths.profilePath(profileName, 'agents.json'));
   await choices.load();
   if (picked && (options.agent || choices.defaultAgent() === undefined)) await choices.setDefaultAgent(picked.id);
 
+  deps.onStep?.('start');
   const service = deps.service ?? new ServiceManager({ profile: profileName, env: source, paths });
   const status = await service.install();
   if (status.state !== 'running') {
-    throw new Error(`后台服务没有启动（${status.detail}）。查看日志：npx lark-bot@latest service logs --profile ${profileName}`);
+    throw new Error(`后台服务没有启动（${status.detail}）。查看日志：npx hailit@latest service logs --profile ${profileName}`);
   }
   const withGuardian = options.guardian !== false;
   if (withGuardian) {
     const guardian = await (deps.installGuardian ?? installGuardian)({ env, profile: profileName });
     output(`${guardian.messages.join('\n')}\n`);
     if (!guardian.ok) {
-      output('\n注意：guardian 服务未完全启用，请按上方提示手动执行；也可稍后重跑 `npx lark-bot@latest guardian install`。\n');
+      output('\n注意：guardian 服务未完全启用，请按上方提示手动执行；也可稍后重跑 `npx hailit@latest guardian install`。\n');
     }
   }
   const installed = agents.filter(({ ok }) => ok);
   output(`\n✅ 机器人已在后台运行，电脑重启后会自己启动。\n`);
   output(withGuardian
-    ? '安全网守护已默认安装：机器人下线后仍可在飞书发送 /safemode 进入仅核心安全模式自救。\n查看状态：npx lark-bot@latest guardian status\n'
-    : '本次未安装安全网守护（--no-guardian）。需要时随时执行 npx lark-bot@latest guardian install。\n');
+    ? '安全网守护已默认安装：机器人下线后仍可在飞书发送 /safemode 进入仅核心安全模式自救。\n查看状态：npx hailit@latest guardian status\n'
+    : '本次未安装安全网守护（--no-guardian）。需要时随时执行 npx hailit@latest guardian install。\n');
   output(installed.length > 0
     ? `这台电脑上找到的 agent：${installed.map(({ name }) => name).join('、')}。` +
       (installed.length > 1

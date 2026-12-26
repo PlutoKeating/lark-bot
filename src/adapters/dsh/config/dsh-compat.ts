@@ -4,12 +4,12 @@ const OLDEST = [0, 3, 0, 1] as const;
 /** Why this version of dsh cannot be used; undefined when it can. */
 export function versionProblem(version: string): string | undefined {
   const [, major, minor, patch, tag, build] = /(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.?(\d+)?)?/u.exec(version) ?? [];
-  if (Number(major) > 0 || Number(minor) >= 4) return `DeepSeek Harness ${version} is newer than this version of lark-bot knows. Update lark-bot.`;
+  if (Number(major) > 0 || Number(minor) >= 4) return `DeepSeek Harness ${version} is newer than this version of HailIt knows. Update HailIt.`;
   // A release counts as newer than all of its release candidates, those as newer than any beta.
   const candidate = tag === undefined ? Infinity : tag === 'rc' ? Number(build) : 0;
   const found = [Number(major), Number(minor), Number(patch), candidate];
   const difference = OLDEST.map((part, index) => found[index]! - part).find((part) => part !== 0) ?? 0;
-  return difference >= 0 ? undefined : `DeepSeek Harness ${version} is too old for lark-bot. Update it to 0.3 or newer.`;
+  return difference >= 0 ? undefined : `DeepSeek Harness ${version} is too old for HailIt. Update it to 0.3 or newer.`;
 }
 
 /**

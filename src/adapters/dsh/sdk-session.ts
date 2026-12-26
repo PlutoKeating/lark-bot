@@ -496,7 +496,7 @@ export class SdkRuntime {
   }
 
   private async answerRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
-    const decide = ({ callId, toolName, toolInput, risk, reason, ...from }: LarkApprovalRequest): Promise<ApprovalDecision> => {
+    const decide = ({ callId, toolName, toolInput, personal, reason, ...from }: LarkApprovalRequest): Promise<ApprovalDecision> => {
       const sessionId = this.rootOf(from.sessionId);
       const options = this.activities.get(sessionId)?.options ?? this.lastOptions.get(sessionId);
       return options?.onApprovalRequest?.({
@@ -506,7 +506,7 @@ export class SdkRuntime {
         toolName,
         reason,
         ...(toolInput === undefined ? {} : { toolInput }),
-        ...(risk === undefined ? {} : { risk }),
+        ...(personal === undefined ? {} : { personal }),
         options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
           { optionId: 'reject', name: 'Reject', kind: 'reject_once' },

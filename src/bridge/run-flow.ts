@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  AgentEvent,
   AgentRun,
   AgentRunOptions,
   NativeCommandResult,
@@ -9,12 +10,11 @@ import type {
 import type { Agent } from '../agents/hub.js';
 import type { ActiveRunHandle, ActiveRuns } from '../bot/active-runs.js';
 import { taskOf } from '../bot/running-tasks.js';
-import { lastRemark, type TaskContext } from '../card/task-context.js';
+import { lastRemark, projectName, type TaskContext } from '../card/task-context.js';
 import { ApprovalRegistry } from '../bot/approvals.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { QuestionRegistry } from '../bot/questions.js';
-import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import { bilingualMarkdown } from '../card/i18n.js';
 import { deniedNotice } from '../card/denied-notice.js';
 import { renderApprovalCard } from '../card/approval-card.js';
@@ -34,14 +34,14 @@ import { formatDuration, type ProcessOutcome } from '../card/process-card.js';
 import { redactSecrets, truncateUtf8Safe } from '../config/security.js';
 import type { StreamingChannel } from './types.js';
 import type { ChatBubbles } from './chat-bubbles.js';
+import type { StepNudges } from '../notify/step-nudges.js';
 import { RunPresenter } from './run-presenter.js';
-import { permissionPolicyDenial, planGateDenial, toolApprovalDenial } from '../policy/tool-policy.js';
 import type { ApprovalDecision, ApprovalOutcome, ApprovalRequest } from '../adapters/types.js';
 import type { QuestionCardInput } from '../card/question-card.js';
 import type { SendOptions } from './send-options.js';
 import type { PermissionPolicyStore } from '../bot/permission-policy-store.js';
-import type { ExecutionMode } from '../bot/execution-mode-store.js';
-import { renderChannelContext, type ChannelContext } from './channel-context.js';
+import type { AgentLanguage } from '../bot/language-policy-store.js';
+import { carryOver, type CarriedMessage } from './carry-over.js';
 
 export interface RunFlowInput {
   scope: string;
@@ -66,8 +66,8 @@ export interface RunFlowInput {
   permissionPolicies?: PermissionPolicyStore;
   onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   questions?: QuestionRegistry;
-  plans?: PlanApprovalRegistry;
   densityStore?: DensityStore;
+  stepNudges?: Pick<StepNudges, 'watch'>;
   /** Everyone whose messages the run works on; people who join in later are added. */
   speakers?: Set<string>;
   /** An agent in another conversation wrote the messages. */
@@ -79,8 +79,6 @@ export interface RunFlowInput {
   /** Provider route resolved from `model` (hot-switch support). */
   provider?: string;
   model?: string;
-  /** Snapshotted when this run starts; later /mode changes affect only later runs. */
-  executionMode?: ExecutionMode;
   stopGraceMs?: number;
   runTimeoutMs?: number;
   images?: string[];
@@ -100,12 +98,17 @@ export interface RunFlowInput {
   quoteOnce?: boolean;
   /** Called once the run can be steered. */
   onStarted?: (run: ActiveRunHandle) => void;
+  onEvent?: (event: AgentEvent) => void;
+  /** The messages as the job ledger knows them, so that a failed run can be tried again with one tap. */
+  retryIds?: readonly string[];
   /** Visible member identity when the group uses member-isolated scopes. */
   scopeOwner?: string;
   /** Trusted peer identities available for an explicit lark_notify handoff. */
   collaborationPeers?: Array<{ name: string; openId: string; displayName?: string }>;
-  /** Non-secret bridge metadata injected on every fresh and resumed turn. */
-  channelContext?: ChannelContext;
+  /** Only a private chat is certain to have no other readers. */
+  chatType?: 'p2p' | 'group' | 'topic';
+  /** A language somebody chose for the answers with `/language`. */
+  answerLanguage?: AgentLanguage;
   onCheckpoint?: (checkpoint: {
     runId: string;
     stage: 'starting' | 'thinking' | 'tool' | 'responding' | 'finalizing';
@@ -123,11 +126,8 @@ export async function runAgentBatch(input: RunFlowInput): Promise<RunBatchOutcom
     // Nothing was shown yet: the workspace or the adapter could not start.
     log.fail('run-flow', error, { scope: input.scope });
     const reason = truncateUtf8Safe(redactSecrets(errorMessage(error)), 1_500);
-    await input.channel.sendMarkdown(
-      input.chatId,
-      bilingualMarkdown(`⚠️ 任务没能启动：${reason}`, `⚠️ The task could not start: ${reason}`),
-      input.replyTo ? { replyTo: input.replyTo } : {},
-    );
+    const { channel, chatId, replyTo } = input;
+    await channel.sendMarkdown(chatId, bilingualMarkdown(`⚠️ 任务没能启动：${reason}`, `⚠️ The task could not start: ${reason}`), replyTo ? { replyTo } : {});
     return 'failed';
   }
 }
@@ -155,8 +155,7 @@ async function runBatch(input: RunFlowInput): Promise<RunBatchOutcome> {
 
   let result = await runAttempt(input, cwd, sessionId, replyOptions);
   if (result.resumeFailed) {
-    // The persisted session cannot be continued. Its history is replayed
-    // from the bridge's own transcript in a new session.
+    // The persisted session cannot be continued; a new one starts with what was said last.
     await input.channel.sendMarkdown(input.chatId, bilingualMarkdown(
       'ℹ️ 之前的会话无法继续，已带着聊天记录开了新会话。',
       'ℹ️ The previous session could not be continued, so a new one was started with the chat history.',
@@ -180,10 +179,9 @@ async function runAttempt(
   sessionId: string | undefined,
   replyOptions: SendOptions,
 ): Promise<RunResult> {
-  // A resumed session already holds the conversation; every other run
-  // replays the bridge's transcript.
+  // A resumed session already holds the conversation; to any other one the agent is new.
   const history = sessionId !== undefined ? [] : input.sessions.historyFor(input.scope, workspaceCwd);
-  const prompt = buildPrompt(history, input.messages, input.role, input.collaborationPeers, input.executionMode ?? 'balanced', input.channelContext);
+  const prompt = buildPrompt(input, history);
   const runId = randomUUID();
   const run = input.agent.adapter.run(runOptions(input, { runId, workspaceCwd, sessionId, prompt, replyOptions }));
   return followRun(input, run, { runId, workspaceCwd, sessionId, replyOptions });
@@ -220,9 +218,8 @@ export async function runNativeCommand(
   }
 }
 
-/** Only a private chat is certain to have no other readers. */
-function isShared({ channelContext }: RunFlowInput): boolean {
-  return channelContext?.chatType !== 'p2p';
+function isShared({ chatType }: RunFlowInput): boolean {
+  return chatType !== 'p2p';
 }
 
 function runOptions(
@@ -303,7 +300,6 @@ function humanInputHandlers(
             // Only a topic needs an anchor; elsewhere the card stands on its own.
             sendOptions: input.threadId === undefined ? {} : { ...sendOptions, threadId: input.threadId },
             approvals: input.approvals,
-            ...(input.plans ? { plans: input.plans } : {}),
             ...(input.permissionPolicies ? { permissionPolicies: input.permissionPolicies } : {}),
             ...(input.onApprovalWaiting ? { onApprovalWaiting: input.onApprovalWaiting } : {}),
           }),
@@ -394,6 +390,7 @@ async function followRun(
     sendOptions: replyOptions,
     ...(input.quoteOnce ? { quoteOnce: true } : {}),
     ...(input.scopeOwner ? { owner: input.scopeOwner } : {}),
+    ...(input.retryIds ? { retryIds: input.retryIds } : {}),
     ...(input.cardDelayMs === undefined ? {} : { cardDelayMs: input.cardDelayMs }),
     ...(input.deliverFinalReply
       ? {
@@ -428,10 +425,15 @@ async function followRun(
   const waitingForHuman = (): boolean =>
     [runId, activeSessionId].some((owner) => owner !== undefined && Boolean(
       input.approvals?.pendingCount(input.scope, owner) ||
-      input.questions?.pendingCount(input.scope, owner) ||
-      input.plans?.pendingCount(input.scope, owner),
+      input.questions?.pendingCount(input.scope, owner),
     ));
   const timeoutMs = (): number => input.runPolicies?.get(input.scope) ?? input.runTimeoutMs ?? 0;
+  const nudges = input.handedOver ? undefined : input.stepNudges?.watch({
+    chatId: input.chatId,
+    people: () => handle.speakers ?? [],
+    title: projectName(taskOf(handle)),
+    waiting: waitingForHuman,
+  });
   const watchdog = new IdleWatchdog(timeoutMs, waitingForHuman);
   const rearm = (owner: string | undefined): void => {
     if (owner === runId || owner === activeSessionId) watchdog.touch();
@@ -439,10 +441,9 @@ async function followRun(
   const unsubscribe = [
     input.questions?.onSettled(input.scope, rearm),
     input.approvals?.onSettled(input.scope, rearm),
-    input.plans?.onSettled(input.scope, rearm),
   ];
 
-  const consume = async (): Promise<void> => {
+  async function consume(): Promise<void> {
     for await (const event of run.events) {
       if (watchdog.expired) return;
       watchdog.touch();
@@ -489,9 +490,10 @@ async function followRun(
           model: activeModel,
         });
       }
-      presenter.handle(event);
+      for (const listener of [presenter, nudges]) listener?.handle(event);
+      input.onEvent?.(event);
     }
-  };
+  }
 
   try {
     await checkpoint('starting');
@@ -518,28 +520,10 @@ async function followRun(
     await presenter.finish(outcome, outcome === 'idle_timeout'
       ? formatDuration(timeoutMs())
       : failure === undefined ? undefined : truncateUtf8Safe(redactSecrets(failure), 1_500));
-    if (!cleared()) input.sessions.recordExchange(
-      input.scope,
-      workspaceCwd,
-      userMessages,
-      presenter.messages.join('\n\n'),
-      {
-        ...(input.retention === undefined ? {} : { retention: input.retention }),
-        ...(input.archiver
-          ? {
-              onArchive: (overflow) =>
-                input.archiver!.archive({
-                  scope: input.scope,
-                  cwd: workspaceCwd,
-                  messages: overflow,
-                  source: 'retention',
-                }).then(() => pruneArchives(input, workspaceCwd)),
-            }
-          : {}),
-      },
-    );
+    if (!cleared()) recordExchange(input, workspaceCwd, userMessages, presenter.messages.join('\n\n'));
     return { outcome, resumeFailed: false };
   } finally {
+    void nudges?.finish(outcomeOf(outcome));
     watchdog.stop();
     stopWatchingChat?.();
     for (const off of unsubscribe) off?.();
@@ -549,7 +533,6 @@ async function followRun(
       if (owner === undefined) continue;
       input.approvals?.settleSession(input.scope, owner, 'cancelled');
       input.questions?.settleSession(input.scope, owner);
-      input.plans?.settleSession(input.scope, owner);
     }
   }
 }
@@ -604,6 +587,20 @@ function modelRoute(provider: string | undefined, model: string | undefined): st
   return provider === undefined ? model : `${provider}/${model}`;
 }
 
+/** What was said stays in the conversation; what no longer fits moves to its archive. */
+function recordExchange(input: RunFlowInput, cwd: string, asked: string[], answered: string): void {
+  const { scope, archiver, retention } = input;
+  input.sessions.recordExchange(scope, cwd, asked, answered, {
+    ...(retention === undefined ? {} : { retention }),
+    ...(archiver && {
+      onArchive: async (messages) => {
+        await archiver.archive({ scope, cwd, messages, source: 'retention' });
+        await pruneArchives(input, cwd);
+      },
+    }),
+  });
+}
+
 async function pruneArchives(input: RunFlowInput, workspaceCwd: string): Promise<void> {
   if (!input.archiver) return;
   await input.archiver.prune({
@@ -642,17 +639,16 @@ export function approvalHandlerFor(
     /** The run a request belongs to. */
     ownerOf?: (sessionId: string | undefined) => string;
     sendOptions?: SendOptions;
-    plans?: PlanApprovalRegistry;
-    permissionPolicies?: PermissionPolicyStore;
+      permissionPolicies?: PermissionPolicyStore;
     onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   },
 ): (request: ApprovalRequest) => Promise<ApprovalDecision> {
   return async (request) => {
     const policy = input.permissionPolicies?.get(input.scope) ?? 'ask';
-    const harmless = request.risk === 'low' || (request.risk === 'personal' && !input.othersRead);
-    if (policy === 'bypass') return { outcome: 'allowed-once' };
+    const owner = input.ownerOf?.(request.sessionId);
+    if (policy === 'bypass' || (request.personal && !input.othersRead)) return { outcome: 'allowed-once' };
     if (policy === 'deny') {
-      if (!harmless) try {
+      try {
         await input.channel.sendMarkdown(
           input.chatId,
           deniedNotice(input.task(request.sessionId), request.toolName, request.toolInput),
@@ -661,12 +657,10 @@ export function approvalHandlerFor(
       } catch (error) {
         log.warn('approval-policy', 'deny-notice-failed', { scope: input.scope, error });
       }
-      return { outcome: 'rejected', denial: permissionPolicyDenial(input.scope, request.toolName) };
+      return { outcome: 'rejected', denial: 'The user has set this chat to refuse everything that needs permission.' };
     }
-    if (request.risk === 'high' && input.plans?.required && !input.plans.covers(request.sessionId ?? '')) {
-      return { outcome: 'rejected', denial: planGateDenial() };
-    }
-    if (policy === 'allow' || harmless) return { outcome: 'allowed-once' };
+    if (policy === 'allow' && !request.personal) return { outcome: 'allowed-once' };
+    if (owner !== undefined && input.approvals?.allowsRest(input.scope, owner)) return { outcome: 'allowed-once' };
     if (!input.approvals) return { outcome: 'cancelled' };
     const task = input.task(request.sessionId);
     const cardRequest: ApprovalRequest = {
@@ -674,7 +668,7 @@ export function approvalHandlerFor(
       id: `approval-${randomUUID().replaceAll('-', '')}`,
       callId: request.callId ?? request.id,
     };
-    const promise = input.approvals.register(input.scope, cardRequest, input.ownerOf?.(request.sessionId));
+    const promise = input.approvals.register(input.scope, cardRequest, owner);
     const cancel = (): void => { input.approvals?.cancel(input.scope, cardRequest.id); };
     request.signal?.addEventListener('abort', cancel, { once: true });
     if (request.signal?.aborted) cancel();
@@ -690,6 +684,7 @@ export function approvalHandlerFor(
           ...(cardRequest.toolInput === undefined ? {} : { toolInput: cardRequest.toolInput }),
           options: cardRequest.options,
           actionScope: input.scope,
+          ...(owner === undefined ? {} : { turn: true }),
         }),
         input.sendOptions,
       );
@@ -705,8 +700,9 @@ export function approvalHandlerFor(
     } finally {
       cancelReminder?.();
     }
-    await settleCard(input.channel, messageId, approvalSettledText(request.toolName, request.toolInput, outcome));
-    return { outcome, ...(outcome === 'rejected' ? { denial: toolApprovalDenial(request.toolName) } : {}) };
+    const rest = owner !== undefined && input.approvals.allowsRest(input.scope, owner);
+    await settleCard(input.channel, messageId, approvalSettledText(request.toolName, request.toolInput, outcome, rest));
+    return { outcome, ...(outcome === 'rejected' ? { denial: 'The user did not allow this call.' } : {}) };
   };
 }
 
@@ -755,77 +751,34 @@ export function questionHandlerFor(
   };
 }
 
+/** What the user wrote, after what they configured for this chat. */
 function buildPrompt(
-  history: Array<{ role: 'user' | 'assistant'; content: string }>,
-  messages: string[],
-  role: RoleDefinition | undefined,
-  collaborationPeers: RunFlowInput['collaborationPeers'],
-  executionMode: ExecutionMode,
-  channelContext?: ChannelContext,
+  { messages, role, collaborationPeers, answerLanguage }: RunFlowInput,
+  history: readonly CarriedMessage[],
 ): string {
-  const rolePreamble = role ? renderRolePreamble(role) : undefined;
-  const collaborationPreamble = renderCollaborationPreamble(collaborationPeers);
-  const executionPreamble = renderExecutionModePreamble(executionMode);
-  const userText = messages.join('\n\n');
-
-  const transcript = history
-    .map((message) => `${message.role === 'user' ? 'User' : 'Assistant'}: ${message.content}`)
-    .join('\n\n');
-
-  const parts: string[] = [];
-  if (channelContext) parts.push(renderChannelContext(channelContext), '');
-  parts.push(executionPreamble, '');
-  if (rolePreamble) parts.push(rolePreamble, '');
-  if (collaborationPreamble) parts.push(collaborationPreamble, '');
-  if (history.length > 0) {
-    parts.push('Continue the conversation using the history below.', '', transcript, '');
-  }
-  parts.push(`Current user message:\n${userText}`);
-  return parts.join('\n');
+  const before = [
+    answerLanguage === 'zh' ? 'Answer in Chinese.' : answerLanguage === 'en' ? 'Answer in English.' : undefined,
+    role && renderRolePreamble(role),
+    renderPeers(collaborationPeers),
+    carryOver(history),
+  ].filter((part) => part !== undefined);
+  const said = messages.join('\n\n');
+  return before.length === 0 ? said : [...before, `[Message]\n${said}`].join('\n\n');
 }
 
-export function renderExecutionModePreamble(mode: ExecutionMode): string {
-  const guidance = mode === 'quick'
-    ? 'Answer directly with only the necessary investigation and verification. Prefer the shortest reliable path.'
-    : mode === 'deep'
-      ? 'Investigate thoroughly and verify assumptions and results. Use additional checks when they materially reduce uncertainty.'
-      : 'Balance speed with reasonable investigation and verification. Use the normal reliable workflow for the task.';
-  return [
-    `[Execution mode: ${mode}]`,
-    guidance,
-    'The mode changes neither the permission rules nor the scope the user asked for.',
-  ].join('\n');
-}
-
-function renderCollaborationPreamble(
-  peers: RunFlowInput['collaborationPeers'],
-): string | undefined {
+function renderPeers(peers: RunFlowInput['collaborationPeers']): string | undefined {
   if (!peers || peers.length === 0) return undefined;
   return [
-    '[Trusted bot collaboration peers]',
+    '[Other bots of this user; lark_notify mentions one by its open_id]',
     ...peers.map((peer) =>
       `- ${peer.name}${peer.displayName ? ` (${peer.displayName})` : ''}: open_id=${peer.openId}`
     ),
-    'When the user or your assigned workflow requests a handoff, call lark_notify for the current chat/scope, include a concise result/next-step summary, and pass exactly one listed open_id in mention_user_ids. Never guess an identity or start an unrequested bot loop.',
   ].join('\n');
 }
 
+/** The role as the user wrote it. */
 export function renderRolePreamble(role: RoleDefinition): string {
-  const lines = [
-    `[Role instructions]`,
-    `Role: ${role.name} (${role.id})`,
-    `Persona: ${role.persona}`,
-  ];
-  if (role.model) lines.push(`Model preference: ${role.model}`);
-  if (role.tools) lines.push(`Tools guidance: ${role.tools}`);
-  if (role.agentsMd) {
-    lines.push('', 'Role rules (AGENTS.md):', role.agentsMd);
-  }
-  lines.push(
-    '',
-    'Stay in this role for the whole turn unless the user explicitly changes it.',
-  );
-  return lines.join('\n');
+  return [`[Role: ${role.name}]`, role.persona, role.tools, role.agentsMd].filter(Boolean).join('\n\n');
 }
 
 function errorMessage(error: unknown): string {

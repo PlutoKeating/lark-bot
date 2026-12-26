@@ -1,4 +1,3 @@
-import type { ToolRisk } from '../types.js';
 import type { SdkPromptContentBlock } from '@deepseek-ai/dsh-sdk-protocol';
 
 /**
@@ -30,8 +29,8 @@ export interface LarkApprovalRequest {
   toolName: string;
   callId?: string;
   toolInput?: unknown;
-  /** Absent when dsh itself wants a person to decide. */
-  risk?: ToolRisk;
+  /** dsh would not ask, but the call reads what its owner told the agent alone. */
+  personal?: true;
   reason?: string;
 }
 

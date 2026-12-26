@@ -66,6 +66,12 @@ describe('snapshotServiceEnv', () => {
     });
   });
 
+  it('keeps the places the service already searched when an update starts with a short PATH', () => {
+    const own = dirname(new URL(import.meta.url).pathname);
+    const env = snapshotServiceEnv({ PATH: '/usr/bin' }, [], { PATH: `${own}:/usr/bin:/gone/since` });
+    expect(env.PATH).toBe(`${NODE_BIN_DIR}:/usr/bin:${own}`);
+  });
+
   it('leaves out what belongs to a single command', () => {
     expect(snapshotServiceEnv({ LARK_BOT_AGENT: 'opencode', LARK_BOT_SETUP_PACKAGE: '/tmp/lark-bot.tgz' }))
       .toEqual({ LARK_BOT_AGENT: 'opencode' });

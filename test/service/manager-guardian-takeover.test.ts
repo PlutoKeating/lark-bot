@@ -27,7 +27,7 @@ class RecordingController implements ServiceController {
   readonly platform: ServicePlatform = 'linux-systemd';
   calls: string[] = [];
   private state: ServiceStatus = {
-    name: 'lark-bot',
+    name: 'hailit',
     platform: this.platform,
     installed: false,
     autostartEnabled: false,

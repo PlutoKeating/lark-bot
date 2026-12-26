@@ -32,6 +32,7 @@ import { ConfigStore, type ProfileConfig } from '../config/profile-store.js';
 import { isEventFresh } from '../config/security.js';
 import { openLarkChannel } from '../bridge/sdk-channel.js';
 import { log } from '../core/logger.js';
+import { Comeback } from './comeback.js';
 import {
   parseGuardianCommand,
   SAFEMODE_HELP,
@@ -65,7 +66,7 @@ import {
  *
  * A minimal process independent of the bot that:
  *  1. stays silent (no Feishu connection) while the bot is up (fresh
- *     heartbeat or live `lark-bot start --profile <name>` process);
+ *     heartbeat or live `hailit start --profile <name>` process);
  *  2. after the bot has been observed up once, takes over the Feishu
  *     channel when it goes down and accepts control signals (`/safemode`
  *     family);
@@ -200,9 +201,7 @@ export class GuardianService {
   private readonly sessionIds = new Map<string, string>();
   private readonly transcripts = new Map<string, TranscriptEntry[]>();
   private downStreak = 0;
-  private lastRelaunchAt: number | undefined;
-  private relaunchPending = false;
-  private relaunchStartedAt: number | undefined;
+  private readonly comeback: Comeback;
   private lastHeartbeatFreshAt: number | undefined;
   private watchingSince: number | undefined;
   private timer: NodeJS.Timeout | undefined;
@@ -245,6 +244,7 @@ export class GuardianService {
         now: options.now,
       }),
     };
+    this.comeback = new Comeback(this.options.relaunchCooldownMs, this.options.relaunchReadyTimeoutMs);
     this.state = newGuardianState(options.profile);
     this.eventFreshnessMs = parseFreshness(this.options.env?.LARK_BOT_EVENT_FRESHNESS_MS);
   }
@@ -372,9 +372,7 @@ export class GuardianService {
       } else {
         this.channelUnhealthySinceMs = undefined;
       }
-      const processFound = await (this.options.findProcess ?? findProfileProcess)(
-        this.state.profile,
-      );
+      const processFound = await this.findBot();
       const processAlive = processFound !== undefined;
       // A heartbeat file that was already stale when the guardian started counts
       // from then: the engine may have failed before it could beat once.
@@ -391,15 +389,7 @@ export class GuardianService {
 
       if (up) {
         this.downStreak = 0;
-        if (this.relaunchPending || this.state.relaunchedPid !== undefined) {
-          this.relaunchPending = false;
-          this.relaunchStartedAt = undefined;
-          this.state.relaunchedPid = undefined;
-          await this.save();
-          this.log().info('guardian', 'bridge-relaunch-ready', {
-            profile: this.state.profile,
-          });
-        }
+        if (this.comeback.awaited || this.state.relaunchedPid !== undefined) await this.isBack();
         await this.setSeenUp();
         if (this.state.mode !== 'standby' || this.channel !== undefined) {
           // The bot came back (or the user started it manually):
@@ -418,84 +408,58 @@ export class GuardianService {
       if (!this.state.profileSeenUp) return; // never observed up: stay silent
       this.downStreak += 1;
       if (this.downStreak < this.options.takeoverGracePolls) return;
-      // Auto-relaunch lifecycle: after a relaunch, wait for the bridge to come
-      // up (fresh heartbeat or a live profile process) within a bounded
-      // readiness window. While pending, neither take over the Feishu channel
-      // (avoids a brief double connection) nor spawn again (cooldown).
-      if (this.relaunchPending) {
-        const ready =
-          heartbeatFresh ||
-          (await (this.options.findProcess ?? findProfileProcess)(
-            this.state.profile,
-          )) !== undefined;
-        if (ready) {
-          this.relaunchPending = false;
-          this.relaunchStartedAt = undefined;
-          this.log().info('guardian', 'bridge-relaunch-ready', {
-            profile: this.state.profile,
-          });
-          // The profile is coming up on its own: the next tick's `up` check
-          // will release the channel; do not take over now.
-          return;
-        }
-        if (now - (this.relaunchStartedAt ?? now) > this.options.relaunchReadyTimeoutMs) {
-          this.relaunchPending = false;
-          this.relaunchStartedAt = undefined;
-          this.state.relaunchedPid = undefined;
-          await this.save();
-          this.log().fail('guardian', new Error('bridge relaunch did not come up within the readiness window'), {
-            profile: this.state.profile,
-          });
-        } else {
-          // Still giving the relaunch a chance to boot.
-          return;
-        }
-      }
-      let relaunchedNow = false;
-      try {
-        if (
-          this.lastRelaunchAt === undefined ||
-          now - this.lastRelaunchAt > this.options.relaunchCooldownMs
-        ) {
-          // Re-check immediately before spawning so a profile that came back
-          // between this tick's process check and the spawn is never
-          // double-launched.
-          const stillDown = await (this.options.findProcess ?? findProfileProcess)(
-            this.state.profile,
-          );
-          if (stillDown === undefined) {
-            const relaunched = await this.relaunchBot();
-            if (relaunched.started) {
-              this.state.relaunchedPid = relaunched.pid;
-              this.lastRelaunchAt = now;
-              this.relaunchPending = true;
-              this.relaunchStartedAt = now;
-              relaunchedNow = true;
-              await this.save();
-              this.log().info('guardian', 'bridge-relaunched', {
-                ...(relaunched.pid ? { pid: relaunched.pid } : {}),
-                managedService: relaunched.managedService,
-                profile: this.state.profile,
-              });
-            }
-          } else {
-            this.log().warn('guardian', 'bridge-relaunch-skipped', {
-              profile: this.state.profile,
-              pid: stillDown.pid,
-            });
-          }
-        }
-      } catch (error) {
-        this.log().fail('guardian', error);
-      }
-      // After a fresh relaunch, give the bridge time to come up before taking
-      // over the Feishu channel (avoids a brief double connection).
-      if (!relaunchedNow) await this.ensureChannel();
+      const returning = await this.bringBack(now).catch((error: unknown) => {
+        this.log().fail('guardian', error, { step: 'relaunch' });
+        return false;
+      });
+      // Two connections at once would take messages from each other.
+      if (!returning) await this.ensureChannel();
     } catch (error) {
-      this.log().fail('guardian', error);
+      this.log().fail('guardian', error, { step: 'tick' });
     } finally {
       this.ticking = false;
     }
+  }
+
+  private findBot(): ReturnType<typeof findProfileProcess> {
+    return (this.options.findProcess ?? findProfileProcess)(this.state.profile);
+  }
+
+  private async isBack(): Promise<void> {
+    this.comeback.over();
+    this.state.relaunchedPid = undefined;
+    await this.save();
+    this.log().info('guardian', 'bot-back', { profile: this.state.profile });
+  }
+
+  /** Starts the bot again when it is time to. True while it can be expected to take over by itself. */
+  private async bringBack(now: number): Promise<boolean> {
+    const { profile } = this.state;
+    if (this.comeback.awaited) {
+      if (await this.findBot()) {
+        await this.isBack();
+        return true;
+      }
+      if (!this.comeback.tooLate(now)) return true;
+      this.comeback.over();
+      this.state.relaunchedPid = undefined;
+      await this.save();
+      this.log().fail('guardian', new Error('the bot was started again but did not come up in time'), { profile });
+    }
+    if (!this.comeback.mayStart(now)) return false;
+    // It may have been started by hand since this check began.
+    const running = await this.findBot();
+    if (running) {
+      this.log().warn('guardian', 'bot-runs-without-heartbeat', { profile, pid: running.pid });
+      return false;
+    }
+    const { started, pid, managedService } = await this.relaunchBot();
+    if (!started) return false;
+    this.comeback.started(now);
+    this.state.relaunchedPid = pid;
+    await this.save();
+    this.log().info('guardian', 'bot-started-again', { profile, managedService, ...(pid ? { pid } : {}) });
+    return true;
   }
 
   private async ensureChannel(): Promise<void> {
@@ -514,7 +478,7 @@ export class GuardianService {
       appSecret: config.accounts.appSecret,
       domain:
         config.tenant === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn',
-      source: 'lark-bot-guardian',
+      source: 'hailit-guardian',
       policy: {
         dmMode: config.access.allowedUsers.length ? 'allowlist' : 'open',
         requireMention: true,
@@ -588,8 +552,7 @@ export class GuardianService {
         serviceInstalled: managed.installed,
       };
     }
-    const spawn = this.options.spawnDetachedFn ?? spawnDetached;
-    const spawned: DetachedSpawn = spawn(process.execPath, [this.options.cliEntry, 'start', '--profile', this.state.profile]);
+    const spawned: DetachedSpawn = (this.options.spawnDetachedFn ?? spawnDetached)(process.execPath, [this.options.cliEntry, 'start', '--profile', this.state.profile]);
     return {
       started: spawned.pid !== undefined,
       pid: spawned.pid,
@@ -881,12 +844,12 @@ export class GuardianService {
         relaunched.suppressed
           ? relaunched.serviceInstalled
             ? {
-                zh: `机器人已被 \`service stop\` 标记为期望停止；仍保持安全模式。请先在终端执行 \`npx lark-bot@latest service start --profile ${profile}\`，再重试 \`/safemode exit\`。`,
-                en: `The bot is intentionally stopped by \`service stop\`; safe mode remains active. Run \`npx lark-bot@latest service start --profile ${profile}\`, then retry \`/safemode exit\`.`,
+                zh: `机器人已被 \`service stop\` 标记为期望停止；仍保持安全模式。请先在终端执行 \`npx hailit@latest service start --profile ${profile}\`，再重试 \`/safemode exit\`。`,
+                en: `The bot is intentionally stopped by \`service stop\`; safe mode remains active. Run \`npx hailit@latest service start --profile ${profile}\`, then retry \`/safemode exit\`.`,
               }
             : {
-                zh: `机器人的后台服务已卸载并标记为期望停止；仍保持安全模式。请先在终端执行 \`npx lark-bot@latest service install --profile ${profile}\`，再重试 \`/safemode exit\`。`,
-                en: `The background service is uninstalled and intentionally stopped; safe mode remains active. Run \`npx lark-bot@latest service install --profile ${profile}\`, then retry \`/safemode exit\`.`,
+                zh: `机器人的后台服务已卸载并标记为期望停止；仍保持安全模式。请先在终端执行 \`npx hailit@latest service install --profile ${profile}\`，再重试 \`/safemode exit\`。`,
+                en: `The background service is uninstalled and intentionally stopped; safe mode remains active. Run \`npx hailit@latest service install --profile ${profile}\`, then retry \`/safemode exit\`.`,
               }
           : {
               zh: '机器人重启失败；仍保持安全模式，请检查 `service status` / `service logs` 后重试。',
@@ -900,9 +863,7 @@ export class GuardianService {
     // Give the relaunched bot the same readiness grace and cooldown as an
     // automatic relaunch: no immediate double spawn, no channel takeover
     // while it boots.
-    this.lastRelaunchAt = (this.options.now ?? Date.now)();
-    this.relaunchPending = true;
-    this.relaunchStartedAt = this.lastRelaunchAt;
+    this.comeback.started((this.options.now ?? Date.now)());
     await this.save();
     await this.sendMarkdown(
       msg.chatId,
@@ -961,7 +922,7 @@ export class GuardianService {
       model,
       images: undefined,
       stopGraceMs: 5_000,
-      onApprovalRequest: async (request) => request.risk === 'low' ? { outcome: 'allowed-once' } : this.askApproval(scope, msg, { cwd, request: msg.content }, request),
+      onApprovalRequest: async (request) => this.askApproval(scope, msg, { cwd, request: msg.content }, request),
     });
     this.safeRuns.set(scope, {
       stop: () => {
@@ -1044,7 +1005,7 @@ export class GuardianService {
     ]));
   }
 
-  /** Repairing changes files and runs commands; each of them is decided on a card, as in normal operation. */
+  /** What the agent asks for is decided on a card, as in normal operation. */
   private async askApproval(
     scope: string,
     msg: NormalizedMessage,
@@ -1136,7 +1097,7 @@ function safeModeReady(agent: string, note: LocalizedText | undefined): Localize
       '- “看看机器人最近的日志，它为什么起不来”',
       '- “检查最近装的插件，哪个坏了就停用它”',
       '- 用 `/safemode plugins` 查看插件清单',
-      '- 更新之后坏的，可以让它运行 `npx lark-bot@latest upgrade --rollback --yes` 退回上一个版本',
+      '- 更新之后坏的，可以让它运行 `npx hailit@latest upgrade --rollback --yes` 退回上一个版本',
       '',
       '修复完成后发送 `/safemode exit` 重启机器人。',
     ],
@@ -1148,7 +1109,7 @@ function safeModeReady(agent: string, note: LocalizedText | undefined): Localize
       '- “Read the bot’s recent logs. Why does it not start?”',
       '- “Check the plugins installed lately and disable the broken one.”',
       '- Use `/safemode plugins` to list the plugins',
-      '- When an update broke it, have the agent run `npx lark-bot@latest upgrade --rollback --yes` to return to the previous version',
+      '- When an update broke it, have the agent run `npx hailit@latest upgrade --rollback --yes` to return to the previous version',
       '',
       'After the repair, send `/safemode exit` to restart the bot.',
     ],

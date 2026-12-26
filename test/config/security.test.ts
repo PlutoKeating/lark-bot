@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -40,33 +40,33 @@ describe('redactEmails', () => {
 });
 
 describe('isPathWithin', () => {
-  it('accepts descendants and rejects escapes', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'lark-bot-sec-'));
-    tempDirs.push(root);
-    expect(isPathWithin(root, join(root, 'a', 'b'))).toBe(true);
-    expect(isPathWithin(root, root)).toBe(true);
-    expect(isPathWithin(root, join(root, '..', 'outside'))).toBe(false);
-  });
+  /** `inside/` and `outside/` side by side, with links from the first. */
+  async function folders(): Promise<(...parts: string[]) => string> {
+    const base = await mkdtemp(join(tmpdir(), 'hailit-paths-'));
+    tempDirs.push(base);
+    const at = (...parts: string[]): string => join(base, ...parts);
+    const link = (target: string, name: string): Promise<void> => symlink(target, name, 'junction');
+    await Promise.all(['inside', 'outside'].map((name) => mkdir(at(name))));
+    await writeFile(at('outside', 'file'), '');
+    await link(at('inside'), at('other-name'));
+    await link(at('outside'), at('inside', 'way-out'));
+    await link(at('nowhere'), at('inside', 'broken'));
+    return at;
+  }
 
-  it('accepts a missing descendant through an alias of the same root', async () => {
-    const parent = await mkdtemp(join(tmpdir(), 'lark-bot-sec-alias-'));
-    tempDirs.push(parent);
-    const root = join(parent, 'root');
-    const alias = join(parent, 'root-alias');
-    await mkdir(root);
-    await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
-    expect(isPathWithin(root, join(alias, 'a', 'b'))).toBe(true);
-  });
-
-  it('rejects symlink escapes when the target exists', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'lark-bot-sec-link-'));
-    const outside = await mkdtemp(join(tmpdir(), 'lark-bot-sec-out-'));
-    tempDirs.push(root, outside);
-    await writeFile(join(outside, 'secret.txt'), 'secret');
-    const link = join(root, 'escape');
-    await symlink(outside, link);
-    expect(isPathWithin(root, join(link, 'secret.txt'))).toBe(false);
-    expect(isPathWithin(root, join(link, 'missing.txt'))).toBe(false);
+  it.each([
+    ['the folder itself', ['inside'], true],
+    ['something not created yet', ['inside', 'new', 'file'], true],
+    ['a name that only starts with dots', ['inside', '..notes'], true],
+    ['another name of the folder', ['other-name', 'new', 'file'], true],
+    ['the folder next to it', ['inside', '..', 'outside'], false],
+    ['the folder above', ['.'], false],
+    ['a file behind a link that leads out', ['inside', 'way-out', 'file'], false],
+    ['a new file behind that link', ['inside', 'way-out', 'new'], false],
+    ['a link that leads nowhere', ['inside', 'broken', 'new'], false],
+  ])('%s', async (_what, parts, within) => {
+    const at = await folders();
+    expect(isPathWithin(at('inside'), at(...parts))).toBe(within);
   });
 });
 

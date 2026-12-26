@@ -1,5 +1,5 @@
 /**
- * Read-only detection of the current installation state for `lark-bot
+ * Read-only detection of the current installation state for `HailIt
  * upgrade`: which package version is installed, which version the running CLI
  * is, whether the bots / guardian are currently up, and where the guardian service entry lives.
  *
@@ -38,7 +38,7 @@ export interface UpgradeDetection {
   /** The version background services run (if any). */
   installed: string | undefined;
   profile: string;
-  /** A running `lark-bot start` process per bot, the upgraded profile last. */
+  /** A running `hailit start` process per bot, the upgraded profile last. */
   bots: Array<{ profile: string; process: ProfileProcess | undefined }>;
   guardian: GuardianStatus;
   /** Whether the engine heartbeat of the profile is fresh. */

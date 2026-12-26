@@ -144,11 +144,10 @@ async function addChannelByQr(ctx: CommandContext, store: NonNullable<typeof ctx
     await reply(ctx, `通知渠道 \`${id}\` 已存在。用 \`/channels remove ${id}\` 删除后重建。`, `Notification channel \`${id}\` already exists. Use \`/channels remove ${id}\` to recreate it.`);
     return;
   }
-  let session;
-  try {
-    session = await provider.begin({ id, label: parsed.label ?? platformName(type) });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+  const begun = await provider.begin({ id, label: parsed.label ?? platformName(type) })
+    .then((session) => ({ session }), (reason: unknown) => ({ message: reason instanceof Error ? reason.message : String(reason) }));
+  if ('message' in begun) {
+    const { message } = begun;
     await reply(ctx,
       `无法发起 ${platformName(type)} 扫码绑定：${message}。请改用手动方式 \`/channels add ${type} <label> --destination <目标> --secret <密钥>\`。`,
       `Could not start a ${platformName(type)} QR bind: ${message}. Use manual entry \`/channels add ${type} <label> --destination <target> --secret <token>\` instead.`,
@@ -156,6 +155,7 @@ async function addChannelByQr(ctx: CommandContext, store: NonNullable<typeof ctx
     return;
   }
 
+  const { session } = begun;
   const png = await renderQrPng(session.qrUrl);
   const minutes = Math.max(1, Math.round(session.expireIn / 60));
   const introZh = `${platformName(type)}扫码绑定：请用「${platformName(type)}」App 扫描下方二维码创建 / 绑定通知会话，二维码约 ${minutes} 分钟有效。扫码后等待自动完成，或超时后用 \`/channels accept ${type} ${id} ${parsed.label ?? platformName(type)} <目标> <密钥>\`。`;

@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ExecutionMode } from '../bot/execution-mode-store.js';
 import type { PermissionPolicy } from '../bot/permission-policy-store.js';
 import type { BusyMode } from '../bot/reply-policy-store.js';
 import type { CardDensity } from './density.js';
-import { EXECUTION_MODE_NAMES } from './execution-mode-card.js';
 import type { ProjectActivity, WaitingFor } from '../bot/project-activity.js';
 import { taskReminder } from './task-context.js';
 import type { KnownProject } from '../workspace/store.js';
+import { experienceUrl } from '../platform/experience.js';
 import { localizedCard, type CardLocale } from './i18n.js';
 import {
   body, button, field, form, header, input as textInput, link, md, note, select, shortPath, type ButtonOptions,
@@ -33,8 +32,8 @@ export interface ConsoleCardInput {
   running: number;
   permission: { current: PermissionPolicy; inherits: boolean; global: PermissionPolicy };
   busyMode: BusyMode;
-  executionMode: ExecutionMode;
   density: CardDensity;
+  steps: 'off' | 'on';
   notifications: 'off' | 'on';
   language: 'bilingual' | 'zh' | 'en';
   isolation: 'group' | 'topic' | 'member';
@@ -57,7 +56,7 @@ interface RunAction {
 }
 
 export const PERMISSION_NAMES: Record<PermissionPolicy, { zh: string; en: string }> = {
-  ask: { zh: '每次询问', en: 'Ask every time' },
+  ask: { zh: '跟随 agent', en: 'As the agent is set' },
   allow: { zh: '自动允许', en: 'Allow automatically' },
   deny: { zh: '一律拒绝', en: 'Always deny' },
   bypass: { zh: '⚠️ 全部放行', en: '⚠️ Bypass all permissions' },
@@ -65,7 +64,6 @@ export const PERMISSION_NAMES: Record<PermissionPolicy, { zh: string; en: string
 
 const WAITING_NAMES: Record<WaitingFor, { zh: string; en: string }> = {
   approval: { zh: '等你允许', en: 'needs your approval' },
-  plan: { zh: '等你确认计划', en: 'plan needs approval' },
   question: { zh: '等你回答', en: 'needs an answer' },
 };
 
@@ -136,8 +134,8 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
                 confirm: {
                   title: t('全部放行？', 'Bypass all permissions?'),
                   text: t(
-                    '所有命令会直接执行：不再确认计划、不再审批工具、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上做任何事。',
-                    'Every command will run directly: no plan approval, no tool approval, no file sandbox. Anyone who can message the bot can make it do anything on this host.',
+                    'agent 什么都不问，也不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上做任何事。',
+                    'The agent asks nothing and has no file sandbox. Anyone who can message the bot can make it do anything on this host.',
                   ),
                 },
               }
@@ -160,6 +158,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
         ['settings', t('设置', 'Settings')],
         ['session', t('会话与归档', 'Sessions and archives')],
         ['role', t('角色', 'Role')],
+        ['/memory', t('让 agent 记得你', 'Memory')],
         ['/status', t('状态', 'Status')],
         ['/jobs', t('任务记录', 'Jobs')],
         ['maintenance', t('更新与诊断', 'Updates and diagnostics')],
@@ -241,9 +240,10 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
             ['queue', t('做完再说', 'Wait')],
             ['interrupt', t('打断它', 'Interrupt')],
           ])),
-          field(t('任务强度', 'Effort'), choose('/mode', input.executionMode,
-            (Object.keys(EXECUTION_MODE_NAMES) as ExecutionMode[])
-              .map((mode) => [mode, EXECUTION_MODE_NAMES[mode][key]] as const))),
+          field(t('每步轻提醒', 'Nudge at each step'), choose('/steps', input.steps, [
+            ['on', t('开', 'On')],
+            ['off', t('关', 'Off')],
+          ])),
           field(t('完成提醒', 'Notify when done'), choose('/notifications', input.notifications, [
             ['off', t('关', 'Off')],
             ['on', t('开', 'On')],
@@ -329,6 +329,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
           button(t('重启机器人', 'Restart the bot'), run({ line: '/restart' })),
           button(t('导出诊断包', 'Export diagnostics'), run({ line: '/doctor' })),
           button(t('通知渠道', 'Notification channels'), run({ line: '/channels list' })),
+          link(t('说说用得怎么样', 'Tell us how it feels'), experienceUrl(), 'default'),
           button(t('全部命令', 'All commands'), run({ line: '/help' })),
           back,
         ],

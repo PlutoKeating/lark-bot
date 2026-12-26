@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,7 @@ import {
   buildDesktopEntry,
   quoteDesktopArg,
   PortableServiceController,
+  readLinuxProcessIdentity,
   readSupervisorStatus,
   supervisorStatusFile,
   type SupervisorStatus,
@@ -18,7 +20,7 @@ function makeSpec(overrides: Partial<ServiceSpec> = {}): ServiceSpec {
     label: 'io.lark-bot',
     profile: 'default',
     nodePath: '/usr/bin/node',
-    cliJsPath: '/home/user/lib/node_modules/lark-bot/dist/cli.js',
+    cliJsPath: '/home/user/lib/node_modules/hailit/dist/cli.js',
     envFile: '/home/user/.lark-bot/service/service.env',
     logFile: '/home/user/.lark-bot/profiles/default/logs/bot.log',
     env: { PATH: '/usr/bin' },
@@ -32,7 +34,7 @@ describe('buildDesktopEntry', () => {
     expect(entry).toContain('[Desktop Entry]');
     expect(entry).toContain('X-GNOME-Autostart-enabled=true');
     expect(entry).toContain(
-      'Exec=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/lark-bot/dist/cli.js service-supervise --profile default --env-file /home/user/.lark-bot/service/service.env',
+      'Exec=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/hailit/dist/cli.js service-supervise --profile default --env-file /home/user/.lark-bot/service/service.env',
     );
   });
 });
@@ -67,6 +69,23 @@ describe('readSupervisorStatus', () => {
   });
 });
 
+describe.runIf(process.platform === 'linux')('readLinuxProcessIdentity', () => {
+  it('knows a process also while `env` turns into the program it starts', async () => {
+    for (let round = 0; round < 40; round += 1) {
+      const child = spawn('/usr/bin/env', [`PATH=${process.env.PATH ?? ''}`, 'sleep', '5'], { stdio: 'ignore' });
+      const exited = new Promise((resolve) => { child.once('exit', resolve); });
+      try {
+        for (let look = 0; look < 20; look += 1) {
+          expect((await readLinuxProcessIdentity(child.pid!))?.cmdline).toMatch(/sleep 5$/u);
+        }
+      } finally {
+        child.kill('SIGKILL');
+        await exited;
+      }
+    }
+  }, 30_000);
+});
+
 describe('PortableServiceController', () => {
   it('writes autostart entry and spawns a detached supervisor on install', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'lark-bot-portable-'));
@@ -94,7 +113,7 @@ describe('PortableServiceController', () => {
           args: [
             'PATH=/usr/bin',
             'node',
-            '/home/user/lib/node_modules/lark-bot/dist/cli.js',
+            '/home/user/lib/node_modules/hailit/dist/cli.js',
             'service-supervise',
             '--profile',
             'default',

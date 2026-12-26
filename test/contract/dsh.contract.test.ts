@@ -13,6 +13,7 @@ describeAgentContract('DeepSeek Harness', {
   otherModel: { provider: 'fake', model: 'other' },
   contextWindow: 200_000,
   shellTool: 'bash',
+  refusal: /the user rejected tool/u,
   shell: (command) => call('bash', { command, description: 'x' }),
   read: (path) => call('read', { file_path: path }),
   question: (question, options) => call('ask_user_question', {

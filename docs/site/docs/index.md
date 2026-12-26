@@ -1,4 +1,4 @@
 ---
 layout: home
-title: 所有 agent，都在飞书里用
+title: 当 agent 开始工作，人开始生活
 ---

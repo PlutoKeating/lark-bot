@@ -11,7 +11,7 @@ function makeSpec(): ServiceSpec {
     label: 'io.lark-bot',
     profile: 'default',
     nodePath: '/usr/local/bin/node',
-    cliJsPath: '/usr/local/lib/node_modules/lark-bot/dist/cli.js',
+    cliJsPath: '/usr/local/lib/node_modules/hailit/dist/cli.js',
     envFile: '/Users/me/.lark-bot/service/service.env',
     logFile: '/Users/me/.lark-bot/profiles/default/logs/bot.log',
     env: { LARK_BOT_APP_SECRET: 'sk-secret', PATH: '/usr/local/bin' },
@@ -42,7 +42,7 @@ describe('buildLaunchdPlist', () => {
     expect(plist).not.toContain('sk-secret');
     expect(plist).toContain('<key>StandardOutPath</key>');
     expect(plist).toContain('<string>PATH=/usr/local/bin</string>\n    <string>node</string>');
-    expect(plist).toContain('lark-bot/dist/cli.js');
+    expect(plist).toContain('hailit/dist/cli.js');
     expect(plist).toContain('/Users/me/.lark-bot/profiles/default/logs/bot.log');
   });
 

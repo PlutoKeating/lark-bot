@@ -73,7 +73,7 @@ async function startRegistry(root: string) {
     response.setHeader('content-type', 'application/json');
     if (name === 'latest') return void response.end(JSON.stringify(versions.get(latest)!.manifest));
     response.end(JSON.stringify({
-      name: 'lark-bot',
+      name: 'hailit',
       'dist-tags': { latest },
       versions: Object.fromEntries([...versions].map(([version, { manifest }]) => [version, manifest])),
     }));
@@ -90,7 +90,7 @@ async function startRegistry(root: string) {
       const cli = join(directory, 'dist', 'cli.js');
       await writeFile(cli, `${patch}\n${await readFile(cli, 'utf8')}`);
       // Its dependencies are found above the data directory, so nothing is downloaded from the network.
-      const manifest = { name: 'lark-bot', version, type: 'module', bin: 'dist/cli.js' };
+      const manifest = { name: 'hailit', version, type: 'module', bin: 'dist/cli.js' };
       await writeFile(join(directory, 'package.json'), JSON.stringify(manifest));
       const file = join(root, 'published', `${version}.tgz`);
       execFileSync('tar', ['-czf', file, '-C', dirname(directory), 'package']);

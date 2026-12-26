@@ -17,6 +17,12 @@ Everything the bot writes arrives as a normal message. The files it reads, the c
 
 To see more or less, change “Step details” in the console settings. You can send images and files directly, and it can send finished files back.
 
+## Know every step
+
+Your phone gives a light nudge at each step: a “working” card at the top of your chat list says what it is doing, without another message in the chat. Nudges stay a few seconds apart.
+
+To turn them off, send `/steps off` or change “Nudge at each step” in the console settings. It affects only you.
+
 ## Step in any time
 
 Keep sending messages while a task runs. The agent reads them before its next step. Emoji on your message show that it was received, is being handled, or has been read.
@@ -65,7 +71,7 @@ If the one you want is missing, sign in to it or add it in the agent on your com
 
 ## Let the agent change settings
 
-Just say so, for example “use a stronger model” or “think harder about this one”. Whether it asks you first depends on the [permission settings](/en/guide/security).
+Just say so, for example “use a stronger model” or “notify me when tasks are done”. Whether it asks you first depends on the [permission settings](/en/guide/security).
 
 ## Set up roles
 
@@ -77,18 +83,32 @@ A role is a fixed set of instructions. An admin saves it first:
 
 Then switch to it under “More → Role” in the console. It applies to the current conversation only. A role is not a permission limit; to forbid actions, use the permission settings.
 
+## Let it remember you
+
+`/memory` connects [GleanIt](https://gleanit.plutokeating.beer), which keeps what you talked about on your own computer, also when you change agents. In groups your private memories are not brought up. Everything works without it.
+
+## Take over from JellIt
+
+In the settings of JellIt, choose “Connect HailIt” and send the text it shows to the bot in a direct chat. What you approve in JellIt then arrives here as a card with the full text. It starts once you confirm it, and progress and results go back to JellIt.
+
 ## Use several bots
 
 To put bots with different jobs in one group, add them from a terminal:
 
 ```bash
-npx lark-bot@latest bot add reviewer
+npx hailit@latest bot add reviewer
 ```
 
 Scan the code to get an independent bot. Bots in the same group can hand work to each other with an @. Without a person speaking, they stop after 6 handoffs in a row by default.
 
-## Save sessions and get reminders
+## Save sessions
 
 Send `/archive` and the bot exports the conversation as files. Each conversation keeps its latest 40 messages by default; older ones are archived on your computer.
+
+## Take everything along
+
+Open the HailIt page and choose to take everything along, or run `npx hailit@latest export`. Conversations and settings go into one file; `npx hailit@latest import <file>` goes on with them on another computer. The file holds the keys of your bot, so keep it safe.
+
+## Get reminders
 
 To be notified while you are away, turn on “Notify when done” in the console settings. Notifications can also be [forwarded to other apps](/en/guide/notification-sinks).

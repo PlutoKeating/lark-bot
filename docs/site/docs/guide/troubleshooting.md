@@ -12,12 +12,12 @@ description: 机器人没反应、按钮点不动、模型报错时怎么办。
 在运行机器人的电脑上执行：
 
 ```bash
-npx lark-bot@latest doctor
+npx hailit@latest doctor
 ```
 
 它会检查安装、agent 和飞书连接。再按下面的顺序看：
 
-1. 后台服务是否在运行：`npx lark-bot@latest service status`。
+1. 后台服务是否在运行：`npx hailit@latest service status`。
 2. 电脑是否睡眠或断网。
 3. 在群里是否 @ 了机器人。项目群开启免 @ 后不用，其他群只处理 @ 它的消息。
 4. 你或这个群是否在白名单里，见[谁能使用](/guide/security#谁能使用)。
@@ -25,7 +25,7 @@ npx lark-bot@latest doctor
 这样看日志：
 
 ```bash
-npx lark-bot@latest service logs -n 200
+npx hailit@latest service logs -n 200
 ```
 
 ## 机器人起不来了
@@ -58,6 +58,7 @@ npx lark-bot@latest service logs -n 200
 - 卡片显示等待时，看看有没有没处理的提问或审批。
 - 一段时间没有进展，任务会自动停止，默认 5 分钟。可以在控制台“设置”里调长。
 - 电脑重启或程序崩溃后，还没开始的任务会自动继续；已经开始的标为中断并告诉你，发“继续”接着做，也可以发 `/jobs` 查看和重试。
+- 任务失败时你的话还留着，在失败的卡片上点“再试一次”就行。
 
 ## 模型报错
 
@@ -71,7 +72,7 @@ npx lark-bot@latest service logs -n 200
 
 ## 代码会发到哪里
 
-代码留在你的电脑上。为完成任务读取的内容会发给你选择的模型服务，聊天内容经过飞书或 Lark。本项目没有服务器，详见[隐私政策](/privacy)。
+代码留在你的电脑上。为完成任务读取的内容会发给你选择的模型服务，聊天内容经过飞书或 Lark。这些都不经过我们的服务器。只有两件事会用到我们的服务：你接上 JellIt 后，交来的事和进度经我们的中转传递，内容是密文；你主动写好并发送的反馈，发到我们的反馈服务。详见[隐私政策](/privacy)。
 
 ## 反馈问题
 

@@ -4,7 +4,7 @@ import { writeFileAtomic } from '../platform/atomic-write.js';
 /**
  * Safety-net guardian heartbeat.
  *
- * The bridge engine (the process of `lark-bot start`) writes a small JSON
+ * The bridge engine (the process of `hailit start`) writes a small JSON
  * heartbeat file under the bridge profile directory every few seconds. The
  * guardian — a separate, minimal process — only trusts a fresh heartbeat (or
  * a live process of the bot) as "the bot is up"; when the heartbeat goes stale AND no

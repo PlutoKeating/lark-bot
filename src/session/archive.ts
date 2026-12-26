@@ -63,7 +63,7 @@ function renderMarkdown(
   record: { archiveId: string; archivedAt: string; source: ArchiveSource },
 ): string {
   const lines: string[] = [
-    `# lark-bot 会话归档 · Session Archive`,
+    `# HailIt 会话归档 · Session Archive`,
     '',
     `- archiveId: \`${record.archiveId}\``,
     `- scope: \`${input.scope}\``,

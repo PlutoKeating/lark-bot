@@ -1,6 +1,7 @@
 import { HarnessClient, type HarnessClientOptions } from '@deepseek-ai/dsh-sdk-client';
 import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
+import { QUIET_MEMORY } from '../kit/memory.js';
 import type {
   AgentAdapter,
   AgentAvailability,
@@ -39,7 +40,7 @@ export interface SdkAdapterOptions {
   /** Upper limit of what the model writes in one answer. */
   maxTokens?: number;
   /** Injectable client factory for tests. */
-  clientFactory?: (cwd: string, options: HarnessClientOptions) => HarnessClient;
+  clientFactory?: (cwd: string, options: HarnessClientOptions, shared: boolean) => HarnessClient;
 }
 
 /**
@@ -51,6 +52,7 @@ function launchClient(
   launch: SdkLaunchSpec,
   cwd: string,
   options: HarnessClientOptions,
+  shared: boolean,
 ): HarnessClient {
   const Client = HarnessClient as unknown as new (
     options: HarnessClientOptions,
@@ -60,7 +62,7 @@ function launchClient(
     command: launch.command,
     args: launch.args,
     cwd,
-    environment: agentEnvironment,
+    environment: () => shared ? { ...agentEnvironment(), ...QUIET_MEMORY } : agentEnvironment(),
     description: `dsh profile "${launch.profile}"`,
     initializeTimeoutMs: options.initializeTimeoutMs ?? INITIALIZE_TIMEOUT_MS,
   });
@@ -97,7 +99,7 @@ export class SdkDshAdapter implements AgentAdapter {
     this.maxTokens = options.maxTokens;
     this.prepare = options.prepare ?? (() => Promise.resolve());
     this.clientFactory = options.clientFactory ??
-      ((cwd, clientOptions) => launchClient(this.launch(), cwd, clientOptions));
+      ((cwd, clientOptions, shared) => launchClient(this.launch(), cwd, clientOptions, shared));
   }
 
   async checkAvailability(): Promise<AgentAvailability> {
@@ -120,7 +122,7 @@ export class SdkDshAdapter implements AgentAdapter {
     const running = [...this.runtimes.values()].find((runtime) => runtime.serving && runtime.revision === revision);
     if (running) return running.listModels();
     await this.prepare();
-    const client = this.clientFactory(process.cwd(), {});
+    const client = this.clientFactory(process.cwd(), {}, false);
     try {
       return await client.request(LARK_MODELS, {}, INITIALIZE_TIMEOUT_MS) as ModelListing;
     } finally {
@@ -144,7 +146,7 @@ export class SdkDshAdapter implements AgentAdapter {
 
   private runWith(options: AgentRunOptions, route: AgentModelRoute): AgentRun {
     const cwd = options.cwd ?? process.cwd();
-    const runtime = this.runtimeFor(options.runtimeKey ?? cwd, cwd, route);
+    const runtime = this.runtimeFor(options.runtimeKey ?? cwd, cwd, route, options.shared === true);
     // Two prompts can race for one persisted binding; the second gets its own session.
     const taken = options.sessionId !== undefined && this.isSessionActive(options.sessionId);
     return runtime.run(taken ? { ...options, sessionId: undefined } : options);
@@ -183,7 +185,7 @@ export class SdkDshAdapter implements AgentAdapter {
   async nativeCommand(options: AgentRunOptions & { sessionId: string }, line: string, fresh: boolean): Promise<NativeCommandResult> {
     const cwd = options.cwd ?? process.cwd();
     const runtime = this.liveRuntimes().find((candidate) => candidate.isActive(options.sessionId)) ??
-      this.runtimeFor(options.runtimeKey ?? cwd, cwd, chosenRoute(options) ?? await this.defaultRoute());
+      this.runtimeFor(options.runtimeKey ?? cwd, cwd, chosenRoute(options) ?? await this.defaultRoute(), options.shared === true);
     return runtime.command(options, line, fresh);
   }
 
@@ -209,9 +211,10 @@ export class SdkDshAdapter implements AgentAdapter {
     return [...this.runtimes.values(), ...this.draining].filter((runtime) => !runtime.dead);
   }
 
-  private runtimeFor(runtimeKey: string, cwd: string, route: AgentModelRoute): SdkRuntime {
+  private runtimeFor(runtimeKey: string, cwd: string, route: AgentModelRoute, shared: boolean): SdkRuntime {
     if (this.disposed) throw new Error('SdkDshAdapter is disposed');
-    const existing = this.runtimes.get(runtimeKey);
+    const key = shared ? `shared ${runtimeKey}` : runtimeKey;
+    const existing = this.runtimes.get(key);
     const revision = this.revision();
     let after: Promise<unknown> | undefined;
     if (existing) {
@@ -233,7 +236,7 @@ export class SdkDshAdapter implements AgentAdapter {
     let runtime!: SdkRuntime;
     const client = this.clientFactory(cwd, {
       onUserQuestion: (request, { signal }) => runtime.answerQuestion(request, signal),
-    });
+    }, shared);
     runtime = new SdkRuntime({
       client,
       cwd,
@@ -252,7 +255,7 @@ export class SdkDshAdapter implements AgentAdapter {
         }
       },
     });
-    this.runtimes.set(runtimeKey, runtime);
+    this.runtimes.set(key, runtime);
     return runtime;
   }
 }

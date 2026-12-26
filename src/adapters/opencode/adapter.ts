@@ -7,7 +7,7 @@ import { writeFileAtomic } from '../../platform/atomic-write.js';
 import { RunActivity } from '../kit/activity.js';
 import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
-import { policyDenialText, toolRisk } from '../../policy/tool-policy.js';
+import { isMemoryServer } from '../kit/memory.js';
 import type {
   AgentAdapter,
   AgentAdapterOptions,
@@ -22,8 +22,8 @@ import type {
   SteerInput,
   SteerReceipt,
 } from '../types.js';
-import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
-import { MCP_SERVER, startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
+import { OpenCodeClient, OpenCodeError, Unresponsive, type OpenCodeEvent } from './client.js';
+import { startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
 interface Rule {
@@ -31,9 +31,6 @@ interface Rule {
   resource: string;
   effect: 'allow' | 'deny' | 'ask';
 }
-
-/** Every call comes to the bridge, which answers at once where nobody needs to be asked. */
-const ASK_ALWAYS: Rule = { action: '*', resource: '*', effect: 'ask' };
 
 function matches(pattern: string, value: string): boolean {
   const source = pattern.replaceAll(/[.+^${}()|[\]\\]/gu, '\\$&').replaceAll('*', '.*').replaceAll('?', '.');
@@ -43,7 +40,12 @@ function matches(pattern: string, value: string): boolean {
 /** Whoever sets this wants no limits at all, the agent's own included. */
 const ASK_NEVER: readonly Rule[] = [{ action: '*', resource: '*', effect: 'allow' }];
 
-const LOAD_TIMEOUT_MS = 60_000;
+/**
+ * How long OpenCode may take to answer at first, and after a fresh start. When the system has no file watch left to give
+ * (128 per user on many Linux systems, shared by editors, builds and agents) OpenCode never comes back to its first request.
+ * It then starts anew without watching files; a project that really is slow to load gets the longer time.
+ */
+const LOAD_LIMITS_MS: readonly [number, number] = [10_000, 60_000];
 const SERVER_LOST = 'OpenCode stopped unexpectedly';
 const RECONNECT_DELAY_MS = 250;
 const DEFAULT_STOP_GRACE_MS = 5_000;
@@ -58,6 +60,7 @@ interface SessionInfo {
   id: string;
   agent?: string;
   model?: { id: string; providerID: string };
+  permissions?: Rule[];
 }
 
 interface Tokens {
@@ -81,6 +84,17 @@ function attachments(images: readonly string[] | undefined): { files?: Array<{ u
 }
 
 /** One contiguous busy interval of a session and its subagents, shown to the user as one run. */
+async function within<T>(work: Promise<T>, limitMs: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Unresponsive()), limitMs);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 class Activity extends RunActivity {
   private readonly translator = new EventTranslator();
   /** Until the prompt is delivered, the session may still be finishing something older. */
@@ -179,11 +193,13 @@ class Activity extends RunActivity {
 
 /** A session the bridge opened on the running server. */
 class Session {
+  /** Whether the server at work knows this session. */
+  opened = false;
   activity: Activity | undefined;
   model: AgentModelRoute | undefined;
   private opening: Promise<void> | undefined;
-  /** The user's own OpenCode rules, from the first one that limits anything. */
-  private restrictions: readonly Rule[] = [];
+  /** Rules for the memory tools where others read along; the user's own ones apply to everything else. */
+  private memoryRules: readonly Rule[] = [];
 
   constructor(
     readonly id: string,
@@ -196,6 +212,7 @@ class Session {
 
   /** A command and a message can need the same session at once; it is opened only one time. */
   open(fresh: boolean): Promise<void> {
+    this.opened = true;
     this.opening ??= this.load(fresh).catch((error: unknown) => {
       this.opening = undefined;
       throw error;
@@ -210,11 +227,15 @@ class Session {
           location: { directory: this.options.cwd },
         })
       : await this.api<SessionInfo>('GET', this.path);
-    const agents = await this.api<Array<{ id: string; permissions: Rule[] }>>('GET', `/api/agent?${locationQuery(this.options.cwd!)}`);
-    const agent = agents.find(({ id }) => id === info.agent) ?? agents[0];
-    const rules = agent?.permissions ?? [];
-    const first = rules.findIndex(({ effect }) => effect !== 'allow');
-    this.restrictions = first < 0 ? [] : rules.slice(first);
+    const [agents, servers] = await Promise.all([
+      this.api<Array<{ id: string; permissions: Rule[] }>>('GET', `/api/agent?${locationQuery(this.options.cwd!)}`),
+      this.api<Array<{ name: string }>>('GET', `/api/mcp?${locationQuery(this.options.cwd!)}`),
+    ]);
+    const own = (agents.find(({ id }) => id === info.agent) ?? agents[0])?.permissions ?? [];
+    this.memoryRules = servers.filter(({ name }) => isMemoryServer(name))
+      .map(({ name }): Rule => ({ action: `${name}_*`, resource: '*', effect: 'ask' }))
+      // What the user forbids stays forbidden.
+      .filter(({ action }) => own.findLast((rule) => matches(rule.action, action))?.effect !== 'deny');
     await this.adopt(this.id);
     this.model = info.model && { provider: info.model.providerID, model: info.model.id };
   }
@@ -237,22 +258,30 @@ class Session {
     });
   }
 
-  rules(): readonly Rule[] {
-    return this.options.bypassPermissions?.() === true ? ASK_NEVER : [
-      ASK_ALWAYS,
-      // What a configuration allows may be used, but whether to ask first is decided in the chat.
-      ...this.restrictions.map((rule): Rule => rule.effect === 'allow' ? { ...rule, effect: 'ask' } : rule),
-    ];
+  isMemory(action: string): boolean {
+    return this.memoryRules.some((rule) => matches(rule.action, action));
   }
 
-  /** Whether the user's own configuration wants to be asked about this. The last matching rule decides. */
-  wantsQuestion(action: string, resources: readonly string[]): boolean {
-    return resources.some((resource) => this.restrictions.findLast((rule) =>
-      matches(rule.action, action) && matches(rule.resource, resource))?.effect === 'ask');
+  /** Added to what the user configured in OpenCode. */
+  rules(): readonly Rule[] {
+    if (this.options.bypassPermissions?.() === true) return ASK_NEVER;
+    return this.options.shared === true ? this.memoryRules : [];
   }
 
   async applyPermissions(): Promise<void> {
     await this.api('PATCH', this.path, { permissions: this.rules() });
+    await this.applyToSubagents(this.id);
+  }
+
+  /** A subagent got a copy of the rules when it was made, and can be asked to go on long after they changed. */
+  private async applyToSubagents(parent: string): Promise<void> {
+    const children = await this.api<SessionInfo[]>('GET', `/api/session?parentID=${parent}&limit=1000`);
+    await Promise.all(children.map(async ({ id, permissions = [] }) => {
+      const own = permissions.filter((rule) => !(rule.action === '*' && rule.effect === 'allow')
+        && !this.memoryRules.some(({ action }) => action === rule.action));
+      await this.api('PATCH', `/api/session/${id}`, { permissions: [...this.rules(), ...own] });
+      await this.applyToSubagents(id);
+    }));
   }
 
   async selectModel(route: AgentModelRoute): Promise<boolean> {
@@ -314,7 +343,7 @@ interface Connection {
 export class OpenCodeAdapter implements AgentAdapter {
   private readonly command: string;
   /** For the commands of a session, whatever the server itself was started with. */
-  private readonly environment = agentEnvironment();
+  private readonly environment: NodeJS.ProcessEnv;
   private readonly sessions = new Map<string, Session>();
   private readonly parents = new Map<string, string>();
   /** Requests a person is looking at, so that a reconnect does not ask twice. */
@@ -327,12 +356,18 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly contextWindows = new Map<string, number>();
   private readonly closing = new AbortController();
   private connection: Promise<Connection> | undefined;
+  private withoutWatcher = false;
+  /** A server that did not respond and is being replaced; what waits for it goes on with the next one. */
+  private readonly replaced = new WeakSet<OpenCodeServer>();
 
   constructor(
     private readonly options: AgentAdapterOptions,
     private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
+    extraEnv: Readonly<Record<string, string>> = {},
+    private readonly loadLimitsMs = LOAD_LIMITS_MS,
   ) {
     this.command = options.command ?? 'opencode';
+    this.environment = { ...agentEnvironment(), ...extraEnv };
   }
 
   newSessionId(): string {
@@ -412,8 +447,8 @@ export class OpenCodeAdapter implements AgentAdapter {
     await connection?.server.stop();
   }
 
-  private readonly api: OpenCodeClient['request'] = async (method, path, body) =>
-    (await this.connect()).client.request(method, path, body);
+  private readonly api: OpenCodeClient['request'] = async (method, path, body, timeoutMs) =>
+    (await this.connect()).client.request(method, path, body, timeoutMs);
 
   private sessionFor(id: string, options: AgentRunOptions): Session {
     const existing = this.sessions.get(id);
@@ -429,6 +464,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async start(activity: Activity, options: AgentRunOptions, fresh: boolean): Promise<void> {
     const { session } = activity;
     await this.location(options.cwd!);
+    if (activity.stopRequested) return;
     try {
       await session.open(fresh);
     } catch (error) {
@@ -470,43 +506,52 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async stop(activity: Activity): Promise<void> {
     if (!activity.active) return;
     activity.stopRequested = true;
+    // Nothing was handed over yet, so there is nothing to wait for.
+    if (!activity.session.opened) return activity.complete('interrupted');
     await activity.started;
     if (!activity.active) return;
     await Promise.all([activity.session.id, ...activity.working].map((id) => activity.session.interrupt(id)));
     if (!await activity.settledWithin(this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS)) activity.complete('interrupted');
   }
 
-  private connect(): Promise<Connection> {
-    this.connection ??= this.launch().catch((error: unknown) => {
+  private connect(limitMs = this.loadLimitsMs[1]): Promise<Connection> {
+    this.connection ??= this.launch(limitMs).catch((error: unknown) => {
       this.connection = undefined;
       throw error;
     });
     return this.connection;
   }
 
-  private async launch(): Promise<Connection> {
+  private async launch(limitMs: number): Promise<Connection> {
     this.closing.signal.throwIfAborted();
     await mkdir(this.options.stateDir, { recursive: true });
     const mcp = this.options.mcp?.();
     const authorizationFile = join(this.options.stateDir, 'mcp-authorization');
     if (mcp) await writeFileAtomic(authorizationFile, `Bearer ${mcp.token}`, { mode: 0o600 });
     const server = await startServer({
-      command: this.command, ...this.launchWith, mcp: mcp && { url: mcp.url, authorizationFile },
+      command: this.command, ...this.launchWith,
+      env: { ...this.launchWith.env, ...(this.withoutWatcher ? { OPENCODE_DISABLE_FILEWATCHER: '1' } : {}) },
+      mcp: mcp && { url: mcp.url, authorizationFile },
     });
     const client = new OpenCodeClient(server.url, server.password);
     const ended = new AbortController();
     void server.exited.then(() => {
       ended.abort();
-      this.connection = undefined;
+      if (this.replaced.has(server)) return;
       const sessions = [...this.sessions.values()];
       this.sessions.clear();
-      this.announced.clear();
-      this.loaded.clear();
-      this.releaseWatchers();
+      this.forgetServer();
       for (const { activity } of sessions) if (activity) this.failed(activity, SERVER_LOST);
       for (const asking of this.asking.values()) asking.abort();
     });
-    await new Promise<void>((ready) => { void this.listen(client, AbortSignal.any([ended.signal, this.closing.signal]), ready); });
+    const listening = new Promise<void>((ready) => { void this.listen(client, AbortSignal.any([ended.signal, this.closing.signal]), ready); });
+    try {
+      await within(listening, limitMs);
+    } catch (error) {
+      this.replaced.add(server);
+      await server.stop(0);
+      throw error;
+    }
     return { server, client };
   }
 
@@ -656,7 +701,6 @@ export class OpenCodeAdapter implements AgentAdapter {
       const toolName = String(data.action);
       const resources = data.resources as string[];
       const toolInput = metadata?.input ?? resources.join('\n');
-      const risk = toolRisk({ name: toolName, arguments: toolInput, mcpServer: await this.mcpServerOf(toolName, session) });
       const decision = session.options.bypassPermissions?.() === true ? { outcome: 'allowed-once' as const } : await session.options.onApprovalRequest?.({
         id,
         ...(source === undefined ? {} : { callId: source.id }),
@@ -664,7 +708,7 @@ export class OpenCodeAdapter implements AgentAdapter {
         toolName,
         reason: typeof data.message === 'string' ? data.message : undefined,
         toolInput,
-        ...(risk === undefined || (risk !== 'high' && session.wantsQuestion(toolName, resources)) ? {} : { risk }),
+        ...(session.isMemory(toolName) ? { personal: true as const } : {}),
         signal,
         options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
@@ -673,17 +717,9 @@ export class OpenCodeAdapter implements AgentAdapter {
       });
       await this.api('POST', `/api/session/${String(data.sessionID)}/permission/${id}/reply`, {
         decision: decision?.outcome === 'allowed-once' ? 'once' : 'reject',
-        ...(decision?.denial === undefined ? {} : { message: policyDenialText(decision.denial) }),
+        ...(decision?.denial === undefined ? {} : { message: decision.denial }),
       });
     });
-  }
-
-  /** OpenCode names the tools of an MCP server after the server, so the longest name that fits is the one. */
-  private async mcpServerOf(toolName: string, session: Session): Promise<string | undefined> {
-    const servers = await this.api<Array<{ name: string }>>('GET', `/api/mcp?${locationQuery(session.options.cwd!)}`);
-    return servers.map(({ name }) => name)
-      .filter((name) => name !== MCP_SERVER && toolName.startsWith(`${name.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')}_`))
-      .sort((a, b) => b.length - a.length)[0];
   }
 
   private async askForm(session: Session, form: Form): Promise<void> {
@@ -766,25 +802,53 @@ export class OpenCodeAdapter implements AgentAdapter {
    * OpenCode offers its own free models and knows neither the user's providers nor their rules.
    */
   private async location(directory: string): Promise<string> {
-    await this.connect();
     const where = locationQuery(directory);
-    const load = async (): Promise<void> => {
-      const loaded = this.announced.has(directory) ? undefined : this.next(() => this.announced.has(directory));
-      await this.api('GET', `/api/model?${where}`);
-      const late = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error(`OpenCode did not finish loading ${directory}`)), LOAD_TIMEOUT_MS).unref();
-      });
-      await Promise.race([loaded, late]);
-      await this.models(where);
-    };
-    const loading = this.loaded.get(directory) ?? load();
-    this.loaded.set(directory, loading);
-    try {
-      await loading;
-    } catch (error) {
-      this.loaded.delete(directory);
-      throw error;
+    for (let fresh = false; ; fresh = true) {
+      const limitMs = this.loadLimitsMs[fresh ? 1 : 0];
+      let connection: Connection | undefined;
+      try {
+        connection = await this.connect(limitMs);
+        await this.load(directory, where, limitMs);
+        return where;
+      } catch (error) {
+        const gone = connection !== undefined && this.replaced.has(connection.server);
+        if (this.closing.signal.aborted || !(error instanceof Unresponsive || gone)) throw error;
+        log.warn('opencode', 'unresponsive', { directory, fresh });
+        this.withoutWatcher = true;
+        if (connection && !gone) await this.replace(connection);
+        if (fresh) throw new Unresponsive();
+      }
     }
-    return where;
+  }
+
+  private load(directory: string, where: string, limitMs: number): Promise<void> {
+    const loading = this.loaded.get(directory) ?? within((async () => {
+      const loaded = this.announced.has(directory) ? undefined : this.next(() => this.announced.has(directory));
+      await this.api('GET', `/api/model?${where}`, undefined, limitMs);
+      await loaded;
+      await this.models(where);
+    })(), limitMs);
+    this.loaded.set(directory, loading);
+    return loading.catch((error: unknown) => {
+      if (this.loaded.get(directory) === loading) this.loaded.delete(directory);
+      throw error;
+    });
+  }
+
+  /** Left alone it would keep every later message waiting too. It stays while it works for somebody else. */
+  private async replace({ server }: Connection): Promise<void> {
+    const sessions = [...this.sessions.values()];
+    if (sessions.some(({ activity, opened }) => activity && opened)) return;
+    this.replaced.add(server);
+    for (const { id, opened } of sessions) if (opened) this.sessions.delete(id);
+    this.forgetServer();
+    await server.stop(0);
+  }
+
+  private forgetServer(): void {
+    this.connection = undefined;
+    this.announced.clear();
+    this.loaded.clear();
+    this.releaseWatchers();
   }
 }

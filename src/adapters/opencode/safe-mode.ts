@@ -9,8 +9,8 @@ import { OpenCodeAdapter } from './adapter.js';
 
 type Config = Record<string, unknown>;
 
-/** Without these the agent has no model to answer with; everything else a configuration says is left out. */
-const MODEL_SETTINGS = ['model', 'small_model', 'enabled_providers', 'disabled_providers'];
+/** The models to answer with and what the agent has to ask about; everything else a configuration says is left out. */
+const KEPT_SETTINGS = ['permission', 'permissions', 'model', 'small_model', 'enabled_providers', 'disabled_providers'];
 /** Written out per provider, by the files together. */
 const PROVIDER_SETTINGS = ['providers', 'provider'];
 
@@ -43,10 +43,10 @@ function parseConfig(text: string): Config {
   return config;
 }
 
-function modelSettings(configs: readonly Config[]): Config {
+function keptSettings(configs: readonly Config[]): Config {
   const kept: Config = {};
   for (const config of configs) {
-    for (const key of MODEL_SETTINGS) if (config[key] !== undefined) kept[key] = config[key];
+    for (const key of KEPT_SETTINGS) if (config[key] !== undefined) kept[key] = config[key];
     for (const key of PROVIDER_SETTINGS) {
       if (config[key] !== undefined) kept[key] = { ...kept[key] as Config | undefined, ...config[key] as Config };
     }
@@ -75,7 +75,7 @@ export function safeMode(options: AgentAdapterOptions): AgentSafeMode {
       let config: Config = {};
       let note: { zh: string; en: string } | undefined;
       try {
-        config = modelSettings(userConfigTexts(process.env).map(parseConfig));
+        config = keptSettings(userConfigTexts(process.env).map(parseConfig));
       } catch {
         note = {
           zh: 'OpenCode 的配置文件读不了，这次没有带上其中的模型服务商',

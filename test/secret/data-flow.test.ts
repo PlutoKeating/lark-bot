@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderChannelContext } from '../../src/bridge/channel-context.js';
+import { renderAgentManual } from '../../src/notify/agent-manual.js';
 import { renderSecretCard } from '../../src/card/secret-card.js';
 import { createDiagnosticBundle } from '../../src/diagnostics/bundle.js';
 import { createLogger } from '../../src/core/logger.js';
@@ -21,14 +21,11 @@ describe('secret data-flow boundary', () => {
     const diagnostic = createDiagnosticBundle({
       version: 'test', node: process.version, platform: 'test', profile: 'default', tenant: 'feishu', agents: ['test 1.0'],
       config: { credentialsConfigured: true, allowedUsers: 1, allowedChats: 0, admins: 1, groupNoAt: false },
-      request: { scope: 'chat-a', chatMode: 'p2p', workspace: '/tmp/project', model: 'provider/model', activeRunIds: [], pending: { approvals: 0, questions: 0, plans: 0 } },
+      request: { scope: 'chat-a', chatMode: 'p2p', workspace: '/tmp/project', model: 'provider/model', activeRunIds: [], pending: { approvals: 0, questions: 0 } },
       runtimeLogs: logger.recent(), knownSecrets: [sentinel],
     });
     const projections = {
-      prompt: renderChannelContext({
-        channel: 'lark-bot', tenant: 'feishu', chatType: 'p2p', scope: 'chat-a', bridgeProfile: 'default', adapter: 'test',
-        tools: ['lark_configure'], language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' },
-      }),
+      prompt: renderAgentManual(),
       session: [], jobs: [], archive: [], card: renderSecretCard(request), receipt, logs,
       diagnostic: diagnostic.content.toString('utf8'), response: `ok=${String(receipt.ok)}`,
     };

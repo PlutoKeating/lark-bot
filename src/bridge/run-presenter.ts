@@ -1,5 +1,6 @@
 import type { AgentEvent } from '../adapters/types.js';
 import type { CardDensity } from '../card/density.js';
+import { renderRunFailedCard } from '../card/run-failed-card.js';
 import { bilingualMarkdown } from '../card/i18n.js';
 import {
   hasRoomForStep,
@@ -28,6 +29,7 @@ export interface RunPresenterOptions {
   quoteOnce?: boolean;
   owner?: string;
   cardDelayMs?: number;
+  retryIds?: readonly string[];
   /** Delivery of the final answer, which may be batched by the reply policy. */
   deliverFinal?: (markdown: string, options: SendOptions) => Promise<void>;
 }
@@ -159,10 +161,17 @@ export class RunPresenter {
     const hadCard = this.segment !== undefined;
     this.closeSegment(outcome);
     if (outcome === 'error') {
-      this.enqueue(() => this.sendText(bilingualMarkdown(
-        `⚠️ 运行失败：${detail ?? '未知错误'}`,
-        `⚠️ Run failed: ${detail ?? 'unknown error'}`,
-      ), false));
+      const { retryIds, chatId, channel, scope } = this.options;
+      const text = bilingualMarkdown(`⚠️ 运行失败：${detail ?? '未知错误'}`, `⚠️ Run failed: ${detail ?? 'unknown error'}`);
+      this.enqueue(async () => {
+        if (retryIds === undefined) return this.sendText(text, false);
+        try {
+          await channel.sendCard(chatId, renderRunFailedCard(detail, retryIds, scope), this.nextOptions());
+        } catch (error) {
+          log.warn('run-presenter', 'card-unavailable', { scope, error });
+          await this.sendText(text, false);
+        }
+      });
     } else if (outcome === 'idle_timeout') {
       this.enqueue(() => this.sendText(bilingualMarkdown(
         `⏱ ${detail ?? ''}没有任何进展，任务已停止。直接发消息可以继续。`,

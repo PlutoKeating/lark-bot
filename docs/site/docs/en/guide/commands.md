@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: Commands you can use with lark-bot in chat and in a terminal.
+description: Commands you can use with HailIt in chat and in a terminal.
 ---
 
 # Commands
@@ -47,7 +47,7 @@ Send commands in the chat. Mention the bot first in ordinary groups; project gro
 | `/goal edit <objective>` | Change the goal |
 | `/replies busy steer\|queue\|interrupt` | Messages during a task: join, wait or interrupt |
 | `/replies [show\|default\|set …]` | View or set how replies are combined, spaced out and deduplicated |
-| `/mode [quick\|balanced\|deep]` | Set effort. `/effort` is the same |
+| `/steps [on\|off]` | A light nudge on your phone at each step |
 | `/density [compact\|standard\|detailed]` | Set how much the process card shows |
 | `/concurrency [N\|default]` | Set how many tasks may run at once |
 | `/timeout [N\|off\|default]` | Stop after this many minutes without progress |
@@ -79,8 +79,8 @@ Anyone can change the agent and the model of the current conversation. Changing 
 | --- | --- |
 | `/permission [ask\|allow\|deny\|bypass\|default] [global]` | View or set permissions. Add `global` to change the default for all conversations |
 | `/invite user\|admin\|group <id>` | Allow a user or group, or add an admin |
-| `/invite list` | Show who is allowed |
-| `/invite remove user\|group <id>` | Remove a user or group |
+| `/invite list` | Show who is allowed, and in which groups |
+| `/invite remove user\|group <id>` | Remove a user or group, or take back that a group is allowed |
 | `/isolation [group\|topic\|member]` | Split group sessions by group, topic or member |
 
 Everything here except viewing needs an admin. See [Security and permissions](/en/guide/security) for what each option means.
@@ -98,6 +98,9 @@ Everything here except viewing needs an admin. See [Security and permissions](/e
 
 | Command | What it does |
 | --- | --- |
+| `/memory [connect]` | Connect GleanIt so that the agent remembers you (admin to connect) |
+| `/jellit [off]` | Take over what you approved in JellIt (direct chat, admin) |
+| `/experience` | Tell us how it feels |
 | `/version` | Show the installed and latest versions |
 | `/upgrade` | Check for an update and confirm it (admin) |
 | `/restart` | Restart the bot. It reports back when it is done (admin) |
@@ -108,7 +111,7 @@ Everything here except viewing needs an admin. See [Security and permissions](/e
 
 ## Terminal commands
 
-Run these on the computer that runs the bot, with `npx lark-bot@latest` in front:
+Run these on the computer that runs the bot, with `npx hailit@latest` in front:
 
 | Command | What it does |
 | --- | --- |
@@ -117,6 +120,10 @@ Run these on the computer that runs the bot, with `npx lark-bot@latest` in front
 | `doctor` | Check the installation and connection |
 | `service install\|status\|logs\|restart\|stop\|start\|uninstall` | Manage the background service |
 | `guardian install\|status\|logs\|restart\|stop\|uninstall` | Manage the guardian process |
+| `open` | Open the page of this computer |
+| `export [file]`, `import <file>` | Take conversations and settings along, and go on with them |
+| `before-login on\|off\|status` | Whether it starts with the computer, before anyone signs in |
+| `leave` | Stop and remove the background services; conversations and settings stay |
 | `bot add\|list\|status\|remove` | Manage additional bots |
 
 For every option, see the [full manual](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md) (in Chinese).

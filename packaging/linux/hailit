@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/hailit/node/bin/node /opt/hailit/app/node_modules/hailit/bin/hailit.mjs "$@"

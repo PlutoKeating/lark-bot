@@ -10,6 +10,7 @@ import type { RuntimeEnv } from '../config/env.js';
 import { captureOutput } from '../platform/capture-output.js';
 import { ownPackageInfo } from '../platform/own-package.js';
 import { appCli } from '../upgrade/app-install.js';
+import { placeServiceEntry } from '../upgrade/service-entry.js';
 import { GUARDIAN_LABEL, GUARDIAN_LAUNCHD_LABEL } from './process.js';
 import {
   guardianStatePath,
@@ -25,7 +26,7 @@ import {
  * The guardian is a minimal Node process that must survive the bot
  * going down, so it is registered with the operating system's user-level
  * service manager (systemd user unit on Linux, launchd LaunchAgent on macOS,
- * Startup entry on Windows). The unit only runs `lark-bot guardian run`;
+ * Startup entry on Windows). The unit only runs `hailit guardian run`;
  * which bot it watches lives in `~/.lark-bot/guardian.json`.
  */
 
@@ -46,9 +47,9 @@ export interface InstallResult {
 }
 
 /**
- * Resolve the CLI entry the guardian service should run. Prefers the installed
+ * Resolve the CLI the guardian starts bots with. Prefers the installed
  * copy — a stable path that survives npm cache pruning. An `npx`-bootstrapped
- * install would otherwise point the service at `~/.npm/_npx/<hash>/...`, which
+ * install would otherwise point it at `~/.npm/_npx/<hash>/...`, which
  * breaks the moment the npm cache is cleaned. Falls back to the currently
  * running package.
  */
@@ -103,7 +104,7 @@ export function guardianServiceFilePath(
 export function systemdUnit(command: readonly string[]): string {
   return [
     '[Unit]',
-    'Description=lark-bot safety-net guardian (Feishu rescue when the bot is down)',
+    'Description=HailIt safety-net guardian (Feishu rescue when the bot is down)',
     'After=network-online.target',
     'Wants=network-online.target',
     '',
@@ -157,7 +158,7 @@ export function windowsStartupCmd(
     path.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `%USERPROFILE%${path.slice(home.length)}` : path;
   return [
     '@echo off',
-    'REM lark-bot safety-net guardian - keep the Feishu rescue entrance alive.',
+    'REM HailIt safety-net guardian - keep the Feishu rescue entrance alive.',
     `set "LARK_BOT_HOME=${portable(dataRoot)}"`,
     // The same PATH lookup as `nodeLaunchCommand`, over the user's PATH at logon.
     `set "PATH=${portable(win32.dirname(nodeBin))};%PATH%"`,
@@ -178,11 +179,11 @@ export async function installGuardian(
 ): Promise<InstallResult> {
   const messages: string[] = [];
   const root = options.rootOverride ?? homedir();
-  const profile = options.profile ?? options.env.guardianProfile;
   const paths = resolveAppPaths(options.env.home);
   const stateFile = guardianStatePath(paths.root);
-  const existing = await loadGuardianState(stateFile, newGuardianState(profile));
-  const state: GuardianState = { ...existing, profile };
+  const existing = await loadGuardianState(stateFile, newGuardianState(options.env.guardianProfile));
+  // Installed again, as an update does, it goes on watching the bot it was set up for.
+  const state: GuardianState = { ...existing, profile: options.profile ?? existing.profile };
   await saveGuardianState(stateFile, state);
   messages.push(`守护状态已写入 ${stateFile}（profile=${state.profile}）`);
 
@@ -190,7 +191,7 @@ export async function installGuardian(
     return { ok: true, messages };
   }
 
-  const cliEntry = resolveGuardianCliEntry(paths);
+  const cliEntry = existsSync(appCli(paths)) ? await placeServiceEntry(paths) : resolveGuardianCliEntry(paths);
   const [envCommand = '', ...node] = nodeLaunchCommand(process.execPath);
   const command = [envCommand, `LARK_BOT_HOME=${paths.root}`, ...node, cliEntry, 'guardian', 'run'];
   const directory = serviceDirectory(process.platform, root);

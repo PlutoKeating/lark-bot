@@ -23,7 +23,7 @@ export interface OpenCodeServer {
   readonly url: string;
   readonly password: string;
   readonly exited: Promise<void>;
-  stop(): Promise<void>;
+  stop(graceMs?: number): Promise<void>;
 }
 
 /** Name of the MCP server; the agent sees its tools as `lark_<tool>`. */
@@ -32,15 +32,9 @@ export const MCP_SERVER = 'lark';
 /** A person may take hours to answer a question or approve a change. */
 const MCP_CALL_TIMEOUT_MS = 24 * 60 * 60_000;
 
-/**
- * Permissions are decided in the chat. A plugin such as Ultra Code's can approve on its own what should be asked;
- * this makes OpenCode ask all the same.
- */
-const POLICIES = [{ action: 'experimental.tool.auto', resource: '*', effect: 'deny' }];
-
 /** Added on top of the user's own configuration for this process only; no file changes. */
 function configContent({ mcp, config }: OpenCodeServerOptions): string {
-  return JSON.stringify({ ...config, policies: POLICIES, ...(mcp === undefined ? {} : {
+  return JSON.stringify({ ...config, ...(mcp === undefined ? {} : {
     mcp: {
       servers: {
         [MCP_SERVER]: {
@@ -78,10 +72,10 @@ export function startServer(options: OpenCodeServerOptions): Promise<OpenCodeSer
     child.once('exit', () => resolve());
     child.once('error', () => resolve());
   });
-  const stop = async (): Promise<void> => {
+  const stop = async (graceMs = STOP_GRACE_MS): Promise<void> => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill('SIGTERM');
-    const timer = setTimeout(() => child.kill('SIGKILL'), STOP_GRACE_MS);
+    const timer = setTimeout(() => child.kill('SIGKILL'), graceMs);
     await exited;
     clearTimeout(timer);
   };
