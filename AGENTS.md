@@ -51,6 +51,7 @@
 ## 谁能授权
 
 - 生产发布：人类 owner；推送 / 合并 `main`、打 `v*` tag（触发 `.github/workflows/release.yml`）必须当下显式授权，`feature/*` 与 `staging` 可自行推送。
+- 发布顺序：官网的下载入口指向最新的 Release，`main` 一更新官网就自动发布，所以合并前先在 Cloudflare Pages 暂停 `lark-bot` 的生产部署；打 tag、等流程跑完、把三个系统的安装包和校验值传到同一个 Release、逐个点开下载核对，最后恢复部署。流程重跑会重建 Release，安装包要重新传。
 - 改仓库可见性：仓库所有者 `PlutoKeating`（个人仓库），只能在 GitHub 仓库设置里改。
 
 ---
