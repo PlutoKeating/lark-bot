@@ -1,10 +1,10 @@
 import { homedir } from 'node:os';
 import { runCommand } from '../../service/command.js';
 import type { AgentDefinition } from '../types.js';
-import { DshProviderManager } from './config/dsh-config.js';
 import { resolveDshHome } from './config/dsh-runtime.js';
 import { DshSettingsStore } from './config/dsh-settings-store.js';
 import { readUserPlugins } from './config/dsh-user-plugins.js';
+import { rememberDefault } from './last-default.js';
 import { safeMode, serviceEnv } from './safe-mode.js';
 import { SdkDshAdapter } from './sdk-adapter.js';
 import { ensureSdkProfile, resolveSdkLaunch } from './sdk-runtime.js';
@@ -14,7 +14,7 @@ export const dsh: AgentDefinition = {
   id: 'dsh',
   name: 'DeepSeek Harness',
   homepage: 'https://github.com/deepseek-ai/deepseek-harness',
-  create: ({ command, mcp }) => {
+  create: ({ command, mcp, stateDir }) => {
     const home = homedir();
     const dshHome = resolveDshHome(home);
     const settings = new DshSettingsStore(dshHome);
@@ -24,7 +24,7 @@ export const dsh: AgentDefinition = {
     return new SdkDshAdapter({
       ...(maxTokens ? { maxTokens: Number(maxTokens) } : {}),
       launch: () => resolveSdkLaunch(runtime),
-      providers: (listModels) => new DshProviderManager({ home, listModels }),
+      onDefault: (route) => rememberDefault(stateDir, route),
       ...(mcp === undefined ? {} : { tools: mcp }),
       revision: () => `${settings.revision()}${JSON.stringify(readUserPlugins(dshHome))}`,
       prepare: async () => {

@@ -4,7 +4,7 @@ import { renderQuestionCard } from '../../src/card/question-card.js';
 import { renderStatusCard } from '../../src/card/status-card.js';
 import { renderApprovalCard } from '../../src/card/approval-card.js';
 import { renderPlanApprovalCard } from '../../src/card/plan-approval-card.js';
-import { configEnglish, renderConfigHubCard } from '../../src/card/config-cards.js';
+import { renderModelCard } from '../../src/card/model-card.js';
 
 describe('card i18n', () => {
   it('renders one Card 2.0 payload with per-viewer Chinese and English bodies', () => {
@@ -71,9 +71,7 @@ describe('card i18n', () => {
     }
   });
 
-  it('translates only fixed config chrome and preserves dynamic values', () => {
-    expect(configEnglish('Provider：`显示名称`')).toBe('Provider: `显示名称`');
-    expect(configEnglish('显示名称')).toBe('Display name');
+  it('leaves dynamic values as they are', () => {
 
     const card = renderQuestionCard({
       task: { cwd: '/repo' }, id: 'q-dynamic', kind: 'single', question: '选哪个？', options: ['保持原样'],
@@ -103,7 +101,7 @@ describe('card i18n', () => {
         ],
       }),
       renderPlanApprovalCard({ task: { cwd: '/repo' }, summary: 's', id: 'p1', actionScope: 'chat-1' }),
-      renderConfigHubCard({ providers: [], defaultSelection: undefined, currentModel: 'm', currentSelection: 'p/m' }),
+      renderModelCard({ agent: { id: 'a', name: 'A' }, listing: { providers: [] }, current: { provider: 'p', model: 'm' }, standard: undefined }),
     ] as Array<Record<string, any>>;
 
     for (const card of cards) {

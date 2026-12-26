@@ -15,6 +15,7 @@ import type {
   AgentRunOptions,
   ApprovalDecision,
   McpEndpoint,
+  ModelListing,
   NativeCommandResult,
   SteerInput,
   SteerReceipt,
@@ -37,8 +38,6 @@ import {
   type LarkApprovalRequest,
   type LarkInterruptResult,
   type LarkModelResult,
-  type LarkModelsRequest,
-  type LarkModelsResult,
   type LarkPauseGoalResult,
   type LarkSteerRequest,
   type LarkSteerResult,
@@ -276,8 +275,8 @@ export class SdkRuntime {
     return this.started && !this.dead;
   }
 
-  async listModels(request: LarkModelsRequest): Promise<LarkModelsResult> {
-    return await this.client.request(LARK_MODELS, { ...request }) as LarkModelsResult;
+  async listModels(): Promise<ModelListing> {
+    return await this.client.request(LARK_MODELS, {}) as ModelListing;
   }
 
   /** How many of the sessions that belong had a goal in progress. */

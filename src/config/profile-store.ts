@@ -92,6 +92,16 @@ export class ConfigStore {
     });
   }
 
+  async setAppSecret(name: string, appSecret: string): Promise<void> {
+    await this.withLock(async () => {
+      await this.reloadForWrite();
+      const profile = this.getData().profiles[name];
+      if (!profile) throw new Error('profile is unavailable');
+      profile.accounts.appSecret = appSecret;
+      await this.persist();
+    });
+  }
+
   async saveProfile(
     name: string,
     input: {

@@ -1,18 +1,20 @@
-import { mkdir, readFile, stat } from 'node:fs/promises';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { Document, isMap, isSeq, parseDocument, Scalar, stringify, type ScalarTag, type YAMLMap } from 'yaml';
-import { withFileLock, writeFileAtomic } from '../../../platform/atomic-write.js';
+import type { AgentModelRoute } from '../../types.js';
 
 /** dsh rows that decide which models exist and which one is the default. */
 export const MODEL_ROWS = ['llm-deepseek', 'llm-pi-ai', 'agent-default-model'] as const;
-export type ModelRow = (typeof MODEL_ROWS)[number];
+type ModelRow = (typeof MODEL_ROWS)[number];
 export type ModelSettings = Partial<Record<ModelRow, Record<string, unknown>>>;
 
 /** Profiles that lark-bot and dsh-lark-bot generate; what is in them only repeats these settings. */
 export const MANAGED_PROFILES: readonly string[] = [
-  'lark-bot-sdk', 'lark-bot-safe-sdk', 'dsh-lark-sdk', 'dsh-lark-safe-sdk', 'dsh-lark-acp',
+  'lark-bot-sdk', 'lark-bot-safe-sdk', 'lark-bot-safe', 'dsh-lark-sdk', 'dsh-lark-safe-sdk', 'dsh-lark-acp',
 ];
+
+/** What dsh uses as it is shipped. */
+export const SHIPPED_DEFAULT: AgentModelRoute = { provider: 'deepseek-official', model: 'deepseek-flash' };
 
 /** A `!!js` value, which dsh evaluates when it loads the row; the bridge only carries it. */
 class JsExpression {
@@ -98,11 +100,11 @@ function configOf(document: Document, row: YAMLMap): Record<string, unknown> {
  * Every layer is a whole-row override, weakest first: a `settings.yaml` left by
  * dsh before 0.3 and not imported yet, each user profile's `cordis.patch.yml`
  * (the Models page of that profile writes there), and the home-level
- * `cordis.patch.yml` that applies to all profiles. The bridge writes the home
- * layer, so a model added from chat exists in every dsh surface.
+ * `cordis.patch.yml` that applies to all profiles. The bridge only reads them,
+ * so that its own profile has the models people set up in dsh.
  */
 export class DshSettingsStore {
-  readonly homePatch: string;
+  private readonly homePatch: string;
   private readonly legacyFile: string;
 
   constructor(private readonly dshHome: string) {
@@ -162,51 +164,16 @@ export class DshSettingsStore {
     return JSON.stringify(this.effective());
   }
 
-  /**
-   * Change a row based on its effective configuration, both under one lock so
-   * that no concurrent change is lost. `change` returns the new configuration,
-   * `undefined` to leave the row alone, or `null` to remove it.
-   */
-  async update(
-    id: ModelRow,
-    change: (current: Record<string, unknown>) => Record<string, unknown> | null | undefined,
-  ): Promise<void> {
-    if (change(this.effective()[id] ?? {}) === undefined) return;
-    await this.edit((document) => {
-      const effective = this.effective()[id];
-      let config = change(effective ?? {});
-      if (config === undefined || (config === null && effective === undefined)) return false;
-      // An empty row hides the values a weaker layer still supplies.
-      if (config === null && this.inherited()[id] !== undefined) config = {};
-      const row = overrides(document).get(id);
-      const list = document.contents;
-      if (config === null) {
-        if (isSeq(list)) list.items = list.items.filter((item) => item !== row);
-      } else if (row) row.set('config', document.createNode(config));
-      else document.add(document.createNode({ id, config }));
-      return true;
-    });
+  /** The default model somebody set; undefined when dsh decides. */
+  defaultModel(): AgentModelRoute | undefined {
+    const { provider, model } = this.effective()['agent-default-model'] ?? {};
+    return typeof provider === 'string' && typeof model === 'string' ? { provider, model } : undefined;
   }
 
-  async write(id: ModelRow, config: Record<string, unknown>): Promise<void> {
-    await this.update(id, () => config);
-  }
-
-  async clear(id: ModelRow): Promise<void> {
-    await this.update(id, () => null);
-  }
-
-  private async edit(change: (document: Document) => boolean): Promise<void> {
-    await mkdir(dirname(this.homePatch), { recursive: true });
-    await withFileLock(this.homePatch, async () => {
-      const text = await readFile(this.homePatch, 'utf8').catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return undefined;
-        throw error;
-      });
-      const document = parse(text, this.homePatch) ?? new Document([], YAML_OPTIONS);
-      if (!isSeq(document.contents)) throw new Error(`${this.homePatch} must be a YAML list`);
-      if (!change(document)) return;
-      await writeFileAtomic(this.homePatch, document.toString(), text === undefined ? {} : { mode: (await stat(this.homePatch)).mode & 0o777 });
-    });
+  /** Names of the environment variables the configured providers take their keys from. */
+  keyVariables(): string[] {
+    const { 'llm-deepseek': deepseek, 'llm-pi-ai': others } = this.effective();
+    const sections = [deepseek, ...Object.values(isRecord(others?.providers) ? others.providers : {})];
+    return sections.flatMap((section) => isRecord(section) && typeof section.apiKeyEnv === 'string' ? [section.apiKeyEnv] : []);
   }
 }

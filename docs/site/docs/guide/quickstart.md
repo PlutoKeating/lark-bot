@@ -1,17 +1,16 @@
 ---
 title: 快速开始
-description: 一条命令装好，扫码，在飞书卡片里填一个 API key，就能在聊天里指挥 agent。
+description: 一条命令装好，扫码，就能在聊天里指挥你电脑上的 agent。
 ---
 
 # 快速开始
 
-装好，扫码，填一个 API key，然后像给同事发消息一样给它派活。
+装好，扫码，然后像给同事发消息一样给它派活。
 
 ## 准备
 
 - Node.js `^24.22.3 || >=26.13.1`。用 `node -v` 查看当前版本。
-- 一个[已支持的 agent](/guide/agents)：[Ultra Code](https://ultracode.plutokeating.beer)、[OpenCode](https://opencode.ai) 2 或 DeepSeek Harness。装了几个都行，在飞书里换着用。
-- 一个模型服务商的 API key，例如 DeepSeek。电脑上的 agent 已经能对话，就不需要。
+- 一个[已支持的 agent](/guide/agents)：DeepSeek Harness、[Ultra Code](https://ultracode.plutokeating.beer) 或 [OpenCode](https://opencode.ai) 2，在电脑上已经登录、能对话。装了几个都行，在飞书里换着用。
 - 一个飞书或 Lark 账号，手机上装好 App。
 
 支持 Linux、macOS 和 Windows。你的电脑主动连接飞书，不需要公网地址、域名或服务器。
@@ -40,21 +39,9 @@ npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret>
 
 Lark 的应用再加上 `--tenant lark`。
 
-## 填 API key
-
-在私聊里发：
-
-```text
-/config
-```
-
-在卡片的下拉里选「添加服务商」，挑一家，例如 DeepSeek，再把 API key 粘贴到密码框里。机器人立即读出这家现在的全部模型，再发一次 `/config` 就能从下拉里选。
-
-电脑上的 agent 已经登录过模型，就跳过这一步。
-
 ## 发第一条消息
 
-直接说要做什么：
+机器人直接用电脑上 agent 现有的登录和模型，不用再设置。说要做什么就行：
 
 ```text
 看看这个项目是做什么的，用三句话告诉我
@@ -68,7 +55,7 @@ Lark 的应用再加上 `--tenant lark`。
 
 机器人会建一个以项目命名的群，把你拉进去。进群直接说要做什么，不用 @。每个项目一个群，换项目就换群。
 
-发“菜单”可以打开控制台，常用操作都在里面。接下来看[日常使用](/guide/features)。
+发“菜单”可以打开控制台，常用操作都在里面。想换模型就发 `/model`。接下来看[日常使用](/guide/features)。
 
 ## 更新
 

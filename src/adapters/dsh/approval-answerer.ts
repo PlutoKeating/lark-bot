@@ -47,7 +47,7 @@ export function answerApprovals(ctx: Context, transport: JsonRpcLineTransport, i
     );
     if (outcome !== 'allowed-once') return { kind: 'deny', reason: policyDenialText(denial ?? denialFor(name, outcome)) };
     // Harmless calls run without a person, so what the user told dsh to ask about still has to be asked.
-    if (risk === 'low') return next();
+    if (risk === 'low' || risk === 'personal') return next();
     inFlightGrant.set(agent, name);
     try {
       const decision = await next();

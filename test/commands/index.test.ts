@@ -10,7 +10,6 @@ import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
-import { WizardStore } from '../../src/bot/wizard-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
@@ -126,7 +125,6 @@ function makeContext(overrides: Partial<CommandContext> = {}): CommandContext {
     questions: undefined,
     densityStore: undefined,
     ...withAgent(),
-    wizardStore: new WizardStore(),
     defaultRunTimeoutMs: 300_000,
     resolveDefaultModel: async () => 'alpha/fast',
     senderId: undefined,
@@ -479,7 +477,7 @@ describe('command router', () => {
     await tryHandleCommand('/status', ctx);
 
     const json = JSON.stringify(sendCard.mock.calls[0]?.[1]);
-    expect(json).toContain('🤖 gateway/new-model');
+    expect(json).toContain('🤖 Gateway · new-model');
     expect(json).not.toContain('上下文');
   });
 
@@ -955,7 +953,7 @@ describe('command router', () => {
     expect(ctx.accessManager.snapshot().admins).toContain('ou_new_admin');
   });
 
-  it('answers /help with the command index including the model/provider commands', async () => {
+  it('answers /help with the command index including the model command', async () => {
     const ctx = makeContext();
 
     const handled = await tryHandleCommand('/help', ctx);
@@ -965,9 +963,6 @@ describe('command router', () => {
       .calls[0];
     expect(call?.[0]).toBe('chat-a');
     const body = call?.[1] as string;
-    expect(body).toContain('/providers');
-    expect(body).toContain('/provider');
-    expect(body).toContain('/key');
     expect(body).toContain('/model');
     expect(body).toContain('/mode');
     expect(body).toContain('/help');

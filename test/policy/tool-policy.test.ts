@@ -41,7 +41,7 @@ describe('the risk of a tool call', () => {
     expect(risk('github', 'gleanit_recall')).toBeUndefined();
     expect(risk('files', 'files_delete_file')).toBe('high');
     expect(risk('files', 'mcp__files__deleteFile')).toBe('high');
-    expect(risk('gleanit', 'mcp__gleanit__recall')).toBe('low');
+    expect(risk('gleanit', 'mcp__gleanit__recall')).toBe('personal');
   });
 
   it('is high for file-content readers and external path discovery', () => {

@@ -6,7 +6,7 @@
 
 ## 这个仓库是什么
 
-把飞书 / Lark 变成所有 agent 的界面：一个独立的机器人进程，跑在用户自己的电脑上，在手机、群聊、话题里指挥本机的 agent，agent 只当后端。目标是兼容所有 coding agent 与 working agent，现已接入 OpenCode（含 Ultra Code）与 dsh。源自 dsh-lark-bot 0.24.0，是全新产品，没有历史用户，不写兼容旧版的代码。
+把飞书 / Lark 变成所有 agent 的界面：一个独立的机器人进程，跑在用户自己的电脑上，在手机、群聊、话题里指挥本机的 agent，agent 只当后端。目标是兼容所有 coding agent 与 working agent，现已接入 dsh 与 OpenCode（含 Ultra Code）。源自 dsh-lark-bot 0.24.0，是全新产品，没有历史用户，不写兼容旧版的代码。
 
 ## 命令
 
@@ -39,7 +39,7 @@
 
 - 新 agent 只加 `src/adapters/<id>/`、登记表一行、测试与支持列表；通过 `test/contract/` 才能写成已支持。
 - `src/bridge/`、`src/card/`、`src/commands/` 不出现按 agent 名字分支的代码；可选能力看适配器是否实现了对应方法。
-- 密钥归 agent 保存；飞书里填的 key 只经过 `AgentAdapter.services`，不落盘、不写日志、不回显。
+- 只做飞书通道：agent 的登录、服务商、key、配置和安装由 agent 自己管，只用它公开的接口，不写它的文件。唯一的例外是 dsh 的受管 profile，它是 dsh 加载机器人扩展的公开方式。
 - 卡片：同一行最多一个按钮；不显示内部标识；次要文字从少。按钮与分栏只在 `src/card/kit.ts` 构造。
 - 卡片与命令文案中英成对；`/help` 是命令权威清单，加减命令要同步 `docs/MANUAL.md`。
 - 测试里涉及系统服务、npm 和更新的一律注入替身，不碰真实的服务与 `~/.lark-bot`；`test/global-setup.ts` 另把 HOME 换成临时目录并断开用户级 systemd。

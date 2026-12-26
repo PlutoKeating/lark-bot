@@ -1,116 +1,70 @@
 import { randomUUID } from 'node:crypto';
 
-export type SecretTargetType = 'credential' | 'app-secret';
-
 export interface SecretReceipt {
   ok: boolean;
-  target?: SecretTargetType;
-  reference?: string;
-  configured?: boolean;
   error?: 'invalid-request' | 'forbidden' | 'expired' | 'empty-value' | 'write-failed' | 'cancelled';
 }
 
-export interface SecretPlace {
-  target: SecretTargetType;
-  reference: string;
-  /** The agent whose key it is; an App Secret belongs to none. */
-  agent: string;
+/** Where the App Secret of the bot is kept. */
+export interface AppSecretStore {
+  configured(): boolean;
+  set(value: string): Promise<void>;
 }
 
-export interface SecretTargetWriter {
-  validate(place: SecretPlace): void;
-  set(place: SecretPlace, value: string): Promise<void>;
-  remove(place: SecretPlace): Promise<boolean>;
-  configured(place: SecretPlace): Promise<boolean>;
-}
-
-interface PendingSecret extends SecretPlace {
+export interface SecretRequest {
   id: string;
   scope: string;
   ownerId: string;
-  purpose: string;
   createdAt: number;
-  resolve: (receipt: SecretReceipt) => void;
 }
 
-export interface SecretRequestView extends Omit<PendingSecret, 'resolve'> {}
+const TTL_MS = 10 * 60_000;
 
+/** Open forms for the App Secret of the bot. A form belongs to whoever asked for it and is used once. */
 export class SecretRequestRegistry {
-  private readonly pending = new Map<string, PendingSecret>();
-  private readonly ttlMs: number;
-  private readonly now: () => number;
+  private readonly pending = new Map<string, SecretRequest>();
 
-  constructor(private readonly writer: SecretTargetWriter, options: { ttlMs?: number; now?: () => number } = {}) {
-    this.ttlMs = options.ttlMs ?? 10 * 60_000;
-    this.now = options.now ?? Date.now;
+  constructor(private readonly store: AppSecretStore, private readonly now: () => number = Date.now) {}
+
+  configured(): boolean {
+    return this.store.configured();
   }
 
-  register(input: Omit<SecretRequestView, 'id' | 'createdAt'>): { id: string; promise: Promise<SecretReceipt> } {
-    this.writer.validate(input);
-    const id = `secret-${randomUUID().replaceAll('-', '')}`;
-    let resolve!: (receipt: SecretReceipt) => void;
-    const promise = new Promise<SecretReceipt>((settle) => { resolve = settle; });
-    this.pending.set(`${input.scope}:${id}`, {
-      ...input,
-      id,
-      purpose: input.purpose.trim().slice(0, 500),
-      createdAt: this.now(),
-      resolve,
-    });
-    return { id, promise };
+  register(scope: string, ownerId: string): SecretRequest {
+    const request = { id: `secret-${randomUUID().replaceAll('-', '')}`, scope, ownerId, createdAt: this.now() };
+    this.pending.set(request.id, request);
+    return request;
   }
 
-  get(scope: string, id: string): SecretRequestView | undefined {
-    const pending = this.pending.get(`${scope}:${id}`);
-    if (!pending) return undefined;
-    const { resolve: _resolve, ...view } = pending;
-    return view;
-  }
-
-  configured(place: SecretPlace): Promise<boolean> {
-    return this.writer.configured(place);
-  }
-
-  remove(place: SecretPlace): Promise<boolean> {
-    return this.writer.remove(place);
-  }
-
-  async submit(input: {
-    scope: string; id: string; operatorId: string | undefined; value: string; now?: number;
-  }): Promise<SecretReceipt> {
-    const key = `${input.scope}:${input.id}`;
-    const pending = this.pending.get(key);
-    if (!pending) return { ok: false, error: 'invalid-request' };
-    if (!input.operatorId || input.operatorId !== pending.ownerId) return { ok: false, error: 'forbidden' };
-    if ((input.now ?? this.now()) - pending.createdAt > this.ttlMs) {
-      this.pending.delete(key);
-      const receipt: SecretReceipt = { ok: false, error: 'expired' };
-      pending.resolve(receipt);
-      return receipt;
+  async submit(scope: string, id: string, operatorId: string | undefined, value: string): Promise<SecretReceipt> {
+    const refused = this.refusal(scope, id, operatorId);
+    if (refused) return refused;
+    if (this.now() - this.pending.get(id)!.createdAt > TTL_MS) {
+      this.pending.delete(id);
+      return { ok: false, error: 'expired' };
     }
-    if (!input.value.trim()) return { ok: false, error: 'empty-value' };
+    if (!value.trim()) return { ok: false, error: 'empty-value' };
     // Claim before the asynchronous write: duplicate/replayed callbacks fail closed.
-    this.pending.delete(key);
-    let receipt: SecretReceipt;
+    this.pending.delete(id);
     try {
-      await this.writer.set(pending, input.value);
-      receipt = { ok: true, target: pending.target, reference: pending.reference, configured: true };
+      await this.store.set(value.trim());
+      return { ok: true };
     } catch {
       // Never propagate storage errors: an upstream error may echo the supplied value.
-      receipt = { ok: false, target: pending.target, reference: pending.reference, configured: false, error: 'write-failed' };
+      return { ok: false, error: 'write-failed' };
     }
-    pending.resolve(receipt);
-    return receipt;
   }
 
-  cancel(scope: string, id: string, operatorId?: string): SecretReceipt {
-    const key = `${scope}:${id}`;
-    const pending = this.pending.get(key);
-    if (!pending) return { ok: false, error: 'invalid-request' };
-    if (operatorId !== undefined && operatorId !== pending.ownerId) return { ok: false, error: 'forbidden' };
-    this.pending.delete(key);
-    const receipt: SecretReceipt = { ok: false, target: pending.target, reference: pending.reference, configured: false, error: 'cancelled' };
-    pending.resolve(receipt);
-    return receipt;
+  cancel(scope: string, id: string, operatorId: string | undefined): SecretReceipt {
+    const refused = this.refusal(scope, id, operatorId);
+    if (refused) return refused;
+    this.pending.delete(id);
+    return { ok: false, error: 'cancelled' };
+  }
+
+  private refusal(scope: string, id: string, operatorId: string | undefined): SecretReceipt | undefined {
+    const request = this.pending.get(id);
+    if (request?.scope !== scope) return { ok: false, error: 'invalid-request' };
+    return operatorId === request.ownerId ? undefined : { ok: false, error: 'forbidden' };
   }
 }
