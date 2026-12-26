@@ -79,8 +79,8 @@ description: HailIt 在聊天和终端里可以使用的命令。
 | --- | --- |
 | `/permission [ask\|allow\|deny\|bypass\|default] [global]` | 查看或设置权限，加 `global` 修改全局默认 |
 | `/invite user\|admin\|group <ID>` | 允许用户或群使用，或添加管理员 |
-| `/invite list` | 查看白名单 |
-| `/invite remove user\|group <ID>` | 从白名单移除 |
+| `/invite list` | 查看谁能用，以及放行了哪些群 |
+| `/invite remove user\|group <ID>` | 从白名单移除，或收回对一个群的放行 |
 | `/isolation [group\|topic\|member]` | 群内会话按全群、话题或成员划分 |
 
 除查看外，这些命令都需要管理员。各选项的含义见[安全与权限](/guide/security)。

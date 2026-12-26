@@ -64,7 +64,7 @@ Lark 应用再加上 `--tenant lark`。
 
 ## 更新
 
-管理员在飞书里发 `/upgrade`，确认后自动更新并重启。也可以在终端里执行：
+从 0.3 及更早的版本更新前，先看[权限有什么变化](/guide/security#四种权限)。管理员在飞书里发 `/upgrade`，确认后自动更新并重启。也可以在终端里执行：
 
 ```bash
 npx hailit@latest upgrade --restart

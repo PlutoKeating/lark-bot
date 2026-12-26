@@ -79,8 +79,8 @@ Anyone can change the agent and the model of the current conversation. Changing 
 | --- | --- |
 | `/permission [ask\|allow\|deny\|bypass\|default] [global]` | View or set permissions. Add `global` to change the default for all conversations |
 | `/invite user\|admin\|group <id>` | Allow a user or group, or add an admin |
-| `/invite list` | Show who is allowed |
-| `/invite remove user\|group <id>` | Remove a user or group |
+| `/invite list` | Show who is allowed, and in which groups |
+| `/invite remove user\|group <id>` | Remove a user or group, or take back that a group is allowed |
 | `/isolation [group\|topic\|member]` | Split group sessions by group, topic or member |
 
 Everything here except viewing needs an admin. See [Security and permissions](/en/guide/security) for what each option means.

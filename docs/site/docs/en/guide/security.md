@@ -20,7 +20,11 @@ What to ask about is up to the agent and the settings you made there. Here you c
 | Always deny | Says no; what it may do without asking goes on |
 | Bypass all permissions | It asks nothing and has no sandbox |
 
-To be asked more or less often, change the settings of the agent itself.
+To be asked more or less often, change the settings of the agent itself. To be asked more, make editing files and running commands ask first.
+
+::: warning If you come from an earlier version
+Up to 0.3, HailIt asked you before risky actions. From 0.4.0 on it follows the settings of the agent alone, and what the agent is set to do without asking, it does. After the update the bot tells its owner once, in private.
+:::
 
 The agent follows the same setting when it changes the bot’s settings. As the agent is set: it sends a card first. Auto-allow: it changes them directly, except permissions, the allowlist and notification channels, which still need your approval. Bypass: it never asks. Always deny: it can’t change anything. Settings reserved for admins still need an admin.
 
@@ -64,7 +68,7 @@ The person who scans the QR code becomes an admin. Admins decide who else is all
 Changes take effect at once, without a restart.
 
 - The user list controls direct chats. After you scan, only you are on it, and the bot does not respond to direct messages from anyone else.
-- The group list controls groups. While it is empty, the bot works in any group it belongs to. Once you add a group, only listed groups work.
+- The group list controls groups. While it is empty, an admin is asked once about each group when it first wants something, and can allow that group, allow all groups or refuse. `/invite remove group <id>` takes it back. Once you list a group, groups that are neither listed nor allowed stay out, and nobody is asked.
 - In an allowed group, every member can direct the bot, and in a project group without even mentioning it. Do not add it to a group you don’t trust, or people you don’t trust to a project group.
 
 `/notify list` shows the conversations and group IDs the bot knows.
