@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const NODE_VERSION = 'v24.24.0';
@@ -146,5 +146,7 @@ async function windows() {
 const file = await { linux, macos, windows }[system]();
 if (file) {
   rmSync(work, { recursive: true, force: true });
+  const sum = createHash('sha256').update(readFileSync(file)).digest('hex');
+  write(`${file}.sha256`, `${sum}  ${basename(file)}\n`);
   process.stdout.write(`${file}\n`);
 }
