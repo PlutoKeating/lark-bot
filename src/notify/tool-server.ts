@@ -98,7 +98,11 @@ export class ToolServer {
       return void response.writeHead(202).end();
     }
     const { id, method, params = {} } = message;
-    if (method === 'tools/call') return this.call(`${connection}:${String(id)}`, id, params, response);
+    if (method === 'tools/call') {
+      // An agent that does not name the session in a call gets an address of its own for each: `/mcp/<session>`.
+      const session = request.url?.split('/')[2] ?? this.deps.sessionOf((params._meta ?? {}) as Record<string, unknown>);
+      return this.call(`${connection}:${String(id)}`, id, params, session, response);
+    }
     const result = method === 'initialize'
       ? {
           protocolVersion: params.protocolVersion ?? LATEST_PROTOCOL,
@@ -118,14 +122,14 @@ export class ToolServer {
   }
 
   /** A person may take hours to answer, so the reply is a stream that shows signs of life. */
-  private async call(key: string, id: string | number, params: Record<string, unknown>, response: ServerResponse): Promise<void> {
+  private async call(key: string, id: string | number, params: Record<string, unknown>, sessionId: string | undefined, response: ServerResponse): Promise<void> {
     const controller = new AbortController();
     this.running.set(key, controller);
     response.once('close', () => controller.abort());
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     response.flushHeaders();
     const heartbeat = setInterval(() => response.write(': waiting\n\n'), this.deps.heartbeatMs ?? HEARTBEAT_MS);
-    const { ok, text } = await this.run(params, controller.signal)
+    const { ok, text } = await this.run(params, sessionId, controller.signal)
       .catch((error: unknown) => ({ ok: false, text: error instanceof Error ? error.message : String(error) }));
     clearInterval(heartbeat);
     this.running.delete(key);
@@ -134,13 +138,12 @@ export class ToolServer {
     response.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`);
   }
 
-  private async run(params: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
+  private async run(params: Record<string, unknown>, sessionId: string | undefined, signal: AbortSignal): Promise<ToolResult> {
     const tool = this.deps.tools.find(({ name }) => name === params.name);
     if (tool === undefined) return { ok: false, text: `unknown tool: ${String(params.name)}` };
     const args = (params.arguments ?? {}) as Record<string, unknown>;
     const problem = argumentProblem(tool.inputSchema, args);
     if (problem !== undefined) return { ok: false, text: problem };
-    const sessionId = this.deps.sessionOf((params._meta ?? {}) as Record<string, unknown>);
     if (sessionId === undefined) return { ok: false, text: 'this call does not say which session it belongs to' };
     return tool.run(args, { sessionId, signal });
   }

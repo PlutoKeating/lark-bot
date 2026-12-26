@@ -8,7 +8,8 @@
 
 1. **走 ACP（Agent Client Protocol，编辑器驱动 agent 的公开协议）。** 官方登记册里有 46 个 agent。多数 agent 自带 ACP 入口，Codex 与 Claude Code 用协议组织维护的连接件。
 2. **客户端用 `acpx/runtime`，不自己写协议。** 它负责启动进程、会话续接、插话、停止、审批回调和识别已安装的 agent。它还没到 1.0，所以锁定确切版本，升级时跑接口测试。
-3. **只启动人自己装的那一份。** 连接件不带 agent 本体（安装时省略可选依赖），用 `CODEX_PATH`、`CLAUDE_CODE_EXECUTABLE` 指向已安装的程序。`acpx` 的 `npx` 临时下载不使用：没装就显示没装。
+3. **只启动人自己装的那一份。** 用 `CODEX_PATH`、`CLAUDE_CODE_EXECUTABLE` 指向已安装的程序。没装就显示没装，不临时下载 agent。
+   连接件不写进 `package.json`：它们的依赖会带上约 700 MB 的 agent 副本。第一次用到某个 agent 时，把它的连接件装进该 agent 的状态目录，锁定版本并省略可选依赖，Codex 约 19 MB，Claude Code 约 82 MB。
 4. **一个适配器 `src/adapters/acp/`，每个 agent 一行登记。** 登记写 `id`、名称、主页、怎样找到程序、安全的起始模式。
 5. **会话 ID 由 lark-bot 起，用作 `acpx` 的 `sessionKey`。** agent 自己的会话 ID 由 `acpx` 对应和保存。机器人的 MCP 工具按会话给出连接信息，由此认出一次调用属于哪个会话。
 6. **审批照旧由飞书决定。** 会话以“会来询问”的模式启动，请求交给 `onApprovalRequest`。只有打开完全放开时才换成不询问的模式。
