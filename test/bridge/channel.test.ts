@@ -1226,6 +1226,9 @@ describe('who may direct the computer from a chat', () => {
     expect(t.shown('ou_owner')).toHaveLength(1);
     expect(t.shown('ou_owner')[0]).toMatch(/周末小队.*群里 4 个人/u);
     expect(t.shown('oc_team')).toHaveLength(1);
+    // The owner sees what waits, and that it became more.
+    expect(t.shown('ou_owner')[0]).toMatch(/1 条在等[^]*one/u);
+    expect(JSON.stringify(t.updatedCards.at(-1)!.card)).toMatch(/3 条在等[^]*one[^]*three/u);
 
     expect((await t.click('ou_friend', answer('this')))?.toast?.type).toBe('error');
     expect((await t.click('ou_friend', { cmd: 'stop', runId: 'r', scope: 'oc_team' }))?.toast?.content).toContain('主人');
@@ -1268,6 +1271,71 @@ describe('who may direct the computer from a chat', () => {
     await consent.forget('oc_team');
     await t.say('ou_friend', 'three');
     expect(t.shown('ou_owner')).toHaveLength(2);
+  });
+
+  it('tells everybody who writes that it waits, and when no more fits', async () => {
+    const t = await open({ consent: freshConsent() });
+    for (let count = 0; count < 20; count += 1) await t.say(count % 2 ? 'ou_friend' : 'ou_other', `m${count}`);
+    expect(t.shown('oc_team')).toHaveLength(2);
+    for (const late of ['late', 'later']) await t.say('ou_friend', late);
+    expect(t.shown('oc_team')).toHaveLength(3);
+    expect(t.shown('oc_team')[2]).toContain('没有留下');
+    await t.click('ou_owner', answer('this'));
+    await vi.waitFor(() => expect(t.worked()).toHaveLength(20));
+    expect(t.worked()).not.toContain('late');
+  });
+
+  it('keeps what waits across a restart, and says what it did not carry out after more than a day', async () => {
+    const consent = freshConsent();
+    const before = await open({ consent });
+    await before.say('ou_friend', 'old');
+    await before.say('ou_friend', 'older');
+    for (const message of consent.waiting.oc_team!.held) message.createTime -= 25 * 3_600_000;
+    await before.say('ou_other', 'new');
+    await before.say('ou_other', 'newer');
+
+    const again = new GroupConsent((consent as unknown as { path: string }).path);
+    await again.load();
+    const after = await open({ consent: again });
+    await after.say('ou_friend', 'newest');
+    expect(after.shown('ou_owner')).toEqual([]);
+    expect(after.shown('oc_team')).toEqual([]);
+    await after.click('ou_owner', answer('this'));
+    await vi.waitFor(() => expect(after.worked()).toEqual(['new', 'newer', 'newest']));
+    expect(after.shown('oc_team')).toHaveLength(1);
+    expect(after.shown('oc_team')[0]).toMatch(/2 条等了超过一天/u);
+  });
+
+  it('asks the new owner at once, and starts nothing while there is none', async () => {
+    const t = await open({ consent: freshConsent() });
+    await t.say('ou_friend', 'one');
+    await t.accessManager.removeUser('ou_owner');
+    await t.say('ou_friend', 'two');
+    expect(t.worked()).toEqual([]);
+    await t.accessManager.addAdmin('ou_new');
+    await vi.waitFor(() => expect(t.shown('ou_new')).toHaveLength(1));
+    expect(t.shown('ou_new')[0]).toMatch(/2 条在等/u);
+    expect((await t.click('ou_owner', answer('this')))?.toast?.type).toBe('error');
+    await t.click('ou_new', answer('this'));
+    await vi.waitFor(() => expect(t.worked()).toEqual(['one', 'two']));
+  });
+
+  it('goes on with what waits when the owner lists the group instead of pressing a button', async () => {
+    const t = await open({ consent: freshConsent() });
+    await t.say('ou_friend', 'one');
+    await t.accessManager.addChat('oc_team');
+    await vi.waitFor(() => expect(t.worked()).toEqual(['one']));
+  });
+
+  it('shuts one group again although all are allowed', async () => {
+    const consent = freshConsent();
+    const t = await open({ consent });
+    await consent.decide('oc_other', 'all');
+    await t.say('ou_friend', 'one');
+    await consent.forget('oc_team');
+    await t.say('ou_friend', 'two');
+    expect(t.worked()).toEqual(['one']);
+    expect(t.shown('ou_owner')).toEqual([]);
   });
 
   it('asks about no group where an allowlist decides, and none while nobody could answer', async () => {

@@ -389,7 +389,11 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
   deps.accessManager.subscribe(() => {
     channel.updatePolicy(accessPolicy());
     overview?.changed();
+    resumeGroups();
   });
+  const resumeGroups = (): void => {
+    void groups.resume().catch((error: unknown) => log.fail('group-gate', error, { step: 'resume' }));
+  };
 
   /** The SDK applies the allowlists to messages only, not to buttons and menus. */
   const mayUseBot = (chatMode: string | undefined, chatId: string, openId: string): boolean => {
@@ -943,6 +947,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
   if (channel.rawClient && deps.quickCommandsFile) void syncQuickCommands(channel.rawClient, deps.quickCommandsFile);
   channelHealth.start();
   overview?.changed();
+  resumeGroups();
   return {
     channel,
     channelHealth: () => channelHealth.snapshot(),

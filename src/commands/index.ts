@@ -905,7 +905,7 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
     const chats = [...new Set([...snapshot.allowedChats, ...(consent?.allowed ?? [])])].join(', ');
     // An allowlist of groups leaves no question open.
     const [othersZh, othersEn] = !consent || snapshot.allowedChats.length > 0 ? []
-      : consent.all ? ['其他群：都放行了', 'Other groups: all allowed'] : ['其他群：第一次用时先问管理员', 'Other groups: an admin is asked the first time'];
+      : consent.all ? [`其他群：都放行了${consent.refused.length > 0 ? `，除了 ${consent.refused.join(', ')}` : ''}`, `Other groups: all allowed${consent.refused.length > 0 ? ` except ${consent.refused.join(', ')}` : ''}`] : ['其他群：第一次用时先问管理员', 'Other groups: an admin is asked the first time'];
     await reply(
       ctx,
       [
@@ -961,8 +961,19 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
       return;
     }
     if (sub === 'group' && target) {
-      await ctx.groupConsent?.forget(target);
+      const { groupConsent } = ctx;
+      const all = groupConsent?.all;
+      await groupConsent?.forget(target);
       await ctx.accessManager.removeChat(target);
+      // While all groups are allowed, one is shut first and asked about after a second time.
+      if (all && target !== 'all') {
+        if (groupConsent?.of(target) === 'no') {
+          await reply(ctx, `\`${target}\` 不能再用了，其他群照旧。改主意时再发一次这条命令，它下次说话先问你。`, `\`${target}\` may no longer direct this computer; other groups still may. To be asked about it again, send this command once more.`);
+        } else {
+          await reply(ctx, `\`${target}\` 下次说话时先问你。`, `You will be asked about \`${target}\` the next time it wants something.`);
+        }
+        return;
+      }
       await reply(ctx, `已移除群聊：\`${target}\``, `Removed group chat: \`${target}\``);
       return;
     }

@@ -800,6 +800,20 @@ describe('command router', () => {
     expect(groupConsent.of('oc_team')).toBeUndefined();
     await groupConsent.decide('oc_team', 'all');
     expect(await list()).toContain('都放行了');
+    // Taking back one group works while all are allowed, and the answer says what happened.
+    const remove = async (group: string): Promise<string> => {
+      vi.mocked(ctx.channel.sendMarkdown).mockClear();
+      await tryHandleCommand(`/invite remove group ${group}`, ctx);
+      return vi.mocked(ctx.channel.sendMarkdown).mock.calls[0]![1];
+    };
+    for (const group of ['oc_team', 'oc_never_seen']) {
+      expect(await remove(group)).toContain('不能再用了');
+      expect(groupConsent.of(group)).toBe('no');
+    }
+    expect(groupConsent.of('oc_other')).toBe('yes');
+    expect(await list()).toContain('除了 oc_team, oc_never_seen');
+    expect(await remove('oc_team')).toContain('先问你');
+    expect(groupConsent.of('oc_team')).toBeUndefined();
     await tryHandleCommand('/invite remove group all', ctx);
     expect([groupConsent.all, groupConsent.allowed]).toEqual([false, []]);
   });
