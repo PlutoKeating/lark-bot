@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, Option } from 'commander';
+import { runExport, runImport } from './cli/commands/transfer.js';
 import { runDoctor } from './cli/commands/doctor.js';
 import { runBot } from './cli/commands/run.js';
 import { runSetup } from './cli/commands/setup.js';
@@ -191,6 +192,20 @@ export function buildProgram(): Command {
   bots.command('remove <name>')
     .description('Stop and remove one instance while preserving its session data')
     .action(async (name: string) => runBotCommand('remove', { name }));
+
+  program
+    .command('export [file]')
+    .description('Take everything along: all bots, sessions and settings in one file')
+    .action(async (file?: string) => {
+      await runExport(file);
+    });
+  program
+    .command('import <file>')
+    .description('Go on here with what was exported elsewhere')
+    .option('--replace', 'replace the bots, sessions and settings of this computer')
+    .action(async (file: string, opts: { replace?: boolean }) => {
+      await runImport(file, opts);
+    });
 
   const early = program
     .command('before-login')

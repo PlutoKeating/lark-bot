@@ -13,6 +13,7 @@ import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
 import { chatLink } from '../../workspace/project-groups.js';
 import { DensityStore } from '../../bot/density-store.js';
+import { ScopeSettings } from '../../bot/scope-settings.js';
 import { StepNudgeStore } from '../../bot/step-nudge-store.js';
 import { StepNudges } from '../../notify/step-nudges.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
@@ -232,6 +233,7 @@ export async function startBridgeEngine(
     env.permissionDefault,
   );
   const notificationPreferences = new NotificationPreferenceStore(paths.notificationPreferencesFile(profileName));
+  const scopeSettings = new ScopeSettings(paths.profilePath(profileName, 'scope-settings.json'));
   const stepNudgeStore = new StepNudgeStore(paths.stepNudgesFile(profileName));
   const notificationChannels = new NotificationChannelStore(paths.notificationChannelsFile(profileName));
   const notificationSinks = new OutboundSinkRegistry(notificationChannels);
@@ -274,6 +276,7 @@ export async function startBridgeEngine(
     permissionPolicies.load(),
     notificationPreferences.load(),
     stepNudgeStore.load(),
+    scopeSettings.load(),
     notificationChannels.load(),
     replyPolicies.load(),
     languagePolicies.load(),
@@ -285,9 +288,9 @@ export async function startBridgeEngine(
   const jobRecovery = await prepareDurableJobRecovery(jobs);
 
   const activeRuns = new ActiveRuns();
-  const runPolicies = new RunPolicyStore();
-  const concurrencyStore = new ConcurrencyStore();
-  const retentionStore = new RetentionStore();
+  const runPolicies = new RunPolicyStore(scopeSettings.values('runTimeoutMs'));
+  const concurrencyStore = new ConcurrencyStore(scopeSettings.values('concurrency'));
+  const retentionStore = new RetentionStore(scopeSettings.values('retention'));
   const approvals = new ApprovalRegistry();
   const questions = new QuestionRegistry();
   const permissions = new PermissionControl({
@@ -296,7 +299,7 @@ export async function startBridgeEngine(
     approvals,
     agents,
   });
-  const densityStore = new DensityStore();
+  const densityStore = new DensityStore(scopeSettings.values('density'));
   const chatBubbles = new ChatBubbles();
   const secretRequests = new SecretRequestRegistry({
     configured: () => Boolean(configStore.getProfile(profileName)?.accounts.appSecret),

@@ -1,5 +1,7 @@
+import type { ScopeValues } from './scope-settings.js';
+
 export class RunPolicyStore {
-  private readonly timeouts = new Map<string, number>();
+  constructor(private readonly timeouts: ScopeValues<number> = new Map()) {}
 
   get(scope: string): number | undefined {
     return this.timeouts.get(scope);
