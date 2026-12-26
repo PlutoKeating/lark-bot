@@ -124,11 +124,8 @@ export async function runAgentBatch(input: RunFlowInput): Promise<RunBatchOutcom
     // Nothing was shown yet: the workspace or the adapter could not start.
     log.fail('run-flow', error, { scope: input.scope });
     const reason = truncateUtf8Safe(redactSecrets(errorMessage(error)), 1_500);
-    await input.channel.sendMarkdown(
-      input.chatId,
-      bilingualMarkdown(`⚠️ 任务没能启动：${reason}`, `⚠️ The task could not start: ${reason}`),
-      input.replyTo ? { replyTo: input.replyTo } : {},
-    );
+    const { channel, chatId, replyTo } = input;
+    await channel.sendMarkdown(chatId, bilingualMarkdown(`⚠️ 任务没能启动：${reason}`, `⚠️ The task could not start: ${reason}`), replyTo ? { replyTo } : {});
     return 'failed';
   }
 }
@@ -444,7 +441,7 @@ async function followRun(
     input.approvals?.onSettled(input.scope, rearm),
   ];
 
-  const consume = async (): Promise<void> => {
+  async function consume(): Promise<void> {
     for await (const event of run.events) {
       if (watchdog.expired) return;
       watchdog.touch();
@@ -491,11 +488,10 @@ async function followRun(
           model: activeModel,
         });
       }
-      presenter.handle(event);
-      nudges?.handle(event);
+      for (const listener of [presenter, nudges]) listener?.handle(event);
       input.onEvent?.(event);
     }
-  };
+  }
 
   try {
     await checkpoint('starting');
@@ -522,26 +518,7 @@ async function followRun(
     await presenter.finish(outcome, outcome === 'idle_timeout'
       ? formatDuration(timeoutMs())
       : failure === undefined ? undefined : truncateUtf8Safe(redactSecrets(failure), 1_500));
-    if (!cleared()) input.sessions.recordExchange(
-      input.scope,
-      workspaceCwd,
-      userMessages,
-      presenter.messages.join('\n\n'),
-      {
-        ...(input.retention === undefined ? {} : { retention: input.retention }),
-        ...(input.archiver
-          ? {
-              onArchive: (overflow) =>
-                input.archiver!.archive({
-                  scope: input.scope,
-                  cwd: workspaceCwd,
-                  messages: overflow,
-                  source: 'retention',
-                }).then(() => pruneArchives(input, workspaceCwd)),
-            }
-          : {}),
-      },
-    );
+    if (!cleared()) recordExchange(input, workspaceCwd, userMessages, presenter.messages.join('\n\n'));
     return { outcome, resumeFailed: false };
   } finally {
     void nudges?.finish(outcomeOf(outcome));
@@ -606,6 +583,20 @@ function outcomeOf(outcome: RunOutcome): RunBatchOutcome {
 function modelRoute(provider: string | undefined, model: string | undefined): string | undefined {
   if (model === undefined) return undefined;
   return provider === undefined ? model : `${provider}/${model}`;
+}
+
+/** What was said stays in the conversation; what no longer fits moves to its archive. */
+function recordExchange(input: RunFlowInput, cwd: string, asked: string[], answered: string): void {
+  const { scope, archiver, retention } = input;
+  input.sessions.recordExchange(scope, cwd, asked, answered, {
+    ...(retention === undefined ? {} : { retention }),
+    ...(archiver && {
+      onArchive: async (messages) => {
+        await archiver.archive({ scope, cwd, messages, source: 'retention' });
+        await pruneArchives(input, cwd);
+      },
+    }),
+  });
 }
 
 async function pruneArchives(input: RunFlowInput, workspaceCwd: string): Promise<void> {

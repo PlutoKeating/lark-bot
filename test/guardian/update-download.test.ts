@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveAppPaths } from '../../src/config/app-paths.js';
 import { installApp } from '../../src/upgrade/app-install.js';

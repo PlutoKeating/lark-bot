@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveAppPaths, type AppPaths } from '../../src/config/app-paths.js';
 import { appCli, installApp, installedVersion, ownPackageSpec, packageSpec } from '../../src/upgrade/app-install.js';

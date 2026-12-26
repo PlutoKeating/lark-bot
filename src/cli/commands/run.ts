@@ -45,7 +45,7 @@ import { memberOwnerForScope } from '../../bridge/scope-isolation.js';
 import type { StreamingChannel } from '../../bridge/types.js';
 import { AGENT_GUIDANCE } from '../../notify/agent-guidance.js';
 import { ToolServer } from '../../notify/tool-server.js';
-import { bridgeTools, resolveNotifyDestination, type ToolHandlers } from '../../notify/tools.js';
+import { bridgeTools, destinationOf, type ToolHandlers } from '../../notify/tools.js';
 import { buildAskHandler } from '../../notify/ask-handler.js';
 import { buildFileHandler } from '../../notify/file-handler.js';
 import { NotificationDispatcher } from '../../notify/notification-dispatcher.js';
@@ -355,7 +355,7 @@ export async function startBridgeEngine(
     return speakers.find((speaker) => !accessManager.isAdmin(speaker)) ?? speakers[0];
   };
   const toolHandlers: ToolHandlers = {
-    resolve: (target) => resolveNotifyDestination(target, scopeDirectory, sessions),
+    resolve: (target) => destinationOf(target, scopeDirectory, sessions),
     send: async (destination, payload) => {
       await liveChannel().sendMarkdown(destination.chatId, payload.text, {
         ...(destination.threadId ? { threadId: destination.threadId } : {}),

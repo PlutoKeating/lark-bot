@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, Option } from 'commander';
 import { runExport, runImport } from './cli/commands/transfer.js';
@@ -278,12 +278,9 @@ export function isDirectInvocation(
   entry: string | undefined = process.argv[1],
   metaUrl: string = import.meta.url,
 ): boolean {
-  if (!entry) return false;
-  try {
-    return realpathSync(entry) === realpathSync(fileURLToPath(metaUrl));
-  } catch {
-    return false;
-  }
+  if (!entry || !existsSync(entry)) return false;
+  const [started, own] = [entry, fileURLToPath(metaUrl)].map((path) => realpathSync(path));
+  return started === own;
 }
 
 if (isDirectInvocation()) {

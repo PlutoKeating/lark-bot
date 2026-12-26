@@ -1,4 +1,5 @@
-import { questionSettledText, settleCard } from '../card/settled-card.js';
+import { waitOnCard } from './wait-on-card.js';
+import { questionSettledText } from '../card/settled-card.js';
 import { renderQuestionCard, type QuestionCardInput, type QuestionKind } from '../card/question-card.js';
 import { log } from '../core/logger.js';
 import type { QuestionRegistry } from '../bot/questions.js';
@@ -64,43 +65,22 @@ export function buildAskHandler(
         ? { options: payload.options }
         : {}),
     };
-    if (signal?.aborted) return { ok: false, error: 'question cancelled' };
     const { id, promise } = deps.questions.register(scope, input, payload.sessionId);
-    const cancel = (): void => {
-      deps.questions.cancel(scope, id);
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    // Abort may have happened after the check above but before listener
-    // registration. EventTarget does not replay an already-fired abort.
-    if (signal?.aborted) cancel();
-    let messageId: string | undefined;
     try {
-      if (signal?.aborted) return { ok: false, error: 'question cancelled' };
-      try {
-        messageId = await deps.channel.sendCard(
-          destination.chatId,
-          renderQuestionCard({ ...input, id, actionScope: scope }),
-          destination.threadId && destination.messageId
-            ? { threadId: destination.threadId, replyTo: destination.messageId }
-            : undefined,
-        );
-        if (messageId) deps.questions.bindMessage(scope, id, messageId);
-      } catch (error) {
-        log.fail('ask-card', error, { scope });
-        deps.questions.cancel(scope, id);
-        return {
-          ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-      const answer = await promise;
-      await settleCard(deps.channel, messageId, questionSettledText(payload.question, answer));
-      if (answer === undefined) {
-        return { ok: false, error: 'question cancelled' };
-      }
-      return { ok: true, answer };
-    } finally {
-      signal?.removeEventListener('abort', cancel);
+      const answer = await waitOnCard({
+        channel: deps.channel,
+        place: destination,
+        card: renderQuestionCard({ ...input, id, actionScope: scope }),
+        decision: promise,
+        withdraw: () => { deps.questions.cancel(scope, id); },
+        signal,
+        onShown: (shown) => { if (shown) deps.questions.bindMessage(scope, id, shown); },
+        outcome: (given) => questionSettledText(payload.question, given),
+      });
+      return answer === undefined ? { ok: false, error: 'question cancelled' } : { ok: true, answer };
+    } catch (error) {
+      log.fail('ask', error, { scope });
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   };
 }

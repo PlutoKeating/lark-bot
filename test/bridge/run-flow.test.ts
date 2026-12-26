@@ -800,8 +800,7 @@ describe('runAgentBatch', () => {
     expect(calls[1]?.prompt).toContain('my name is Bob');
     // Only the recovered final answer is sent; no failure message is surfaced.
     expect(fake.messages).toEqual([expect.stringContaining('已带着聊天记录开了新会话'), 'recovered']);
-    expect(JSON.stringify(fake.updates)).not.toContain('no such session');
-    expect(JSON.stringify(fake.updates)).not.toContain('agent 失败');
+    for (const card of fake.updates) expect(JSON.stringify(card)).not.toMatch(/no such session|⚠️/u);
     expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBeUndefined();
     expect(sessions.historyFor('chat-a', '/tmp/project')).toEqual([
       { role: 'user', content: 'my name is Bob' },

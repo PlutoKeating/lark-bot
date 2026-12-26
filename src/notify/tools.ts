@@ -1,3 +1,4 @@
+import type { SessionStore } from '../session/store.js';
 import type { MentionTarget } from '../bridge/types.js';
 import type { QuestionKind } from '../card/question-card.js';
 import { renderAgentManual } from './agent-manual.js';
@@ -18,20 +19,16 @@ export interface NotifyTarget {
   chatId?: string;
 }
 
-/** The named conversation, else the one the calling session belongs to; undefined when the bridge knows neither. */
-export function resolveNotifyDestination(
-  { sessionId, scope, chatId }: NotifyTarget,
-  directory: {
-    resolve(scope: string): NotifyDestination | undefined;
-    resolveChat(chatId: string): NotifyDestination | undefined;
-  },
-  sessions: { scopeForSession(sessionId: string): string | undefined },
+/** Where a message of the agent goes: to the conversation it names, otherwise to its own. Undefined when that is not known. */
+export function destinationOf(
+  target: NotifyTarget,
+  directory: Record<'resolve' | 'resolveChat', (id: string) => NotifyDestination | undefined>,
+  sessions: Pick<SessionStore, 'scopeForSession'>,
 ): NotifyDestination | undefined {
   // Models also fill in optional arguments with an empty text.
-  if (scope) return directory.resolve(scope);
-  if (chatId) return directory.resolveChat(chatId);
-  const own = sessions.scopeForSession(sessionId);
-  return own === undefined ? undefined : directory.resolve(own);
+  if (target.chatId && !target.scope) return directory.resolveChat(target.chatId);
+  const conversation = target.scope || sessions.scopeForSession(target.sessionId);
+  return conversation ? directory.resolve(conversation) : undefined;
 }
 
 export interface ToolHandlers {

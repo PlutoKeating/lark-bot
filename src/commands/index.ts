@@ -1,3 +1,4 @@
+import type { LarkChannel } from '@larksuite/channel';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -92,15 +93,8 @@ export interface CommandChannel {
   ): Promise<void>;
   /** Upload a raw image buffer (PNG/JPEG) as an image message (for QR binds). */
   sendImage(chatId: string, content: Buffer, options?: SendOptions): Promise<void>;
-  /** Create a group chat and seed it with members (Feishu `im.v1.chat.create`). */
-  createChat(opts: {
-    name: string;
-    description?: string;
-    inviteUserIds?: string[];
-    userIdType?: 'open_id' | 'user_id' | 'union_id';
-    chatMode?: 'group';
-    chatType?: 'private' | 'public';
-  }): Promise<{ chatId: string }>;
+  /** Opens a group with these people and the bot in it. */
+  createChat: LarkChannel['createChat'];
 }
 
 export interface CommandContext {
