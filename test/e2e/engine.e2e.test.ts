@@ -8,6 +8,7 @@ import { startBridgeEngine, type BridgeEngine } from '../../src/cli/commands/run
 import { loadRuntimeEnv } from '../../src/config/env.js';
 import { startFakeModel, type FakeModel } from '../fixtures/fake-model.js';
 import { useDshHome } from '../fixtures/dsh-home.js';
+import { jellitSide } from '../fixtures/jellit.js';
 import { useOpenCodeHome } from '../fixtures/opencode-home.js';
 
 type Handler = (event: unknown) => Promise<unknown>;
@@ -132,6 +133,37 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     await appears('tok0 tok1 tok2', since);
     expect(model.seen.some((text) => text.includes('hello there'))).toBe(true);
   }, 30_000);
+
+  it('does what somebody approved in JellIt once they say so here too, and tells JellIt how it went', async () => {
+    const jellit = jellitSide();
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) =>
+      String(input).startsWith('https://relay.example/') ? jellit.fetcher(input, init) : real(input, init));
+    const task = (id: string, what: string) => jellit.put({
+      type: 'task', task: { id, title: 'Tidy up', what, expires_at: new Date(Date.now() + 3_600_000).toISOString() },
+    });
+    const states = (id: string) => jellit.updates.filter((update) => update.task === id).map(({ state }) => state);
+
+    await say(jellit.code);
+    await vi.waitFor(() => expect(jellit.updates[0]).toMatchObject({ type: 'hello' }), { timeout: 10_000 });
+    let since = shown.length;
+    task('no', 'the word is ostrich');
+    await press(await appears('the word is ostrich', since), ({ line }) => line === '/jellit skip no');
+    await vi.waitFor(() => expect(states('no')).toEqual(['waiting', 'declined']), { timeout: 10_000 });
+
+    since = shown.length;
+    task('yes', 'the word is kingfisher');
+    const card = await appears('the word is kingfisher', since);
+    expect(model.seen.some((text) => text.includes('kingfisher'))).toBe(false);
+    await press(card, ({ line }) => line === '/jellit do yes');
+    await vi.waitFor(() => expect(states('yes').at(-1)).toBe('done'), { timeout: 20_000 });
+    expect(jellit.updates.at(-1)).toMatchObject({ result: expect.stringContaining('tok0 tok1 tok2') as string });
+    expect(model.seen.some((text) => text.includes('kingfisher'))).toBe(true);
+    expect(model.seen.some((text) => text.includes('ostrich'))).toBe(false);
+    expect(jellit.stored.join()).not.toContain('kingfisher');
+    await say('/jellit off');
+    vi.unstubAllGlobals();
+  }, 60_000);
 
   it('asks in the chat what the agent asks, and no more once the rest of the turn is allowed', async () => {
     const make = (file: string) => `CALL shell {"command":"echo made > ${file}","description":"write"} END`;

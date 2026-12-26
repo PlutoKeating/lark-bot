@@ -147,7 +147,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('DeepSeek Harness adapter', () 
     const { ownPackageInfo } = await import('../../src/platform/own-package.js');
     const installed = { ...ownPackageInfo(), root: join(root, 'package') };
     vi.resetModules();
-    vi.doMock('../../src/platform/own-package.js', () => ({ PACKAGE_NAME: 'lark-bot', ownPackageInfo: () => installed }));
+    vi.doMock('../../src/platform/own-package.js', () => ({ PACKAGE_NAME: 'hailit', ownPackageInfo: () => installed }));
     adapter = create((await import('../../src/adapters/dsh/index.js')).dsh);
     expect(textOf(await collect(adapter.run(options('hello'))))).toBe('tok0 tok1 tok2 ');
     expect(realpathSync(dshFile('profiles', 'lark-bot-sdk', 'node_modules', 'hailit'))).toBe(realpathSync(installed.root));

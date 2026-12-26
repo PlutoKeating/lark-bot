@@ -3,65 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JellitLink, type HandedTask, type JellitDeps } from '../../src/jellit/link.js';
-import { newKeys, readInvitation, relayToken, Seal, type Envelope } from '../../src/jellit/seal.js';
+import { readInvitation } from '../../src/jellit/seal.js';
+import { jellitSide } from '../fixtures/jellit.js';
 
 const chat = { person: 'ou_me', chatId: 'oc_me', scope: 'oc_me' };
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
-
-/** JellIt and its relay, as the contract describes them. */
-function jellitSide() {
-  const { publicKey, privateKey } = newKeys();
-  const secret = Buffer.alloc(32, 7).toString('base64url');
-  const channel = 'channel_0123456789';
-  const code = `jellit-hailit-1.${Buffer.from(JSON.stringify({ relay: 'https://relay.example/v1/agent', channel, key: publicKey, secret, name: '小李的 JellIt' })).toString('base64url')}`;
-  const inbox: Envelope[] = [];
-  const updates: Array<Record<string, unknown>> = [];
-  const stored: string[] = [];
-  let seal: Seal | undefined;
-  let gone = false;
-  let down = false;
-  let wake = (): void => {};
-  const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const { pathname, origin } = new URL(String(input));
-    expect(origin).toBe('https://relay.example');
-    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${relayToken({ secret, channel })}`);
-    if (down) throw new TypeError('fetch failed');
-    if (gone) return new Response('', { status: 410 });
-    const route = `${init?.method} ${pathname.replace(`/v1/agent/${channel}`, '')}`;
-    if (init?.body) stored.push(String(init.body));
-    if (route === 'POST /join') {
-      const { key, hello } = JSON.parse(String(init!.body)) as { key: string; hello: Envelope };
-      seal = new Seal(channel, privateKey, key, secret);
-      updates.push(seal.open('to-jellit', hello) as Record<string, unknown>);
-      return new Response('');
-    }
-    if (route === 'GET /inbox') {
-      while (inbox.length === 0 && !init?.signal?.aborted && !gone) {
-        await new Promise<void>((resolve) => { wake = resolve; init!.signal!.addEventListener('abort', () => resolve(), { once: true }); });
-      }
-      init?.signal?.throwIfAborted();
-      return gone ? new Response('', { status: 410 }) : Response.json({ items: inbox });
-    }
-    if (route.startsWith('DELETE /inbox/')) {
-      inbox.splice(inbox.findIndex(({ id }) => route.endsWith(id)), 1);
-      return new Response(null, { status: 204 });
-    }
-    if (route === 'POST /outbox') {
-      updates.push(seal!.open('to-jellit', JSON.parse(String(init!.body)) as Envelope) as Record<string, unknown>);
-      return new Response('', { status: 202 });
-    }
-    gone = true;
-    return new Response(null, { status: 204 });
-  });
-  return {
-    code, fetcher, updates, stored,
-    put: (content: object) => { inbox.push(seal!.close('to-hailit', content)); wake(); },
-    putRaw: (envelope: Envelope) => { inbox.push(envelope); wake(); },
-    end: () => { gone = true; wake(); },
-    setDown: (value: boolean) => { down = value; },
-  };
-}
 
 async function setup(overrides: Partial<JellitDeps> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'jellit-'));
