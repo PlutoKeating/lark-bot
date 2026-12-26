@@ -111,7 +111,7 @@ Everything here except viewing needs an admin. See [Security and permissions](/e
 
 ## Terminal commands
 
-Run these on the computer that runs the bot, with `npx hailit@latest` in front:
+Run these on the computer that runs the bot, with `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz` in front:
 
 | Command | What it does |
 | --- | --- |

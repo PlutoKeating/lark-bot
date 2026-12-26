@@ -96,7 +96,7 @@ description: 怎么看进度、随时插话、用控制台点选操作，以及�
 想在一个群里放几个分工不同的机器人，在终端里添加：
 
 ```bash
-npx hailit@latest bot add reviewer
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz bot add reviewer
 ```
 
 扫码后会得到一个独立的机器人。把它们拉进同一个群，机器人之间可以互相 @ 来交接工作。没有人说话时，默认最多连续交接 6 次。
@@ -107,7 +107,7 @@ npx hailit@latest bot add reviewer
 
 ## 全部带走
 
-打开 HailIt 的网页点“全部带走”，或在终端里运行 `npx hailit@latest export`，会话和设置存成一个文件；在另一台电脑上用 `npx hailit@latest import <文件>` 接着用。文件里有机器人的密钥，请收好。
+打开 HailIt 的网页点“全部带走”，或在终端里运行 `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz export`，会话和设置存成一个文件；在另一台电脑上用 `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz import <文件>` 接着用。文件里有机器人的密钥，请收好。
 
 ## 收到提醒
 

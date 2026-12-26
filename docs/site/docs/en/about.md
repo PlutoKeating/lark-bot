@@ -20,7 +20,7 @@ HailIt is installed on your own computer. There is no hosted version and no acco
 
 ## Official channels
 
-The source code and the installers are on [GitHub](https://github.com/PlutoKeating/lark-bot), each installer with a SHA-256 checksum. The npm package is [hailit](https://www.npmjs.com/package/hailit). We publish only through these channels. Do not run files offered elsewhere under the name HailIt.
+The source code and the installers are on [GitHub](https://github.com/PlutoKeating/lark-bot), each installer with a SHA-256 checksum. We publish only through these channels. Do not run files offered elsewhere under the name HailIt.
 
 ## Relationship to other products
 

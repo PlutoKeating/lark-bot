@@ -111,7 +111,7 @@ description: HailIt 在聊天和终端里可以使用的命令。
 
 ## 终端命令
 
-在运行机器人的电脑上执行，每条前面加 `npx hailit@latest`：
+在运行机器人的电脑上执行，每条前面加 `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz`：
 
 | 命令 | 作用 |
 | --- | --- |

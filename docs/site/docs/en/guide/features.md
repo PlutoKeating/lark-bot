@@ -96,7 +96,7 @@ In the settings of JellIt, choose “Connect HailIt” and send the text it show
 To put bots with different jobs in one group, add them from a terminal:
 
 ```bash
-npx hailit@latest bot add reviewer
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz bot add reviewer
 ```
 
 Scan the code to get an independent bot. Bots in the same group can hand work to each other with an @. Without a person speaking, they stop after 6 handoffs in a row by default.
@@ -107,7 +107,7 @@ Send `/archive` and the bot exports the conversation as files. Each conversation
 
 ## Take everything along
 
-Open the HailIt page and choose to take everything along, or run `npx hailit@latest export`. Conversations and settings go into one file; `npx hailit@latest import <file>` goes on with them on another computer. The file holds the keys of your bot, so keep it safe.
+Open the HailIt page and choose to take everything along, or run `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz export`. Conversations and settings go into one file; `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz import <file>` goes on with them on another computer. The file holds the keys of your bot, so keep it safe.
 
 ## Get reminders
 

@@ -1,6 +1,6 @@
 # HailIt 官网
 
-官网首页、下载页、使用指南和站点信息页，中英文各一份。由 Cloudflare Pages 直连 GitHub 仓库构建：`main` 上 `docs/site/` 有改动就自动发布（项目名 `lark-bot`，根目录 `docs/site`，命令 `pnpm build`，输出 `.vitepress/dist`）。
+官网首页、下载页、使用指南和站点信息页，中英文各一份。由 Cloudflare Pages 直连 GitHub 仓库构建：`main` 上 `docs/site/` 有改动就自动发布（项目名 `hailit-site`，根目录 `docs/site`，命令 `pnpm build`，输出 `.vitepress/dist`）。
 
 ## 技术栈
 

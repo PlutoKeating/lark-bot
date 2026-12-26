@@ -90,6 +90,5 @@ agent 自己改机器人设置时也按这个权限来：跟随 agent 时先发�
 ## 只从官方渠道下载
 
 - 源代码：[github.com/PlutoKeating/lark-bot](https://github.com/PlutoKeating/lark-bot)
-- npm 包：[hailit](https://www.npmjs.com/package/hailit)
 
 安装包只在上面这个仓库的[发布页](https://github.com/PlutoKeating/lark-bot/releases)提供，每个文件都带 SHA-256 校验值。别处以本项目名义分发的文件，请不要运行。

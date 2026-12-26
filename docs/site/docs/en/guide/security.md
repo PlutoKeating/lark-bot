@@ -90,6 +90,5 @@ To replace the app secret, an admin sends `/secret set` and enters it in a passw
 ## Download only from official channels
 
 - Source code: [github.com/PlutoKeating/lark-bot](https://github.com/PlutoKeating/lark-bot)
-- npm package: [hailit](https://www.npmjs.com/package/hailit)
 
 Installers come only from the [releases](https://github.com/PlutoKeating/lark-bot/releases) of that repository, each with its SHA-256 checksum. Do not run files offered elsewhere under this project’s name.

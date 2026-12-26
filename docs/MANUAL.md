@@ -136,15 +136,15 @@ agent 通过机器人的工具发消息到别的会话、问你问题、发文�
 ## 8. 多个机器人
 
 ```bash
-npx hailit@latest bot add reviewer
-npx hailit@latest bot list
-npx hailit@latest bot status reviewer
-npx hailit@latest bot remove reviewer
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz bot add reviewer
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz bot list
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz bot status reviewer
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz bot remove reviewer
 ```
 
 每个机器人有自己的飞书应用、会话和后台服务，共用同一份程序。同一个群里的机器人可以互相 @ 交接，连续 6 轮后停下等人说话。`bot remove` 保留会话数据。
 
-`/upgrade` 与 `npx hailit@latest upgrade --restart` 都更新共用的程序，并重启本机所有在后台运行的机器人。守护只看守一个机器人，默认是 `default`；其他机器人由各自的后台服务重启。
+`/upgrade` 与 `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz upgrade --restart` 都更新共用的程序，并重启本机所有在后台运行的机器人。守护只看守一个机器人，默认是 `default`；其他机器人由各自的后台服务重启。
 
 ## 9. 飞书应用权限
 
@@ -172,8 +172,8 @@ npx hailit@latest bot remove reviewer
 ## 11. 全部带走
 
 ```bash
-npx hailit@latest export
-npx hailit@latest import <文件>
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz export
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz import <文件>
 ```
 
 `export` 把所有机器人、会话、归档、角色、权限和其他设置存成一个 `.hailit` 文件。文件里有机器人的密钥，放在只有你能看到的地方。`import` 在另一台电脑上接着用，那里已经有数据时加 `--replace`；原来的数据先挪到一边，导入没成功就原样放回去。同一个机器人只在一台电脑上运行，导入后把旧电脑上的停掉。网页里也有「全部带走」。
@@ -217,9 +217,9 @@ agent 自己的登录和会话文件归 agent 管，不在里面；换了电脑�
 在电脑上：
 
 ```bash
-npx hailit@latest guardian status
-npx hailit@latest guardian install --profile default
-npx hailit@latest guardian uninstall
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz guardian status
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz guardian install --profile default
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz guardian uninstall
 ```
 
-更新后出问题，运行 `npx hailit@latest upgrade --rollback --restart` 回到上一版。
+更新后出问题，运行 `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz upgrade --rollback --restart` 回到上一版。

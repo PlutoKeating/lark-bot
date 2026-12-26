@@ -24,7 +24,7 @@
 需要 Node.js `^24.22.3` 或 `>=26.13.1`。
 
 ```bash
-npx hailit@latest setup
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz setup
 ```
 
 `setup` 依次做四件事：
@@ -37,7 +37,7 @@ npx hailit@latest setup
 已有应用时跳过扫码：
 
 ```bash
-npx hailit@latest setup --app-id cli_xxx --app-secret <secret> --tenant feishu
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz setup --app-id cli_xxx --app-secret <secret> --tenant feishu
 ```
 
 这时应用的所有者是管理员。
@@ -61,21 +61,21 @@ npx hailit@latest setup --app-id cli_xxx --app-secret <secret> --tenant feishu
 
 | 要做的事 | 在飞书里 | 在电脑上 |
 | --- | --- | --- |
-| 更新 | `/upgrade` | `npx hailit@latest upgrade --restart` |
-| 退回上一版 | | `npx hailit@latest upgrade --rollback --restart` |
-| 重启 | `/restart` | `npx hailit@latest service restart` |
-| 看状态 | `/status` | `npx hailit@latest service status` |
-| 看日志 | `/doctor` 导出诊断包 | `npx hailit@latest service logs -f` |
-| 检查环境 | | `npx hailit@latest doctor` |
-| 全部带走 | | `npx hailit@latest export` |
-| 停用 | | `npx hailit@latest leave` |
+| 更新 | `/upgrade` | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz upgrade --restart` |
+| 退回上一版 | | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz upgrade --rollback --restart` |
+| 重启 | `/restart` | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz service restart` |
+| 看状态 | `/status` | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz service status` |
+| 看日志 | `/doctor` 导出诊断包 | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz service logs -f` |
+| 检查环境 | | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz doctor` |
+| 全部带走 | | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz export` |
+| 停用 | | `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz leave` |
 
 `leave` 只移除后台服务。凭据、会话和归档都在 `~/.lark-bot`，不再需要时删除这个目录。
 
 ## 5. 前台运行
 
 ```bash
-npx hailit@latest start
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz start
 ```
 
 日志以 JSON Lines 输出到终端。前台运行前先停掉同一个机器人的后台服务，两个进程同时连接会互相抢消息。

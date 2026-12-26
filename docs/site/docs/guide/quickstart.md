@@ -33,13 +33,13 @@ description: 打开安装包，扫码，就能在聊天里指挥你电脑上的 
 需要 Node.js `^24.22.3 || >=26.13.1`，用 `node -v` 查看当前版本。
 
 ```bash
-npx hailit@latest setup
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz setup
 ```
 
 终端显示二维码，扫码之后同上。已经有应用时可以跳过扫码，应用的所有者成为管理员：
 
 ```bash
-npx hailit@latest setup --app-id cli_xxx --app-secret <secret>
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz setup --app-id cli_xxx --app-secret <secret>
 ```
 
 Lark 应用再加上 `--tenant lark`。
@@ -67,7 +67,7 @@ Lark 应用再加上 `--tenant lark`。
 管理员在飞书里发 `/upgrade`，确认后自动更新并重启。也可以在终端里执行：
 
 ```bash
-npx hailit@latest upgrade --restart
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz upgrade --restart
 ```
 
 重启会中断正在进行的任务，机器人会告诉你是哪一件，发“继续”就能接着做。
@@ -75,7 +75,7 @@ npx hailit@latest upgrade --restart
 ## 卸载
 
 ```bash
-npx hailit@latest leave
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz leave
 ```
 
 也可以在 HailIt 的网页里点“从这台电脑上拿掉”，再像卸载别的软件一样移除它。会话和设置留在 `~/.lark-bot`，确认不再需要后可以自己删除。

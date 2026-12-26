@@ -27,7 +27,6 @@
 | `docs/` | 架构、接口、手册、快速开始；`docs/design/` 是设计决定；`docs/site/` 是官网（VitePress，Cloudflare Pages 直连本仓库，`main` 更新后自动构建发布） | 长期 |
 | `scripts/` | 发布说明、校验文件与安装包构建（`package.mjs`） | 长期 |
 | `packaging/` | 三个系统安装包的模板 | 长期 |
-| `packages/lark-bot/` | 旧包名的过渡包 | 长期 |
 | `assets/` | 图标 | 长期 |
 | `reference/` | 同类项目的只读克隆，已忽略 | 可随时重克隆 |
 | `dist/` | `pnpm build` 产物，已忽略 | 不手改 |

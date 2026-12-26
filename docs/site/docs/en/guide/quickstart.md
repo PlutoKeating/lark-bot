@@ -33,13 +33,13 @@ Get the one for your system from the [download page](/en/download). It brings ev
 You need Node.js `^24.22.3 || >=26.13.1`. Run `node -v` to see your version.
 
 ```bash
-npx hailit@latest setup
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz setup
 ```
 
 The terminal shows a QR code, and the rest is the same. If you already have an app, skip the code. The owner of the app becomes the admin:
 
 ```bash
-npx hailit@latest setup --app-id cli_xxx --app-secret <secret>
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz setup --app-id cli_xxx --app-secret <secret>
 ```
 
 For a Lark app, add `--tenant lark`.
@@ -67,7 +67,7 @@ Send “menu” to open the console, where the common actions live. To change th
 An admin can send `/upgrade` in chat and confirm. The bot updates and restarts itself. You can also update from a terminal:
 
 ```bash
-npx hailit@latest upgrade --restart
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz upgrade --restart
 ```
 
 Restarting interrupts running tasks. The bot tells you which ones; send “continue” to carry on.
@@ -75,7 +75,7 @@ Restarting interrupts running tasks. The bot tells you which ones; send “conti
 ## Uninstall
 
 ```bash
-npx hailit@latest leave
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz leave
 ```
 
 You can also press “Remove from this computer” on the HailIt page and remove the app like any other. Sessions and settings stay in `~/.lark-bot`. Delete that folder when you no longer need them.

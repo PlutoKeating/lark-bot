@@ -20,7 +20,7 @@ HailIt 装在你自己的电脑上，没有云端版本，也没有账号。你�
 
 ## 官方渠道
 
-源代码和安装包在 [GitHub](https://github.com/PlutoKeating/lark-bot)，每个安装包带 SHA-256 校验值；npm 包是 [hailit](https://www.npmjs.com/package/hailit)。我们只通过这些渠道发布，别处以 HailIt 名义分发的文件，请不要运行。
+源代码和安装包在 [GitHub](https://github.com/PlutoKeating/lark-bot)，每个安装包带 SHA-256 校验值。我们只通过这些渠道发布，别处以 HailIt 名义分发的文件，请不要运行。
 
 ## 与其他产品的关系
 

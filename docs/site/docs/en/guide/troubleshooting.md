@@ -12,12 +12,12 @@ Send `/status` first. If nothing comes back, check the computer that runs the bo
 On the computer that runs the bot, run:
 
 ```bash
-npx hailit@latest doctor
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz doctor
 ```
 
 It checks the installation, the agent and the connection to Feishu or Lark. Then go through this list:
 
-1. Is the background service running? Check with `npx hailit@latest service status`.
+1. Is the background service running? Check with `npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz service status`.
 2. Is the computer asleep or offline?
 3. In a group, did you mention the bot? Project groups need no mention once that is turned on; in other groups it only handles messages that mention it.
 4. Are you or the group on the allowlist? See [Who can use it](/en/guide/security#who-can-use-it).
@@ -25,7 +25,7 @@ It checks the installation, the agent and the connection to Feishu or Lark. Then
 View the log like this:
 
 ```bash
-npx hailit@latest service logs -n 200
+npx -y https://github.com/PlutoKeating/lark-bot/releases/latest/download/hailit.tgz service logs -n 200
 ```
 
 ## The bot won’t start
