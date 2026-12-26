@@ -7,6 +7,7 @@ const shared: Options = {
   splitting: false,
   sourcemap: true,
   clean: false,
+  loader: { '.svg': 'text' },
 };
 
 export default defineConfig([
