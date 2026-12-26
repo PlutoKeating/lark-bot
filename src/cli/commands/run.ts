@@ -18,6 +18,7 @@ import { settleCard } from '../../card/settled-card.js';
 import { toolGlance } from '../../card/tool-text.js';
 import { DensityStore } from '../../bot/density-store.js';
 import { ScopeSettings } from '../../bot/scope-settings.js';
+import { PermissionNotice } from '../../bot/permission-notice.js';
 import { GroupConsent } from '../../bot/group-consent.js';
 import { StepNudgeStore } from '../../bot/step-nudge-store.js';
 import { StepNudges } from '../../notify/step-nudges.js';
@@ -220,6 +221,9 @@ export async function startBridgeEngine(
     activeProfile.workspaces.default ?? env.workspace ?? paths.profilePath(profileName, 'workspace');
   await mkdir(defaultWorkspace, { recursive: true });
 
+  const permissionNotice = new PermissionNotice(
+    paths.profilePath(profileName, 'permission-notice.json'), paths.profilePath(profileName, 'scopes.json'),
+  );
   const agentChoices = new AgentChoices(paths.profilePath(profileName, 'agents.json'));
   await agentChoices.load();
   const agents = new AgentHub(options.agents ?? AGENTS, agentChoices, (id) => ({
@@ -867,6 +871,11 @@ export async function startBridgeEngine(
     const owner = await appOwner(bridge.channel, activeProfile.accounts.appId)
       .catch((error: unknown) => { log.warn('access', 'app-owner-unknown', { error }); });
     if (owner) await accessManager.addAdmin(owner);
+  }
+  const [owner] = accessManager.snapshot().admins;
+  if (owner) {
+    await permissionNotice.tell((text) => liveChannel().sendMarkdown(owner, text))
+      .catch((error: unknown) => { log.warn('access', 'permission-notice-failed', { error }); });
   }
   // The first card that lists models should not have to wait for the agent to start.
   void agents.check()

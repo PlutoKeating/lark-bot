@@ -22,6 +22,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
   /** Everything the chat shows, oldest first; a card's later states follow its first. */
   const shown: string[] = [];
   const files: unknown[] = [];
+  const toOwner: string[] = [];
   let count = 0;
 
   const show = (content: unknown): { messageId: string } => {
@@ -39,7 +40,10 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     updatePolicy: () => undefined,
     connect: async () => undefined,
     disconnect: async () => undefined,
-    send: async (_chatId: string, content: unknown) => show(content),
+    send: async (chatId: string, content: unknown) => {
+      if (chatId === 'ou_owner') toOwner.push(JSON.stringify(content));
+      return show(content);
+    },
     updateCard: async (_messageId: string, card: object) => { show(card); },
     recallMessage: async () => undefined,
     addReaction: async () => 'reaction',
@@ -92,6 +96,9 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     model = await startFakeModel();
     await Promise.all([mkdir(join(root, 'project')), useOpenCodeHome(root, model.url), useDshHome(root, model.url)]);
     await writeFile(join(root, 'project', 'report.txt'), 'all good');
+    // A bot that was in use before 0.4.0.
+    await mkdir(join(root, 'bot', 'profiles', 'default'), { recursive: true });
+    await writeFile(join(root, 'bot', 'profiles', 'default', 'scopes.json'), '{"entries":{}}');
     engine = await startBridgeEngine({
       env: loadRuntimeEnv({
         LARK_BOT_HOME: join(root, 'bot'), LARK_BOT_APP_ID: 'cli_test', LARK_BOT_APP_SECRET: 'secret',
@@ -109,6 +116,12 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     await model.close();
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
+  });
+
+  it('tells the owner of an earlier version, before anything else, that permissions work differently now', () => {
+    expect(toOwner).toHaveLength(1);
+    expect(shown[0]).toBe(toOwner[0]);
+    expect(toOwner[0]).toContain('/invite list');
   });
 
   it('starts with the first agent, and switches agent and model from the cards', async () => {
