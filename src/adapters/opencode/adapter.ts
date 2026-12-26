@@ -265,7 +265,7 @@ class Session {
   async prompt(text: string, images: readonly string[] | undefined, delivery: 'queue' | 'steer'): Promise<string> {
     const { id } = await this.api<{ id: string }>('POST', `${this.path}/prompt`, {
       text, delivery, ...attachments(images),
-      // Plugins read it, the model does not: GleanIt brings no memories into a conversation others can see.
+      // For plugins, not for the model: others can see this conversation.
       ...(this.options.shared === true ? { metadata: { audience: 'shared' } } : {}),
     });
     return id;
