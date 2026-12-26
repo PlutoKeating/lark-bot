@@ -215,6 +215,8 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     await appears('tok0 tok1 tok2', called);
     expect(model.seen.some((text) => text.includes('whimbrel'))).toBe(false);
     expect(shown.slice(called).filter((entry) => entry.includes('whimbrel'))).toEqual([]);
+    // Work that is stopped after it began says so in the chat.
+    expect(shown.slice(called).filter((entry) => entry.includes('⏹'))).toEqual([]);
     await say('/concurrency default');
 
     // JellIt has been told that it failed, so there is nothing to try again here.
