@@ -323,6 +323,8 @@ export class AcpAdapter implements AgentAdapter {
   }
 
   private async follow(turn: Turn, { events, result }: AcpRuntimeTurn): Promise<void> {
+    // When the runtime is shut down in between, both fail, and the events are waited for first.
+    void result.catch(() => undefined);
     for await (const event of events) turn.accept(event);
     const end = await result;
     if (this.closing) return;
