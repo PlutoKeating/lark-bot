@@ -1,16 +1,16 @@
 ---
 layout: info
 title: Terms and Conditions
-description: License, responsibilities and disclaimers for lark-bot.
+description: License, responsibilities and disclaimers for HailIt.
 ---
 
 Effective date: December 26, 2026
 
-lark-bot is a small open source tool that runs on your own computer and is maintained by PlutoKeating as an individual. We offer no hosted service and charge no fees. By using the software and this website, you accept these terms.
+HailIt is a small tool with public source that runs on your own computer and is maintained by PlutoKeating as an individual. We offer no hosted service and charge no fees. By using the software and this website, you accept these terms.
 
 ## License
 
-The software is released under the [GNU AGPL-3.0](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE). You may use, modify and distribute it under that license. If you distribute a modified version, or let others use your modified version over a network, you must provide the corresponding source code as the license requires. If this page and the license differ, the license prevails. Fonts, dependencies and other third-party materials carry their own licenses.
+From version 0.4.0 on, the software is released under the [MIT + NO CLAUDE license (MITNC-1.0)](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE). You may use, modify and distribute it, also commercially, as long as you keep the copyright and license notice. The license grants nothing to Anthropic, PBC and its affiliates, and does not allow you to provide the software to them. Versions up to 0.2.1 remain under the GNU AGPL-3.0. If this page and the license differ, the license prevails. Fonts, dependencies and other third-party materials carry their own licenses.
 
 ## Your responsibilities
 
@@ -21,11 +21,11 @@ The software is released under the [GNU AGPL-3.0](https://github.com/PlutoKeatin
 
 ## Permissions and “Bypass all permissions”
 
-By default, important actions need your confirmation. “Bypass all permissions” turns off every approval, so the agent can run any command without asking. Use it only in an environment you fully trust. You are responsible for the consequences.
+By default, the agent decides what needs your confirmation from the settings you made there. “Bypass all permissions” turns off every approval, so the agent can run any command without asking. Use it only in an environment you fully trust. You are responsible for the consequences.
 
 ## Third-party services
 
-The software depends on the agent you use, such as OpenCode or DeepSeek Harness, Feishu or Lark, and the model service you choose. Their providers operate them, and we have no control over their availability, content or changes.
+The software depends on the agent you use, such as Claude Code, Codex, OpenCode or DeepSeek Harness, Feishu or Lark, and the model service you choose. If you sign in to an agent with a subscription, make sure its terms allow this use. Their providers operate them, and we have no control over their availability, content or changes.
 
 ## No warranty
 

@@ -18,9 +18,9 @@ const other = computed(() => {
 <template>
   <header class="site-header">
     <div class="wide-frame header-row">
-      <a class="brand" :href="`${t.prefix}/`" aria-label="lark-bot">
+      <a class="brand" :href="`${t.prefix}/`" aria-label="HailIt">
         <img src="/logo.svg" width="34" height="34" alt="">
-        <span><b>lark</b>-bot</span>
+        <span>Hail<b>It</b></span>
       </a>
       <nav class="header-links" :aria-label="t.nav.label">
         <a class="wide-only" :href="`${t.prefix}/#highlights`">{{ t.nav.highlights }}</a>

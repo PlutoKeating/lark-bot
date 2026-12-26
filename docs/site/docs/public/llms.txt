@@ -1,22 +1,22 @@
-# lark-bot
+# HailIt
 
-> 把飞书和 Lark 变成所有 agent 的界面：agent 在用户自己的电脑上干活，人只在聊天里用。
+> 可靠的手：在手机上的飞书和 Lark 里，指挥自己电脑上已经装好的 coding agent。当 agent 开始工作，人开始生活。
 
-lark-bot 是运行在用户自己电脑上的独立程序，目标是接上所有 coding agent 和 working agent，目前支持 DeepSeek Harness（`dsh`）、Ultra Code 和 OpenCode 2。它只负责接到飞书：agent 的安装、登录、服务商和 key 由 agent 自己管。没有后端服务，也没有账号系统。它主动连接飞书或 Lark，不需要公网地址、域名或内网穿透。维护者是 PlutoKeating，许可证为 AGPL-3.0。
+HailIt（原名 lark-bot）是运行在用户自己电脑上的独立程序，支持 Claude Code、Codex、DeepSeek Harness（`dsh`）、Ultra Code 和 OpenCode 2。它只接通、只转发：不改 agent 的做事方式，agent 的安装、登录、服务商、key 和权限设置由 agent 自己管。没有后端服务，也没有账号系统。它主动连接飞书或 Lark，不需要公网地址、域名或内网穿透。维护者是 PlutoKeating，免费，源码公开，许可证为 MIT + NO CLAUDE（MITNC-1.0）。
 
 ## 关键信息
 
 - 源代码：https://github.com/PlutoKeating/lark-bot
 - 官网：https://lark-bot.plutokeating.beer
-- npm 包：`lark-bot`
-- 要求：Node.js `^24.22.3 || >=26.13.1`，一个已支持的 agent，在电脑上已经登录、能对话
+- npm 包：`hailit`
+- 要求：一个已支持的 agent，在电脑上已经登录、能对话
 - 系统：Linux、macOS、Windows
-- 只通过 GitHub 和 npm 发布，从不提供 .exe 或“下载即运行”的安装包
+- 只通过 GitHub 和 npm 发布，安装包在 https://github.com/PlutoKeating/lark-bot/releases/latest
 
 ## 安装
 
-1. 安装：`npx lark-bot@latest setup`
-2. 用飞书或 Lark App 扫描终端里的二维码，创建或选择机器人应用，然后打开和机器人的私聊。扫码的人成为管理员。机器人已在后台运行。
+1. 打开安装包（Windows `.exe`、macOS `.pkg`、Debian/Ubuntu `.deb`，自带 Node），在弹出的网页里点“开始”；或在终端运行 `npx hailit@latest setup`，需要 Node.js `^24.22.3 || >=26.13.1`
+2. 用飞书或 Lark App 扫描二维码，创建或选择机器人应用，然后打开和机器人的私聊。扫码的人成为管理员。机器人已在后台运行。
 3. 在私聊里直接说要做什么。换模型发 `/model`。
 
 ## 日常使用
@@ -24,6 +24,7 @@ lark-bot 是运行在用户自己电脑上的独立程序，目标是接上所�
 - 机器人写的每段话是一条普通消息，中间的工具调用收在一张持续更新的卡片里。
 - 任务进行中发消息，默认会插进当前任务，在下一步之前读到；也可以改为排队或打断。
 - 发“菜单”打开控制台：停止任务、新会话、打开项目、切换模型，其余（权限、设置、会话与归档、角色、状态、任务记录、更新与诊断）在“更多”里。一行只有一个按钮，适合手机单手操作。
+- 每做一步，手机轻轻提醒一下，聊天里不多一条消息；`/steps off` 关闭。
 - 提问可以点按钮，也可以直接打字回答。
 - 每个群、每个话题有自己的上下文和项目目录，可以同时处理几件事。
 - 一个机器人可以同时接多个 agent，用 `/agent` 按会话切换，聊天记录会带过去。
@@ -31,10 +32,12 @@ lark-bot 是运行在用户自己电脑上的独立程序，目标是接上所�
 
 ## 权限
 
-- 每次询问（`ask`，默认）：执行命令、改文件逐条审批。
-- 自动允许（`allow`）：不再逐条审批。
-- 一律拒绝（`deny`）：需要审批的操作都不执行。
-- 全部放行（`bypass`）：什么都不问。只适合完全信任的环境。
+什么该问由 agent 按用户给它的配置决定，这里决定它问时怎么回答：
+
+- 跟随 agent（`ask`，默认）：发卡片。“允许，这轮不再问”管到这一轮结束。
+- 自动允许（`allow`）：自动同意。
+- 一律拒绝（`deny`）：一律不同意。
+- 全部放行（`bypass`）：什么都不问，也没有沙箱。只适合完全信任的环境。
 
 只有管理员能修改，可以按会话或全局设置，立即生效。用户白名单控制私聊，群白名单控制群聊，修改立即生效。
 
@@ -44,7 +47,7 @@ lark-bot 是运行在用户自己电脑上的独立程序，目标是接上所�
 
 ## 常用命令
 
-`/menu` 控制台 · `/new` 新会话 · `/stop` 停止 · `/status` 状态 · `/open` 打开项目 · `/agent` 换 agent · `/model` 模型 · `/permission` 权限 · `/replies busy` 插话方式 · `/jobs` 任务记录 · `/archive` 归档 · `/role` 角色 · `/invite` 白名单 · `/doctor` 诊断包 · `/upgrade` 更新 · `/help` 全部命令
+`/menu` 控制台 · `/new` 新会话 · `/stop` 停止 · `/status` 状态 · `/open` 打开项目 · `/agent` 换 agent · `/model` 模型 · `/permission` 权限 · `/replies busy` 插话方式 · `/jobs` 任务记录 · `/archive` 归档 · `/role` 角色 · `/invite` 白名单 · `/steps` 每步轻提醒 · `/memory` 接上 GleanIt · `/jellit` 接手 JellIt 里的事 · `/doctor` 诊断包 · `/upgrade` 更新 · `/help` 全部命令
 
 ## 页面
 

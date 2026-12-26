@@ -33,11 +33,14 @@
 | `/retention` | `[N\|default]` — 会话保留条数 |
 | `/archive` | `[note]\|send\|list\|clean …` — 管理归档 |
 | `/density` | `[compact\|standard\|detailed]` — 卡片密度 |
-| `/mode` `/effort` | `[quick\|balanced\|deep]` — 下一轮任务强度 |
+| `/steps` | `[on\|off]` — 每做一步，手机轻轻提醒一下 |
 | `/agent` | `[use <agent>\|reset\|default <agent>]` — 换一个 agent 来做，`default` 设默认（管理员） |
 | `/model` `/config` | `[use <模型>\|default <模型>\|reset]` — 切换模型，`default` 设默认（管理员） |
 | `/secret` | `status\|set` — 用安全表单更换机器人的 App Secret（管理员） |
 | `/language` | `show\|set plain\|agent <值>\|reset [plain\|agent\|all]` — 默认语言策略（写需管理员） |
+| `/memory` | `[connect]` — 接上 GleanIt，让 agent 记得你（接上需管理员） |
+| `/jellit` | `[<JellIt 给的内容>\|off]` — 接手你在 JellIt 里点过头的事（私聊，管理员） |
+| `/experience` | 说说用得怎么样 |
 | `/ask` | `<问题>` — 发送结构化问答卡 |
 | `/invite` | `user\|admin\|group <id>` — 管理访问白名单 |
 | `/help` | 显示本帮助 |
@@ -59,6 +62,7 @@
 
 - agent 写的每段文字是一条普通消息；两段之间的工具调用折叠在一张持续更新的过程卡里，卡上可以停止。`/density` 调整详细程度。
 - 任务进行中发消息默认是插话，在 agent 的下一步之前送达，不打断正在执行的工具。`/replies busy queue` 改为排队，`interrupt` 改为停掉当前任务再处理。
+- 每做一步，手机轻轻提醒一下：飞书消息列表顶上有一张「正在做」的卡片，步骤写在它的预览行里，两次提醒至少隔几秒，聊天里不多一条消息。`/steps off` 关闭，只影响你自己。要用到权限 `im:app_feed_card:write`。
 - 消息上的表情表示进度：`OneSecond` 等待，`Typing` 处理中，`Get` 已读入当前任务。
 - 5 分钟没有任何动静的任务会停止，`/timeout` 调整。
 - 重启后，排队的任务自动继续；执行到一半的任务标为中断并通知你，发「继续」接着做，或用 `/jobs retry` 重跑。
@@ -66,22 +70,17 @@
 
 ## 4. 审批、提问与权限
 
-`/permission` 查看或设置策略，设置需管理员：
+HailIt 不替 agent 决定什么该问。agent 按你在它自己那里配的权限做事，它要问的才到飞书来。`/permission` 决定怎么回答，设置需管理员：
 
-| 策略 | 计划确认 | 逐操作审批 |
-| --- | --- | --- |
-| `ask`（默认） | 需要 | 高风险操作弹卡 |
-| `allow` | 需要 | 自动通过；改权限、白名单、App Secret 和通知渠道仍要你同意 |
-| `deny` | 工具调用一律拒绝 | 工具调用一律拒绝 |
-| `bypass` | 跳过 | 跳过 |
+| 策略 | agent 要问时 |
+| --- | --- |
+| `ask`（默认，跟随 agent） | 发卡片，等你点 |
+| `allow` | 自动同意；agent 自己的文件沙箱仍然有效。改权限、白名单、App Secret 和通知渠道仍要你同意 |
+| `deny` | 一律拒绝；它不用问的照做 |
+| `bypass` | 它什么都不问，也不受文件沙箱限制 |
 
-- 修改文件、运行脚本等较大或高风险动作，agent 先发完整计划，再等你批准。「开始做」放行随后一次高风险调用，「开始做，这轮不再问」放行本轮剩余调用。未批准时，写入、删除和非只读命令被拒绝。
-- 计划获批后，`ask` 策略下每个高风险调用仍弹「允许 / 拒绝」卡。拒绝不会终止任务，agent 会改用其他做法。
-- `date`、`id`、`pwd`、`uname`、`whoami` 与仓库内只读 Git 命令无需计划和审批；读取文件内容的命令、枚举路径、串联、重定向和引号、通配符和未知参数都按高风险处理。
-- GleanIt 是 agent 对你的记忆。私聊里它的工具（回想、记住往事等）直接使用，不弹卡；群和话题里别人也看得到，每次使用先问。
-- 其他 MCP 工具不需要计划，每次调用单独弹「允许 / 拒绝」卡；名字里带写入、删除、执行等字样的仍按高风险处理。
-- 可信环境可设 `LARK_BOT_PLAN_GATE=off`，只关闭计划确认，逐操作审批仍生效。
-
+- 审批卡有三个回答：「允许」只管这一次；「允许，这轮不再问」管到这一轮结束，包括它派出的子任务，下一轮重新问；「拒绝」之后它会换做法。
+- 群和话题里，GleanIt 不自动带出你的私人记忆，也不记录；agent 主动去用它时先问你。私聊里照你在 GleanIt 里的设置。
 - 加 `global` 改所有没有单独设置的会话，`default` 让当前会话重新跟随全局。改动对运行中的任务立即生效。
 - `bypass` 下 agent 可以改动本机任何文件、执行任何命令，只在信任全部会话成员时使用。
 - 提问卡可以点选，也可以直接打字回答。
@@ -90,11 +89,11 @@
 
 ## 5. agent 与模型
 
-`/agent` 打开卡片，列出支持的 agent：装好的点一下就换，没装的给出安装页面。文字写法是 `/agent use <agent>`、`/agent reset`、`/agent default <agent>`（管理员），名字是 `dsh` 和 `opencode`（Ultra Code 也是它）。
+`/agent` 打开卡片，列出支持的 agent：装好的点一下就换，没装的给出安装页面。文字写法是 `/agent use <agent>`、`/agent reset`、`/agent default <agent>`（管理员），名字是 `claude-code`、`codex`、`dsh` 和 `opencode`（Ultra Code 也是它）。
 
 - 换了 agent 从下一条消息起生效，聊天记录会带过去；正在执行的任务由原来的 agent 做完。
 - 优先级：会话选择 > 所在群的选择 > 默认。话题没有单独选过时跟随群。默认是第一次找到的已安装 agent。
-- 可执行文件不在 PATH 上时，用环境变量 `LARK_BOT_OPENCODE_COMMAND`、`LARK_BOT_DSH_COMMAND` 指定。
+- 可执行文件不在 PATH 上时，用环境变量 `LARK_BOT_<AGENT>_COMMAND` 指定，例如 `LARK_BOT_CLAUDE_CODE_COMMAND`。
 
 agent 的账号、服务商、API key 和配置都在 agent 自己那里设置，机器人不改。机器人只向 agent 要它现在能用的模型：
 
@@ -106,7 +105,7 @@ agent 的账号、服务商、API key 和配置都在 agent 自己那里设置�
 
 ## 6. agent 能替你做的事
 
-agent 通过机器人的工具发消息到别的会话、问你问题、请你批准计划、发文件、读取和修改设置，以及在本项目或其他项目另开话题。修改设置要不要先问你，由权限策略决定；仅管理员可用的命令仍然只认管理员。
+agent 通过机器人的工具发消息到别的会话、问你问题、发文件、读取和修改设置，以及在本项目或其他项目另开话题。修改设置要不要先问你，由权限策略决定；仅管理员可用的命令仍然只认管理员。
 
 文件只能来自当前项目目录、本会话的归档和机器人的日志，单个不超过 20 MiB，并且只发回当前会话。
 
@@ -131,15 +130,15 @@ agent 通过机器人的工具发消息到别的会话、问你问题、请你�
 ## 8. 多个机器人
 
 ```bash
-npx lark-bot@latest bot add reviewer
-npx lark-bot@latest bot list
-npx lark-bot@latest bot status reviewer
-npx lark-bot@latest bot remove reviewer
+npx hailit@latest bot add reviewer
+npx hailit@latest bot list
+npx hailit@latest bot status reviewer
+npx hailit@latest bot remove reviewer
 ```
 
 每个机器人有自己的飞书应用、会话和后台服务，共用同一份程序。同一个群里的机器人可以互相 @ 交接，连续 6 轮后停下等人说话。`bot remove` 保留会话数据。
 
-`/upgrade` 与 `npx lark-bot@latest upgrade --restart` 都更新共用的程序，并重启本机所有在后台运行的机器人。守护只看守一个机器人，默认是 `default`；其他机器人由各自的后台服务重启。
+`/upgrade` 与 `npx hailit@latest upgrade --restart` 都更新共用的程序，并重启本机所有在后台运行的机器人。守护只看守一个机器人，默认是 `default`；其他机器人由各自的后台服务重启。
 
 ## 9. 飞书应用权限
 
@@ -153,17 +152,47 @@ npx lark-bot@latest bot remove reviewer
 | `im:message.group_msg` | 项目群里不用 @ |
 | `im:chat.members:read` | 核对项目群成员 |
 | `im:datasync.feed_card.time_sensitive:write` | 等你处理的群临时置顶 |
+| `im:app_feed_card:write` | 每一步的轻提醒 |
 | `application.bot.menu_v6` 事件 | 机器人菜单（可选，需在开放平台配置） |
 
 机器人菜单的 `event_key` 填任一命令名，例如 `menu`、`stop`、`new`、`status`、`model`、`permission`。
 
 ## 10. 环境变量
 
-运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*`、`PATH` 和 `HOME` 存进后台服务的环境快照。agent 需要的变量也一起存：OpenCode 的配置位置、配置文件里用 `{env:…}` 引用的变量，以及以 `_API_KEY` 结尾的变量。换了 key 之后重新运行 `service install`。应用的 App ID 和 App Secret 只存在 `~/.lark-bot` 的配置文件里。
+变量名沿用 `LARK_BOT_` 开头，数据目录沿用 `~/.lark-bot`。运行 `setup`、`service install` 或 `service restart` 时，当前终端里的 `LARK_BOT_*` 和 `HOME` 存进后台服务的环境快照；`PATH` 与你登录时的合在一起，从桌面或别的程序里运行也不会变短。agent 需要的变量也一起存：OpenCode 的配置位置、配置文件里用 `{env:…}` 引用的变量，以及以 `_API_KEY` 结尾的变量。换了 key 之后重新运行 `service install`。应用的 App ID 和 App Secret 只存在 `~/.lark-bot` 的配置文件里。
 
 完整清单与默认值见 [`.env.example`](../.env.example)。
 
-## 11. 机器人没有回应时
+## 11. 全部带走
+
+```bash
+npx hailit@latest export
+npx hailit@latest import <文件>
+```
+
+`export` 把所有机器人、会话、归档、角色、权限和其他设置存成一个 `.hailit` 文件。文件里有机器人的密钥，放在只有你能看到的地方。`import` 在另一台电脑上接着用，那里已经有数据时加 `--replace`；原来的数据先挪到一边，导入没成功就原样放回去。同一个机器人只在一台电脑上运行，导入后把旧电脑上的停掉。网页里也有「全部带走」。
+
+agent 自己的登录和会话文件归 agent 管，不在里面；换了电脑，HailIt 把聊天记录带给它继续。
+
+## 12. 网页、开机与离开
+
+- `hailit open` 打开本机网页：扫码、停下、导出、离开，都能点。它只在这台电脑上开着，不用时自己关掉。
+- `hailit before-login on` 让机器人随电脑启动，不等人登录；`off` 改回，`status` 查看。网页里也能点。各系统做得到的程度：
+
+  | 系统 | 需要什么 | 做到什么程度 |
+  | --- | --- | --- |
+  | Linux（systemd） | 不需要密码，装好就是开着的 | 开机就在线 |
+  | macOS | 输一次管理员密码 | 开着「文件保险箱」时，要先有人开机解锁。登录前钥匙串锁着，登录信息存在钥匙串里的 agent（例如 Claude Code）要等你登录 |
+  | Windows | 允许一次管理员操作 | 登录前用不了网络盘；账号需要「作为批处理作业登录」的权利，标准用户可能没有 |
+
+- `hailit leave` 停掉并移除后台服务，会话和设置留在 `~/.lark-bot`。
+
+## 13. GleanIt 与 JellIt
+
+- `/memory`：电脑上有 GleanIt 时点一下就接上本机的 agent；没有时给出官网。不接也照常用。
+- `/jellit`：在 JellIt 的设置里点「接上 HailIt」，把它给的内容发到和机器人的私聊里。此后你在 JellIt 里点过头的事会以卡片来到这个私聊，写着全文和做事的目录，点「交给 agent」才开始，24 小时没点就作废。做事用的是这个私聊当前的 agent、目录与权限；进度和结果会回到 JellIt，经过的中转服务只看得到密文。只有配对的那个人能点。`/jellit off` 断开。
+
+## 14. 机器人没有回应时
 
 `setup` 默认装一个守护。它是单独的进程，平时不出声；机器人停止响应后，它先试着重启，起不来就接管飞书。这时给机器人发消息，会收到「守护已接管」的说明，管理员可以用：
 
@@ -180,9 +209,9 @@ npx lark-bot@latest bot remove reviewer
 在电脑上：
 
 ```bash
-npx lark-bot@latest guardian status
-npx lark-bot@latest guardian install --profile default
-npx lark-bot@latest guardian uninstall
+npx hailit@latest guardian status
+npx hailit@latest guardian install --profile default
+npx hailit@latest guardian uninstall
 ```
 
-更新后出问题，运行 `npx lark-bot@latest upgrade --rollback --restart` 回到上一版。
+更新后出问题，运行 `npx hailit@latest upgrade --rollback --restart` 回到上一版。

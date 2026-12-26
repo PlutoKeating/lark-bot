@@ -1,16 +1,17 @@
 # 架构
 
-设计决定与取舍见 [0001 独立进程，接多种 coding agent](design/0001-standalone-multi-agent.md) 与 [0002 所有 agent 都是后端](design/0002-agents-as-backends.md)。本文说明代码怎么分工。
+设计决定与取舍见 [0001 独立进程，接多种 coding agent](design/0001-standalone-multi-agent.md) 、[0002 所有 agent 都是后端](design/0002-agents-as-backends.md) 、[0004 接入电脑上已经装好的 agent](design/0004-installed-agents-over-acp.md) 与 [0005 HailIt：可靠的手](design/0005-hailit.md)。本文说明代码怎么分工。
 
 ```
-系统服务 ─┬─ lark-bot start --profile <名>   机器人
-          └─ lark-bot guardian run            守护：机器人倒下时接管飞书
+系统服务 ─┬─ hailit start --profile <名>     机器人
+          └─ hailit guardian run            守护：机器人倒下时接管飞书
                 │
 飞书 ── bridge/ ┼── commands/、card/        命令与卡片
                 ├── bot/、session/、workspace/   状态
                 │
                 ├── agents/hub.ts ─┬─ adapters/opencode/ ── opencode serve ─┐
-                │                  └─ adapters/dsh/ ─────── dsh ───────────┤
+                │                  ├─ adapters/dsh/ ─────── dsh ───────────┤
+                │                  └─ adapters/acp/ ─ acpx ─ claude、codex ┤
                 └── notify/（MCP 工具端点，127.0.0.1）◀─────────────────────┘
 ```
 
@@ -30,6 +31,11 @@
 | `src/service/` | 后台服务：systemd、launchd、Windows 计划任务，以及没有 systemd 用户服务时的 `portable.ts` |
 | `src/guardian/` | 守护：心跳、判死、接管与交还、安全模式、更新交接 |
 | `src/upgrade/` | 查询新版本、安装、回滚、重启与重启后报告 |
+| `src/desktop/` | 本机网页：扫码、停下、导出、离开。只听 `127.0.0.1`，凭一次性邀请进入，没人看就退出 |
+| `src/transfer/` | 全部带走：把数据目录里属于人的部分存成一个文件，再放回去 |
+| `src/jellit/` | 接 JellIt 的活：配对、加密、长轮询中转、点头与回报 |
+| `scripts/package.mjs`、`packaging/` | 三个系统的安装包，自带 Node |
+| `packages/lark-bot/` | 旧包名，只把旧命令和旧服务接到 `hailit` |
 | `src/onboard/` | 扫码建应用、补权限、同步 `/` 面板 |
 
 ## 一条消息的经过
@@ -37,8 +43,10 @@
 1. `bridge/channel.ts` 收到事件，校验新鲜度、白名单与 @，算出 scope（私聊、群、话题或成员），再判断是命令、对提问的回答，还是任务。
 2. 任务先写入 `jobs.json`。同一 scope 有任务在跑时，按设置插话、排队或打断。
 3. `agents/hub.ts` 给出这个 scope 的 agent，`bridge/run-flow.ts` 按 scope 与目录续接会话，调用 `AgentAdapter.run()`，把事件交给 `run-presenter.ts` 展示。
-4. 审批与提问由 agent 通过 `onApprovalRequest`、`onUserQuestion` 提出，发成卡片，等人处理时空闲计时暂停。要不要问只由飞书里的权限决定：OpenCode 启动时带上 `experimental.tool.auto` 策略，插件（例如 Ultra Code）和项目配置都不会替人放行。每次工具调用都标出风险，先过计划门禁，再按权限策略裁决。
-5. agent 自行继续的轮次（后台任务完成、目标续跑）从 `onFollowUp` 进来，发回原会话。
+4. 审批与提问由 agent 通过 `onApprovalRequest`、`onUserQuestion` 提出，发成卡片，等人处理时空闲计时暂停。问什么由 agent 按人给它的配置决定；`/permission` 只决定怎样回答。「这轮不再问」记在这一轮上，轮次结束就清掉。
+5. 每一步经 `notify/step-nudges.ts` 更新到那个人的「正在做」卡片，由飞书轻轻提醒；它不发消息。
+6. 群和话题用另一个 agent 进程，环境里带 `GLEANIT_MANAGED_RUN`，GleanIt 因此不带出也不记录私人记忆（`adapters/kit/by-audience.ts`）。
+7. agent 自行继续的轮次（后台任务完成、目标续跑）从 `onFollowUp` 进来，发回原会话。
 
 ## 约束
 
@@ -50,8 +58,8 @@
 
 ## 服务
 
-- 后台服务运行 `~/.lark-bot/app/node_modules/lark-bot/dist/cli.js`。有 systemd 用户服务、launchd 或计划任务时，由它们负责崩溃重启与开机自启。
-- 没有 systemd 用户服务的 Linux（容器、WSL、OpenRC 等）由 `lark-bot service-supervise` 托管：进程退出后等 5 秒重启，连续失败时逐次加倍，最多等 30 秒；登录桌面时从 `~/.config/autostart` 自启。元数据记住装的是哪一种，之后一直用它。
+- 后台服务运行 `~/.lark-bot/app/node_modules/hailit/dist/cli.js`。从 lark-bot 升级上来的服务仍指向旧路径，那里留有一个转发入口，所以服务名、数据目录和环境变量都不用改。有 systemd 用户服务、launchd 或计划任务时，由它们负责崩溃重启与开机自启。
+- 没有 systemd 用户服务的 Linux（容器、WSL、OpenRC 等）由 `hailit service-supervise` 托管：进程退出后等 5 秒重启，连续失败时逐次加倍，最多等 30 秒；登录桌面时从 `~/.config/autostart` 自启。元数据记住装的是哪一种，之后一直用它。
 - 环境快照 `service/<名>.env` 收下 `LARK_BOT_*`、`PATH`、`HOME`，以及各 agent 用 `AgentDefinition.serviceEnv` 声明的变量。
 - `service stop` 把意图写进 `service/<名>.intent.json`，守护与更新都不会把停掉的机器人拉起来。
 - 同一个机器人只运行一个进程：安装或启动服务时发现前台进程在跑就报错；那是守护拉起的，就由服务接手。

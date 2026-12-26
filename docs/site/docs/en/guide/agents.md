@@ -1,23 +1,26 @@
 ---
 title: Supported agents
-description: Which agents lark-bot works with today, how to switch between them, and what comes next.
+description: Which agents HailIt works with today, how to switch between them, and what comes next.
 ---
 
 # Supported agents
 
-lark-bot is the interface. An agent does the work. Everything in the chat stays the same whichever agent you choose.
+HailIt connects your chat to the agent on your computer, and the agent does the work. Everything in the chat stays the same whichever agent you choose.
 
-| Agent | Status | Notes |
-| --- | --- | --- |
-| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | Supported | The coding agent from DeepSeek. Its command is `dsh` |
-| [Ultra Code](https://ultracode.plutokeating.beer) | Supported | A coding agent built on OpenCode |
-| [OpenCode](https://opencode.ai) 2 | Supported | Shares its adapter with Ultra Code |
-| Other coding agents | Planned | Added one by one, and listed here once they work |
-| Working agents for documents and daily chores | Planned | Same as above |
+| Agent | What it uses |
+| --- | --- |
+| [Claude Code](https://claude.com/product/claude-code) | The `claude` you installed, with its sign-in, models and permissions |
+| [Codex](https://developers.openai.com/codex/cli) | The `codex` you installed, likewise |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | The `dsh` you installed |
+| [Ultra Code](https://ultracode.plutokeating.beer) and [OpenCode](https://opencode.ai) 2 | The `opencode` you installed |
 
-With every supported agent you can follow each step, add a message mid-task, stop at once, answer approvals and questions on cards, continue sessions after a restart, and switch models from the chat. An agent is listed as supported only after it passes the same set of tests.
+With each of them you can follow each step, add a message mid-task, stop at once, answer approvals and questions on cards, continue sessions after a restart, and switch models from the chat. An agent is listed here only after it passes the same set of tests.
 
-lark-bot only connects agents to the chat. Installing an agent, signing in, providers and keys stay with the agent itself, and lark-bot does not change its settings.
+HailIt adds no rules to the prompt, imposes no plans and leaves the agent’s settings alone. Installing, signing in, providers and keys stay with the agent itself.
+
+::: tip Two differences with Claude Code and Codex
+The first time you use one, a connector is downloaded: about 82 MB for Claude Code and 19 MB for Codex. When you reject an action, Codex ends its turn; send another message to say what to do instead.
+:::
 
 ## Choose one
 

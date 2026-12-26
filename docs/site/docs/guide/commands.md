@@ -1,6 +1,6 @@
 ---
 title: 命令速览
-description: lark-bot 在聊天和终端里可以使用的命令。
+description: HailIt 在聊天和终端里可以使用的命令。
 ---
 
 # 命令速览
@@ -47,7 +47,7 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 | `/goal edit <目标>` | 修改目标 |
 | `/replies busy steer\|queue\|interrupt` | 任务进行中的消息：插入、排队或打断 |
 | `/replies [show\|default\|set …]` | 查看或设置回复的合并、频率和去重 |
-| `/mode [quick\|balanced\|deep]` | 任务强度：快速、均衡、深入，`/effort` 相同 |
+| `/steps [on\|off]` | 每做一步，手机轻轻提醒一下 |
 | `/density [compact\|standard\|detailed]` | 过程卡显示多少内容 |
 | `/concurrency [N\|default]` | 同时运行多少个任务 |
 | `/timeout [N\|off\|default]` | 多少分钟没有进展就停止 |
@@ -98,6 +98,9 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 
 | 命令 | 作用 |
 | --- | --- |
+| `/memory [connect]` | 接上 GleanIt，让 agent 记得你（接上需管理员） |
+| `/jellit [off]` | 接手你在 JellIt 里点过头的事（私聊，管理员） |
+| `/experience` | 说说用得怎么样 |
 | `/version` | 查看当前版本和最新版本 |
 | `/upgrade` | 检查并确认更新（管理员） |
 | `/restart` | 重启机器人，完成后会告诉你（管理员） |
@@ -108,7 +111,7 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 
 ## 终端命令
 
-在运行机器人的电脑上执行，每条前面加 `npx lark-bot@latest`：
+在运行机器人的电脑上执行，每条前面加 `npx hailit@latest`：
 
 | 命令 | 作用 |
 | --- | --- |
@@ -117,6 +120,10 @@ description: lark-bot 在聊天和终端里可以使用的命令。
 | `doctor` | 检查安装和连接 |
 | `service install\|status\|logs\|restart\|stop\|start\|uninstall` | 管理后台服务 |
 | `guardian install\|status\|logs\|restart\|stop\|uninstall` | 管理守护进程 |
+| `open` | 打开本机网页 |
+| `export [文件]`、`import <文件>` | 会话和设置全部带走，再放回来 |
+| `before-login on\|off\|status` | 是否随电脑启动，不等人登录 |
+| `leave` | 停掉并移除后台服务，会话和设置留下 |
 | `bot add\|list\|status\|remove` | 管理更多机器人 |
 
 参数细节见[完整手册](https://github.com/PlutoKeating/lark-bot/blob/main/docs/MANUAL.md)。

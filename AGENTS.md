@@ -1,4 +1,4 @@
-# AGENTS.md — lark-bot
+# AGENTS.md — HailIt
 
 > 全局规范见 `.agents/AGENTS.md`。开工前先读它，再读本文件。
 
@@ -6,26 +6,29 @@
 
 ## 这个仓库是什么
 
-把飞书 / Lark 变成所有 agent 的界面：一个独立的机器人进程，跑在用户自己的电脑上，在手机、群聊、话题里指挥本机的 agent，agent 只当后端。目标是兼容所有 coding agent 与 working agent，现已接入 dsh 与 OpenCode（含 Ultra Code）。源自 dsh-lark-bot 0.24.0，是全新产品，没有历史用户，不写兼容旧版的代码。
+把飞书 / Lark 变成所有 agent 的界面：一个独立的机器人进程，跑在用户自己的电脑上，在手机、群聊、话题里指挥本机的 agent，agent 只当后端。目标是兼容所有 coding agent 与 working agent，现已接入 Claude Code、Codex、dsh 与 OpenCode（含 Ultra Code）。只接通、只转发，不改 agent 的做事方式。原名 lark-bot（到 0.2.1），升级上来的数据、服务与旧命令要接着能用；源自 dsh-lark-bot 0.24.0。
 
 ## 命令
 
-- 安装：`pnpm install --frozen-lockfile`（pnpm 10.33.0，Node `^24.22.3 || >=26.13.1`）；用户侧是 `npx lark-bot@latest setup`
+- 安装：`pnpm install --frozen-lockfile`（pnpm 10.33.0，Node `^24.22.3 || >=26.13.1`）；用户侧是 `npx hailit@latest setup`
 - 验证：`pnpm typecheck && pnpm test && pnpm build`（CI 同款）；全量 `pnpm ci:local`
-- 真实 agent 测试：`LARK_BOT_E2E=1 pnpm vitest run test/contract test/e2e`，需要本机装有 `opencode` 与 `dsh`，用假模型，不联网；其中 `runtime.e2e` 用真实进程跑 `dist/`，先 `pnpm build`
-- 本地运行：`pnpm dev`（tsup watch）；`LARK_BOT_HOME=<临时目录> node bin/lark-bot.mjs start`
-- 本地包试装：`LARK_BOT_SETUP_PACKAGE=<tgz 路径> node bin/lark-bot.mjs setup`
+- 真实 agent 测试：`LARK_BOT_E2E=1 pnpm vitest run test/contract test/e2e`，需要本机装有 `opencode`、`dsh`、`claude` 与 `codex`，用假模型，不联网；其中 `runtime.e2e` 用真实进程跑 `dist/`，先 `pnpm build`
+- 本地运行：`pnpm dev`（tsup watch）；`LARK_BOT_HOME=<临时目录> node bin/hailit.mjs start`
+- 本地包试装：`LARK_BOT_SETUP_PACKAGE=<tgz 路径> node bin/hailit.mjs setup`
 
 ## 目录
 
 | 目录 | 装什么 | 生命周期 |
 |---|---|---|
 | `.github/` | CI 与 Release 工作流 | 长期 |
-| `bin/` | 命令行入口 `lark-bot.mjs` | 长期 |
+| `bin/` | 命令行入口 `hailit.mjs`，`hailit` 与旧命令 `lark-bot` 都是它 | 长期 |
 | `src/` | 源码，分工见 `docs/ARCHITECTURE.md` | 长期 |
 | `test/` | vitest 测试与 fixtures，目录与 `src/` 对应 | 长期 |
 | `docs/` | 架构、接口、手册、快速开始；`docs/design/` 是设计决定；`docs/site/` 是官网（VitePress，Cloudflare Pages 直连本仓库，`main` 更新后自动构建发布） | 长期 |
-| `scripts/` | 发布说明与校验文件 | 长期 |
+| `scripts/` | 发布说明、校验文件与安装包构建（`package.mjs`） | 长期 |
+| `packaging/` | 三个系统安装包的模板 | 长期 |
+| `packages/lark-bot/` | 旧包名的过渡包 | 长期 |
+| `assets/` | 图标 | 长期 |
 | `reference/` | 同类项目的只读克隆，已忽略 | 可随时重克隆 |
 | `dist/` | `pnpm build` 产物，已忽略 | 不手改 |
 

@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: One command, one QR code, and you can direct the agent on your computer from Feishu or Lark.
+description: Open the installer, scan a code, and direct the agent on your computer from Feishu or Lark.
 ---
 
 # Quick start
@@ -9,32 +9,37 @@ Install it, scan a code, and give it work the way you would message a colleague.
 
 ## Before you start
 
-- Node.js `^24.22.3 || >=26.13.1`. Run `node -v` to see your version.
-- A [supported agent](/en/guide/agents): DeepSeek Harness, [Ultra Code](https://ultracode.plutokeating.beer) or [OpenCode](https://opencode.ai) 2, signed in and answering on your computer. Install as many as you like and switch between them in the chat.
 - A Feishu or Lark account, with the app on your phone.
+- A [supported agent](/en/guide/agents): Claude Code, Codex, DeepSeek Harness, [Ultra Code](https://ultracode.plutokeating.beer) or [OpenCode](https://opencode.ai) 2, signed in and answering on your computer. Install as many as you like and switch between them in the chat.
 
-Linux, macOS and Windows are supported. Your computer connects out to Feishu or Lark, so you need no public address, domain or server.
+Your computer connects out to Feishu or Lark, so you need no public address, domain or server.
 
-None yet? Ultra Code installs OpenCode along with itself:
+## With the installer
+
+Get the one for your system from the [download page](https://github.com/PlutoKeating/lark-bot/releases/latest). It brings everything it needs:
+
+| System | File | How to open it |
+| --- | --- | --- |
+| Windows 10 / 11 | `HailIt-<version>-x64.exe` | Double-click; no administrator needed |
+| macOS | `HailIt-<version>-arm64.pkg`, or `-x64.pkg` on Intel | Double-click to install, then open it from Applications |
+| Debian, Ubuntu | `HailIt-<version>-amd64.deb`, or `-arm64.deb` on ARM | Double-click to install, then open it from your apps |
+
+1. Open HailIt. A page appears in your browser; press Start.
+2. Scan the code with the Feishu or Lark app, then create or choose a bot app. The person who scans becomes an admin.
+3. Once the page says it runs in the background, you can close it. Open HailIt again to stop it, export everything or leave.
+
+## In a terminal
+
+You need Node.js `^24.22.3 || >=26.13.1`. Run `node -v` to see your version.
 
 ```bash
-curl -fsSL https://ultracode.plutokeating.beer/install.sh | bash
+npx hailit@latest setup
 ```
 
-## Install and scan
+The terminal shows a QR code, and the rest is the same. If you already have an app, skip the code. The owner of the app becomes the admin:
 
 ```bash
-npx lark-bot@latest setup
-```
-
-1. The terminal shows a QR code. Scan it with the Feishu or Lark app, then create or choose a bot app. The person who scans becomes an admin.
-2. The bot is installed as a background service and started. It comes back on its own after a crash or a reboot.
-3. Search for the bot’s name in Feishu or Lark and open a direct chat.
-
-If you already have an app, skip the code. The owner of the app becomes the admin:
-
-```bash
-npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret>
+npx hailit@latest setup --app-id cli_xxx --app-secret <secret>
 ```
 
 For a Lark app, add `--tenant lark`.
@@ -62,7 +67,7 @@ Send “menu” to open the console, where the common actions live. To change th
 An admin can send `/upgrade` in chat and confirm. The bot updates and restarts itself. You can also update from a terminal:
 
 ```bash
-npx lark-bot@latest upgrade --restart
+npx hailit@latest upgrade --restart
 ```
 
 Restarting interrupts running tasks. The bot tells you which ones; send “continue” to carry on.
@@ -70,7 +75,7 @@ Restarting interrupts running tasks. The bot tells you which ones; send “conti
 ## Uninstall
 
 ```bash
-npx lark-bot@latest service uninstall
+npx hailit@latest leave
 ```
 
-Sessions and settings stay in `~/.lark-bot`. Delete that folder when you no longer need them.
+You can also press Leave on the HailIt page and remove the app like any other. Sessions and settings stay in `~/.lark-bot`. Delete that folder when you no longer need them.

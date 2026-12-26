@@ -12,12 +12,12 @@ description: 机器人没反应、按钮点不动、模型报错时怎么办。
 在运行机器人的电脑上执行：
 
 ```bash
-npx lark-bot@latest doctor
+npx hailit@latest doctor
 ```
 
 它会检查安装、agent 和飞书连接。再按下面的顺序看：
 
-1. 后台服务是否在运行：`npx lark-bot@latest service status`。
+1. 后台服务是否在运行：`npx hailit@latest service status`。
 2. 电脑是否睡眠或断网。
 3. 在群里是否 @ 了机器人。项目群开启免 @ 后不用，其他群只处理 @ 它的消息。
 4. 你或这个群是否在白名单里，见[谁能使用](/guide/security#谁能使用)。
@@ -25,7 +25,7 @@ npx lark-bot@latest doctor
 这样看日志：
 
 ```bash
-npx lark-bot@latest service logs -n 200
+npx hailit@latest service logs -n 200
 ```
 
 ## 机器人起不来了

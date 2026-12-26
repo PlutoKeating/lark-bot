@@ -2,7 +2,7 @@
 
 ## 目标
 
-人的电脑上已经有能用的 agent：装好了，登录了，模型也选好了。lark-bot 找到它，让它一直连着飞书。登录、模型和 key 都沿用 agent 自己的。
+人的电脑上已经有能用的 agent：装好了，登录了，模型也选好了。HailIt 找到它，让它一直连着飞书。登录、模型和 key 都沿用 agent 自己的。
 
 ## 决定
 
@@ -11,7 +11,7 @@
 3. **只启动人自己装的那一份。** 用 `CODEX_PATH`、`CLAUDE_CODE_EXECUTABLE` 指向已安装的程序。没装就显示没装，不临时下载 agent。
    连接件不写进 `package.json`：它们的依赖会带上约 700 MB 的 agent 副本。第一次用到某个 agent 时，把它的连接件装进该 agent 的状态目录，锁定版本并省略可选依赖，Codex 约 19 MB，Claude Code 约 82 MB。
 4. **一个适配器 `src/adapters/acp/`，每个 agent 一行登记。** 登记写 `id`、名称、主页、怎样找到程序、不询问的模式叫什么。
-5. **会话 ID 由 lark-bot 起，用作 `acpx` 的 `sessionKey`。** agent 自己的会话 ID 由 `acpx` 对应和保存。机器人的 MCP 工具按会话给出连接信息，由此认出一次调用属于哪个会话。
+5. **会话 ID 由 HailIt 起，用作 `acpx` 的 `sessionKey`。** agent 自己的会话 ID 由 `acpx` 对应和保存。机器人的 MCP 工具按会话给出连接信息，由此认出一次调用属于哪个会话。
 6. **权限照人在 agent 里配的来。** 会话停在人自己设的模式里，agent 要问时请求交给 `onApprovalRequest`，机器人不改模式，也不替它多问。只有打开“全部放行”才换成不询问的模式；换之前把原来的模式记在状态目录的 `bypassed.json`，关掉时换回去，中途重启也一样。`acpx` 默认不让 Claude Code 读用户级设置，适配器用 `ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1` 打开，否则人配的权限与模型不生效。
    Codex 在人什么都没配时，用的是连接件自己的默认（工作区内可写，越界的请求先自动审查）。
 7. **agent 的提问变成卡片。** ACP 的表单请求转成 `onUserQuestion`；“用自己的话回答”的附加字段并进同一道题。Codex 只在计划模式里提问，除非人在它的配置里打开 `default_mode_request_user_input`。
