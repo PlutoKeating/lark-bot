@@ -132,6 +132,20 @@ describe('lark_configure', () => {
     expect(t.permissions.get(SCOPE)).toBe('bypass');
   });
 
+  it('asks no more once the rest of the turn is allowed, except for what decides access', async () => {
+    const t = await setup('ask');
+    void t.approvals.register(SCOPE, { id: 'call', sessionId: undefined, toolName: 'bash', reason: '', options: [] }, 'run');
+    t.approvals.allowRest(SCOPE, 'call', 'starter');
+    expect((await t.configure(['/density detailed'])).ok).toBe(true);
+    expect(t.channel.sendCard).not.toHaveBeenCalled();
+    expect(t.densityStore.get(SCOPE)).toBe('detailed');
+
+    const guarded = t.configure(['/permission bypass']);
+    await t.press('rejected', 'admin');
+    expect((await guarded).result).toContain('declined');
+    expect(t.permissions.get(SCOPE)).toBe('ask');
+  });
+
   it('does not take switching to allow as consent for more access', async () => {
     const t = await setup('ask');
     const access = t.configure(['/permission bypass']);

@@ -92,6 +92,15 @@ describe('runAgentBatch', () => {
     expect(await promptOf({ messages: ['fix it', 'quickly'], chatType: 'group', answerLanguage: 'auto' })).toBe('fix it\n\nquickly');
   });
 
+  it('tells the agent whether others read along', async () => {
+    const seen: Array<boolean | undefined> = [];
+    for (const chatType of ['p2p', 'group', 'topic'] as const) {
+      const base = fakeAdapter([{ type: 'done', sessionId: 's', terminationReason: 'normal' }]);
+      await promptOf({ chatType, agent: agentOf({ ...base, run: (options) => { seen.push(options.shared); return base.run(options); } }) });
+    }
+    expect(seen).toEqual([false, true, true]);
+  });
+
   it('names the language only when somebody chose one', async () => {
     expect(await promptOf({ answerLanguage: 'zh' })).toBe('Answer in Chinese.\n\n[Message]\nhello');
   });
