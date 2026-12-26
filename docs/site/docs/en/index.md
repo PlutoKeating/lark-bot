@@ -1,4 +1,4 @@
 ---
 layout: home
-title: Every agent, in your chat
+title: Your agent works. You live.
 ---

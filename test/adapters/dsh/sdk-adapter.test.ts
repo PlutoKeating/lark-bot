@@ -424,7 +424,7 @@ describe('SdkDshAdapter availability', () => {
 
   it('refuses a version whose interfaces it does not know', async () => {
     expect(await availability("console.log('0.2.9')")).toMatchObject({ ok: false, version: '0.2.9', error: expect.stringContaining('too old') });
-    expect(await availability("console.log('0.4.0')")).toMatchObject({ ok: false, error: expect.stringContaining('Update lark-bot') });
+    expect(await availability("console.log('0.4.0')")).toMatchObject({ ok: false, error: expect.stringContaining('Update HailIt') });
   });
 
   it('says why dsh does not run', async () => {

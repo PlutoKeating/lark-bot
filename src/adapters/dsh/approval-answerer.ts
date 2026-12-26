@@ -3,17 +3,23 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol';
 import type {} from '@deepseek-ai/dsh-tools';
 import type {} from '@deepseek-ai/dsh-user-approval';
-import { policyDenialText, toolApprovalDenial, toolRisk } from '../../policy/tool-policy.js';
-import type { ApprovalDecision, PolicyDenial } from '../types.js';
+import { isMemoryServer } from '../kit/memory.js';
+import type { ApprovalDecision } from '../types.js';
 import { LARK_APPROVAL, type LarkApprovalRequest } from './sdk-extension.js';
 
+/** What the bot's server knows about the session an agent works in. */
+export interface AgentStanding {
+  isBypassed(agent: Agent): boolean;
+  isSubagent(agent: Agent): boolean;
+}
+
 /**
- * Hands every tool call to the bot before it runs, and every question dsh itself asks about one. The first answer
- * stands, so this has to listen before dsh's own SDK server does.
+ * Hands every question dsh has about a call to the bot. What dsh runs without asking runs, except that a call to the
+ * agent's memory is announced first: only the bot knows whether others read the conversation.
  */
-export function answerApprovals(ctx: Context, transport: JsonRpcLineTransport, isBypassed: (agent: Agent) => boolean): void {
-  /** The high-risk call of each agent that was just allowed; dsh need not ask about it again. */
-  const inFlightGrant = new WeakMap<Agent, string>();
+export function answerApprovals(ctx: Context, transport: JsonRpcLineTransport, standing: AgentStanding): void {
+  /** Arguments of the calls under way; dsh asks about a call without them. */
+  const argumentsOf = new Map<string, unknown>();
 
   const ask = async (request: LarkApprovalRequest, signal?: AbortSignal): Promise<ApprovalDecision> => {
     try {
@@ -23,46 +29,50 @@ export function answerApprovals(ctx: Context, transport: JsonRpcLineTransport, i
     }
   };
 
+  // The first answer stands, so this has to listen before dsh's own SDK server does.
   ctx.on('approval/request', async ({ agent, toolName, callId, reason, signal }) => {
-    if (inFlightGrant.get(agent) === toolName) {
-      inFlightGrant.delete(agent);
-      return 'allowed-once';
-    }
+    const input = callId === undefined ? undefined : argumentsOf.get(String(callId));
     const { outcome } = await ask({
       sessionId: String(agent.session.id),
       toolName,
       ...(callId === undefined ? {} : { callId: String(callId) }),
+      ...(input === undefined ? {} : { toolInput: input }),
       ...(reason === undefined ? {} : { reason }),
     }, signal);
     return outcome;
   });
 
+  // Ahead of the plugins of the user, whose verdict ends the chain.
   ctx.on('tools/pre-execute', async (execution, next) => {
     const { agent, name, callId, signal } = execution;
-    if (agent === undefined || isBypassed(agent)) return next();
-    const risk = toolRisk({ ...execution, mcpServer: /^mcp__(.+?)__/u.exec(name)?.[1] });
-    const { outcome, denial } = await ask(
-      { sessionId: String(agent.session.id), toolName: name, callId: String(callId), toolInput: execution.arguments, ...(risk === undefined ? {} : { risk }) },
-      signal,
-    );
-    if (outcome !== 'allowed-once') return { kind: 'deny', reason: policyDenialText(denial ?? denialFor(name, outcome)) };
-    // Harmless calls run without a person, so what the user told dsh to ask about still has to be asked.
-    if (risk === 'low' || risk === 'personal') return next();
-    inFlightGrant.set(agent, name);
-    try {
-      const decision = await next();
-      return decision.kind === 'ask' ? { kind: 'allow' } : decision;
-    } finally {
-      inFlightGrant.delete(agent);
+    if (agent === undefined) return next();
+    const id = String(callId);
+    const bypassed = standing.isBypassed(agent);
+    const askAbout = async (extra: Partial<LarkApprovalRequest>) => {
+      const { outcome, denial } = await ask(
+        { sessionId: String(agent.session.id), toolName: name, callId: id, toolInput: execution.arguments, ...extra },
+        signal,
+      );
+      return outcome === 'allowed-once'
+        ? undefined
+        : { kind: 'deny' as const, reason: denial ?? `The call was not allowed (${outcome}).` };
+    };
+    if (!bypassed && isMemoryServer(/^mcp__(.+?)__/u.exec(name)?.[1] ?? '')) {
+      const refused = await askAbout({ personal: true });
+      if (refused) return refused;
     }
-  });
-}
+    argumentsOf.set(id, execution.arguments);
+    const verdict = await next();
+    if (verdict.kind !== 'ask') return verdict;
+    if (bypassed) return { kind: 'allow' };
+    // dsh refuses what a subagent would have to ask; here somebody can answer.
+    if (standing.isSubagent(agent)) return await askAbout(verdict.reason === undefined ? {} : { reason: verdict.reason }) ?? { kind: 'allow' };
+    return verdict;
+  }, { prepend: true });
 
-function denialFor(toolName: string, outcome: ApprovalDecision['outcome']): PolicyDenial {
-  if (outcome === 'rejected') return toolApprovalDenial(toolName);
-  return {
-    layer: 'tool-approval',
-    reason: `tool ${toolName} did not receive approval (${outcome})`,
-    toChange: 'retry only after approval is available, or choose a safer alternative',
-  };
+  // A sandboxed tool may ask for more while it runs, so the arguments are kept until its result.
+  ctx.on('tools/result', ({ callId }) => {
+    argumentsOf.delete(String(callId));
+    return undefined;
+  });
 }

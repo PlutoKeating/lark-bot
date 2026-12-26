@@ -9,7 +9,6 @@ import type {
 } from '../../src/adapters/types.js';
 import { taskOf } from '../../src/bot/running-tasks.js';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import type { PermissionPolicyStore } from '../../src/bot/permission-policy-store.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
@@ -77,47 +76,43 @@ function makeChannel(): {
 }
 
 describe('runAgentBatch', () => {
-  it('injects the channel context on every turn', async () => {
+  const promptOf = async (extra: Partial<Parameters<typeof runAgentBatch>[0]>): Promise<string> => {
     let prompt = '';
-    const base = fakeAdapter([{ type: 'done', sessionId: 'session-context', terminationReason: 'normal' }]);
-    const adapter = { ...base, run: (options: Parameters<AgentAdapter['run']>[0]) => { prompt = options.prompt; return base.run(options); } } as AgentAdapter;
+    const base = fakeAdapter([{ type: 'done', sessionId: 's', terminationReason: 'normal' }]);
+    const adapter: AgentAdapter = { ...base, run: (options) => { prompt = options.prompt; return base.run(options); } };
     await runAgentBatch({
-      scope: 'chat-context', chatId: 'chat-context', messages: ['hello'], agent: agentOf(adapter),
+      scope: 'chat-a', chatId: 'chat-a', messages: ['hello'], agent: agentOf(adapter),
       sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
-      activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
-      channelContext: {
-        channel: 'lark-bot', tenant: 'feishu', chatType: 'p2p', scope: 'chat-context', bridgeProfile: 'default', adapter: 'test', tools: [],
-        language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' },
-      },
+      activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/w', ...extra,
     });
-    expect(prompt).toContain('[Channel context — trusted bridge metadata]');
-    expect(prompt).toContain('scope: chat-context');
+    return prompt;
+  };
+
+  it('hands the agent exactly what the user wrote', async () => {
+    expect(await promptOf({ messages: ['fix it', 'quickly'], chatType: 'group', answerLanguage: 'auto' })).toBe('fix it\n\nquickly');
   });
 
-  it.each([
-    ['quick', 'Answer directly with only the necessary investigation'],
-    ['balanced', 'Balance speed with reasonable investigation and verification'],
-    ['deep', 'Investigate thoroughly and verify assumptions and results'],
-  ] as const)('applies the %s execution mode to the next adapter run', async (executionMode, instruction) => {
-    let prompt = '';
-    const adapter = fakeAdapter([
-      { type: 'done', sessionId: 'session-mode', terminationReason: 'normal' },
-    ]);
-    const originalRun = adapter.run.bind(adapter);
-    adapter.run = (options) => {
-      prompt = options.prompt;
-      return originalRun(options);
-    };
+  it('tells the agent whether others read along', async () => {
+    const seen: Array<boolean | undefined> = [];
+    for (const chatType of ['p2p', 'group', 'topic'] as const) {
+      const base = fakeAdapter([{ type: 'done', sessionId: 's', terminationReason: 'normal' }]);
+      await promptOf({ chatType, agent: agentOf({ ...base, run: (options) => { seen.push(options.shared); return base.run(options); } }) });
+    }
+    expect(seen).toEqual([false, true, true]);
+  });
 
-    await runAgentBatch({
-      scope: 'chat-mode', chatId: 'chat-mode', messages: ['handle this'], executionMode,
-      agent: agentOf(adapter), sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
-      activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
-    });
+  it('names the language only when somebody chose one', async () => {
+    expect(await promptOf({ answerLanguage: 'zh' })).toBe('Answer in Chinese.\n\n[Message]\nhello');
+  });
 
-    expect(prompt).toContain(`[Execution mode: ${executionMode}]`);
-    expect(prompt).toContain(instruction);
-    expect(prompt).toContain('The mode changes neither the permission rules nor the scope');
+  it('brings an agent that is new to the conversation only the latest part of it', async () => {
+    const sessions = new SessionStore(':memory:');
+    for (let turn = 0; turn < 20; turn += 1) sessions.recordExchange('chat-a', '/w', [`question ${turn}.`], `answer ${turn}. ${'x'.repeat(turn === 19 ? 9_000 : 0)}`);
+    const prompt = await promptOf({ sessions });
+    expect(prompt).toContain('question 19.');
+    expect(prompt).toContain('question 14.');
+    expect(prompt).not.toContain('question 13.');
+    expect(Buffer.byteLength(prompt)).toBeLessThan(5_000);
   });
 
   it('reports durable stage checkpoints and a terminal outcome without storing hidden content', async () => {
@@ -206,7 +201,7 @@ describe('runAgentBatch', () => {
     expect(sessions.historyFor('chat-workspaces', '/tmp/b')).toHaveLength(2);
   });
 
-  it('includes exact trusted peer identities and handoff instructions in the agent prompt', async () => {
+  it('names the other bots of the user', async () => {
     let prompt = '';
     const adapter = fakeAdapter([
       { type: 'done', sessionId: 'session-peer', terminationReason: 'normal' },
@@ -226,8 +221,6 @@ describe('runAgentBatch', () => {
       ],
     });
     expect(prompt).toContain('reviewer (Reviewer Bot): open_id=ou_reviewer_bot');
-    expect(prompt).toContain('mention_user_ids');
-    expect(prompt).toContain('Never guess an identity');
   });
 
   it('pauses the idle watchdog for a native-session callback approval', async () => {
@@ -816,8 +809,7 @@ describe('runAgentBatch', () => {
     expect(calls[1]?.prompt).toContain('my name is Bob');
     // Only the recovered final answer is sent; no failure message is surfaced.
     expect(fake.messages).toEqual([expect.stringContaining('已带着聊天记录开了新会话'), 'recovered']);
-    expect(JSON.stringify(fake.updates)).not.toContain('no such session');
-    expect(JSON.stringify(fake.updates)).not.toContain('agent 失败');
+    for (const card of fake.updates) expect(JSON.stringify(card)).not.toMatch(/no such session|⚠️/u);
     expect(sessions.resumeFor('chat-a', '/tmp/project', 'test')).toBeUndefined();
     expect(sessions.historyFor('chat-a', '/tmp/project')).toEqual([
       { role: 'user', content: 'my name is Bob' },
@@ -958,7 +950,8 @@ describe('runAgentBatch', () => {
     expect(lastCard).not.toContain('思考中');
   });
 
-  it('does not fall back when a resumed run errors after real activity', async () => {
+  it.each([undefined, ['om_1', 'om_2']])('does not fall back when a resumed run errors after real activity (kept as %s)', async (retryIds) => {
+    const sendCard = vi.fn(async (_chatId: string, _card: object) => 'om_card');
     const calls: Array<{ sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
       ...agentStub(),
@@ -999,10 +992,18 @@ describe('runAgentBatch', () => {
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
-      channel: fake.channel,
+      channel: { ...fake.channel, sendCard },
       defaultWorkspace: '/tmp/project',
+      ...(retryIds ? { retryIds } : {}),
     });
 
+    if (retryIds) {
+      const card = JSON.stringify(sendCard.mock.calls[0]![1]);
+      expect(card).toContain('upstream provider failed mid-task');
+      expect(card).toContain('"line":"/jobs retry om_1 om_2"');
+      expect(fake.messages).toEqual(['working…']);
+      return;
+    }
     // Only one attempt: a mid-task failure is not a session-level problem.
     expect(calls).toHaveLength(1);
     // What was already said stays, and the reason is not hidden.
@@ -1269,11 +1270,9 @@ describe('runAgentBatch', () => {
       },
     });
 
-    expect(prompt).toContain('Role: Documentation Writer (docs)');
-    expect(prompt).toContain('You write precise docs.');
-    expect(prompt).toContain('Tools guidance: fs,search');
-    expect(prompt).toContain('Never invent APIs.');
-    expect(prompt).toContain('do it');
+    expect(prompt).toBe([
+      '[Role: Documentation Writer]', 'You write precise docs.', 'fs,search', 'Never invent APIs.', '[Message]\ndo it',
+    ].join('\n\n'));
   });
 
 });
@@ -1414,7 +1413,7 @@ describe('approvalHandlerFor', () => {
   it('uses the memory of the agent freely in a private chat and asks where others read along', async () => {
     const approvals = new ApprovalRegistry();
     const channel = channelStubs();
-    const recall = { id: 'a', sessionId: 's', toolName: 'gleanit_recall', reason: undefined, options: [], risk: 'personal' as const };
+    const recall = { id: 'a', sessionId: 's', toolName: 'gleanit_recall', reason: undefined, options: [], personal: true as const };
     const gate = (othersRead: boolean, policy = 'ask') => approvalHandlerFor({
       approvals, channel, chatId: 'chat-a', scope: 'chat-a', othersRead, task: () => ({ cwd: '/work' }),
       permissionPolicies: { get: () => policy } as unknown as PermissionPolicyStore,
@@ -1426,47 +1425,36 @@ describe('approvalHandlerFor', () => {
     approvals.settleSession('chat-a', 's', 'rejected');
     await expect(asked).resolves.toMatchObject({ outcome: 'rejected' });
     expect(channel.sendCard).toHaveBeenCalledOnce();
-    await expect(gate(true, 'deny')(recall)).resolves.toMatchObject({ denial: { layer: 'permission-policy' } });
+    await expect(gate(true, 'deny')(recall)).resolves.toMatchObject({ outcome: 'rejected' });
+    const alsoAsked = gate(true, 'allow')(recall);
+    await vi.waitFor(() => expect(approvals.pendingCount('chat-a', 's')).toBe(1));
+    approvals.settleSession('chat-a', 's', 'cancelled');
+    await expect(alsoAsked).resolves.toMatchObject({ outcome: 'cancelled' });
   });
 
-  it('holds high-risk actions until a plan was approved, for one action or for the rest of the turn', async () => {
-    const plans = new PlanApprovalRegistry();
+  it('asks no more in a turn once somebody allowed the rest of it, and asks again in the next one', async () => {
     const approvals = new ApprovalRegistry();
     const channel = channelStubs();
-    const gate = (policy: string, registry = plans) => approvalHandlerFor({
-      approvals, plans: registry, channel, chatId: 'chat-a', scope: 'chat-a', othersRead: false, task: () => ({ cwd: '/work' }),
-      permissionPolicies: { get: () => policy } as unknown as PermissionPolicyStore,
+    const turn = (owner: string) => approvalHandlerFor({
+      approvals, channel, chatId: 'chat-a', scope: 'chat-a', othersRead: false, task: () => ({ cwd: '/work' }), ownerOf: () => owner,
     });
-    const edit = { id: 'a', sessionId: 's', toolName: 'edit', reason: undefined, options: [], risk: 'high' as const };
-    const approve = (wholeTurn: boolean) => plans.resolve('chat-a', plans.register('chat-a', 's').id, { decision: 'approved', wholeTurn });
-    const refused = { outcome: 'rejected', denial: { layer: 'plan-gate' } };
+    const options = [{ optionId: 'y', name: 'Yes', kind: 'allow_once' as const }];
+    const call = { id: 'a', sessionId: 's', toolName: 'bash', reason: undefined, options };
+    const first = turn('run-1')(call);
+    const card = JSON.stringify(vi.mocked(channel.sendCard).mock.calls[0]![1]);
+    expect(card).toContain('"outcome":"allow-turn"');
+    approvals.allowRest('chat-a', /"id":"(approval-[^"]+)"/u.exec(card)![1]!);
+    await expect(first).resolves.toEqual({ outcome: 'allowed-once' });
+    await expect(turn('run-1')(call)).resolves.toEqual({ outcome: 'allowed-once' });
+    await expect(turn('run-1')({ ...call, toolName: 'write' })).resolves.toEqual({ outcome: 'allowed-once' });
+    expect(channel.sendCard).toHaveBeenCalledOnce();
 
-    await expect(gate('ask')(edit)).resolves.toMatchObject(refused);
-    await expect(gate('allow')(edit)).resolves.toMatchObject(refused);
-    await expect(gate('ask')({ ...edit, risk: 'low' })).resolves.toEqual({ outcome: 'allowed-once' });
-    await expect(gate('bypass')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
-
-    approve(false);
-    await expect(gate('allow')({ ...edit, sessionId: 'other' })).resolves.toMatchObject(refused);
-    await expect(gate('allow')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
-    await expect(gate('allow')(edit)).resolves.toMatchObject(refused);
-
-    approve(true);
-    await expect(gate('allow')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
-    await expect(gate('allow')(edit)).resolves.toEqual({ outcome: 'allowed-once' });
-    await expect(gate('deny')(edit)).resolves.toMatchObject({ denial: { layer: 'permission-policy' } });
-    expect(channel.sendCard).not.toHaveBeenCalled();
-    // Under `ask` the person still decides about each call of an approved plan.
-    for (const registry of [plans, new PlanApprovalRegistry(false)]) {
-      const outcome = gate('ask', registry)(edit);
-      await vi.waitFor(() => expect(approvals.pendingCount('chat-a', 's')).toBe(1));
-      approvals.settleSession('chat-a', 's', 'allowed-once');
-      await expect(outcome).resolves.toEqual({ outcome: 'allowed-once' });
-    }
+    approvals.settleSession('chat-a', 'run-1', 'cancelled');
+    expect(approvals.allowsRest('chat-a', 'run-1')).toBe(false);
+    const next = turn('run-2')(call);
     expect(channel.sendCard).toHaveBeenCalledTimes(2);
-
-    plans.settleSession('chat-a', 's');
-    await expect(gate('allow')(edit)).resolves.toMatchObject(refused);
+    approvals.settleSession('chat-a', 'run-2', 'cancelled');
+    await expect(next).resolves.toEqual({ outcome: 'cancelled' });
   });
 
   it('auto-allows or rejects without a card according to the persisted scope policy', async () => {

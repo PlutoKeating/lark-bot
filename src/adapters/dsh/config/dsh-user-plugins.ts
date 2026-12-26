@@ -14,17 +14,20 @@ export interface UserPlugin {
 
 export interface UserPlugins {
   plugins: UserPlugin[];
-  /** Patch rows that repeat the user's own settings of these plugins and their MCP servers. */
+  /** Patch rows that repeat the user's own permissions, MCP servers and settings of these plugins. */
   rows: string;
   /** Version exemptions the user granted, in dsh's `compatibility.json` form. */
   exemptions: Record<string, unknown>;
 }
 
 /** Inside the profile of the bridge these would start a second bot. */
-const BRIDGE_PACKAGE = /^(@[^/]+\/)?(lark-bot|dsh-lark-bot|dsh-feishu-bot)$/u;
+const BRIDGE_PACKAGE = /^(@[^/]+\/)?(hailit|lark-bot|dsh-lark-bot|dsh-feishu-bot)$/u;
 
 /** dsh row whose `servers` config holds the MCP servers added in its settings. */
 const MCP_MANAGER = 'mcp-manager';
+
+/** dsh rows that decide what the agent may do and what it has to ask about. */
+const PERMISSION_ROWS = ['sandbox-policy', 'approval', 'permission'];
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -61,7 +64,7 @@ function declaredIds(directory: string, manifest: Record<string, unknown>): stri
 }
 
 /**
- * Plugins and MCP servers of the user's own dsh profiles.
+ * Plugins, MCP servers and permissions of the user's own dsh profiles.
  *
  * dsh installs both per profile, and the bridge runs its agent in a profile it
  * generates, so everything the user added elsewhere has to be carried over.
@@ -86,6 +89,7 @@ export function readUserPlugins(dshHome: string): UserPlugins {
   const plugins = new Map<string, UserPlugin>();
   const overrides = new Map<string, PatchRow[]>();
   const exemptions = new Map<string, Record<string, unknown>>();
+  const permissions = new Map<string, PatchRow>();
   let servers: Record<string, unknown> = {};
   for (const { name: profile } of profiles) {
     const directory = join(root, profile);
@@ -98,6 +102,7 @@ export function readUserPlugins(dshHome: string): UserPlugins {
       ...servers,
       ...record(record(rows.findLast((row) => row.id === MCP_MANAGER && row.config !== undefined)?.config).servers),
     };
+    for (const row of rows) if (PERMISSION_ROWS.includes(String(row.id)) && row.insert === undefined) permissions.set(String(row.id), row);
     for (const name of Array.isArray(bundles) ? bundles as string[] : []) {
       if (!Object.hasOwn(dependencies, name) || BRIDGE_PACKAGE.test(name)) continue;
       const packageDirectory = join(directory, 'node_modules', name);
@@ -112,6 +117,7 @@ export function readUserPlugins(dshHome: string): UserPlugins {
     }
   }
   const rows = [
+    ...permissions.values(),
     ...(Object.keys(servers).length > 0 ? [{ id: MCP_MANAGER, config: { servers } }] : []),
     ...[...overrides.values()].flat(),
   ];

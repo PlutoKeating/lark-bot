@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { writeFileAtomic } from '../platform/atomic-write.js';
 import { posixServiceCommand } from './command.js';
 import type {
   ServiceController,
@@ -34,7 +35,7 @@ export function buildDesktopEntry(spec: ServiceSpec): string {
     '[Desktop Entry]',
     'Type=Application',
     `Name=${spec.serviceName}`,
-    'Comment=Keep lark-bot running in the background',
+    'Comment=Keep HailIt running in the background',
     `Exec=${exec}`,
     'Terminal=false',
     'X-GNOME-Autostart-enabled=true',
@@ -61,22 +62,25 @@ export interface ProcessIdentity {
 export async function readLinuxProcessIdentity(
   pid: number,
 ): Promise<ProcessIdentity | undefined> {
-  try {
-    const [statText, cmdlineText] = await Promise.all([
-      readFile(`/proc/${pid}/stat`, 'utf8'),
-      readFile(`/proc/${pid}/cmdline`, 'utf8'),
-    ]);
-    const close = statText.lastIndexOf(') ');
-    if (close < 0) return undefined;
-    const fields = statText.slice(close + 2).trim().split(/\s+/);
-    const startTimeTicks = fields[19];
+  for (let attempt = 0; ; attempt += 1) {
+    let statText: string;
+    let cmdlineText: string;
+    try {
+      [statText, cmdlineText] = await Promise.all([
+        readFile(`/proc/${pid}/stat`, 'utf8'),
+        readFile(`/proc/${pid}/cmdline`, 'utf8'),
+      ]);
+    } catch {
+      return undefined;
+    }
+    const startTimeTicks = statText.slice(statText.lastIndexOf(') ') + 2).trim().split(/\s+/)[19];
     if (!startTimeTicks) return undefined;
-    return {
-      startTimeTicks,
-      cmdline: cmdlineText.replace(/\0/g, ' ').trim(),
-    };
-  } catch {
-    return undefined;
+    // `env` is just turning into `node`: for that moment the process has no command line.
+    if (cmdlineText === '' && attempt < 20) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      continue;
+    }
+    return { startTimeTicks, cmdline: cmdlineText.replace(/\0/g, ' ').trim() };
   }
 }
 
@@ -237,11 +241,7 @@ export class PortableServiceController implements ServiceController {
         profile: spec.profile,
         processIdentity,
       };
-      await mkdir(this.serviceDir, { recursive: true });
-      await writeFile(this.statusFile(spec), `${JSON.stringify(initial)}\n`, {
-        encoding: 'utf8',
-        mode: 0o600,
-      });
+      await writeFileAtomic(this.statusFile(spec), `${JSON.stringify(initial)}\n`, { mode: 0o600 });
     }
   }
 

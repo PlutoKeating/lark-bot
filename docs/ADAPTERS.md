@@ -37,6 +37,7 @@ agent 要能被别的程序驱动。逐条对照，缺一条就先找它的办�
 | `activity.ts` | `RunActivity`：一个会话里正在进行的工作。处理事件流、插话的送达与撤回、停止与结束 |
 | `event-channel.ts` | 把推送来的事件变成可以逐个读取的流 |
 | `command.ts` | 检查命令行 agent 装没装、什么版本；去掉机器人设置之后的环境变量 |
+| `by-audience.ts` | 私聊与多人聊天各用一个进程 |
 | `errors.ts` | 把未知错误变成一句话 |
 
 两个以上适配器需要同一段逻辑时放进来，只有一个用到就留在它自己的目录。
@@ -45,10 +46,11 @@ agent 要能被别的程序驱动。逐条对照，缺一条就先找它的办�
 
 - 构造适配器不启动任何东西；第一次用到时才启动 agent，`dispose()` 停掉它。
 - 一轮从开始到 `done` 或 `error` 恰好结束一次，包括它派出的子代理。
-- 审批与提问只由 `onApprovalRequest`、`onUserQuestion` 决定。agent 自己的配置或插件不能替人放行。
+- agent 要问的都交给 `onApprovalRequest`、`onUserQuestion`；人在 agent 里已经放行的不再多问。
+- 不加系统提示词，不规定做事方式，不关 agent 自带的组件；飞书里技术上用不了的例外写明原因。
 - 环境变量用 `agentEnvironment()`，机器人的凭据不能被 agent 的命令看到。
 - 不碰 agent 自己的事：登录、服务商、key 和配置文件都由 agent 管。`listModels()` 只报告它现在能用什么。
-- 工具调用用 `toolRisk()` 标出风险后交给 `onApprovalRequest`，拒绝理由用 `policyDenialText()` 原样交给模型。
+- 群和话题里的会话用 `ByAudience` 分到另一个进程，环境带上 `QUIET_MEMORY`，让 GleanIt 不带出私人记忆。
 - 不支持的能力就不实现对应的可选方法，界面会自己收起。
 
 ## 安全模式与后台环境

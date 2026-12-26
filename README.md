@@ -1,61 +1,65 @@
-# lark-bot
+<img src="assets/hailit.png" width="120" alt="HailIt">
 
-[官网](https://lark-bot.plutokeating.beer) · [English](README_EN.md)
+# HailIt
 
-把飞书 / Lark 变成所有 agent 的界面：agent 退到后台，跑在你自己的电脑上，你在手机、群聊和话题里指挥它。
+**可靠的手。** 当 agent 开始工作，人开始生活。
 
-机器人是一个独立进程，用飞书长连接收发消息，不需要公网 IP、域名或服务器。
+[官网](https://lark-bot.plutokeating.beer) · [下载](https://github.com/PlutoKeating/lark-bot/releases/latest) · [English](README_EN.md)
+
+你电脑上已经装好的 coding agent，出门以后用手机上的飞书 / Lark 接着指挥。
+
+```text
+手机上的飞书 / Lark ⇄ HailIt（你的电脑） ⇄ 你装好的 agent
+   说一句、点个头         只接通，只转发          登录、模型、权限都是它自己的
+```
+
+HailIt 不改 agent 的做事方式：不加提示词规矩，不替它定计划，你在 agent 里配的权限照原样生效。你和 agent 说的话不经过我们的服务器，也不需要公网 IP、域名或服务器。
 
 ## 支持的 agent
 
 | agent | 状态 |
 | --- | --- |
+| [Claude Code](https://claude.com/product/claude-code) | 已支持 |
+| [Codex](https://developers.openai.com/codex/cli) | 已支持 |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`） | 已支持 |
 | [Ultra Code](https://ultracode.plutokeating.beer) / [OpenCode](https://opencode.ai) 2.x | 已支持 |
-| 其他 coding agent 与 working agent | 计划中，逐个接入 |
 
-一个机器人同时接多个 agent，发 `/agent` 按群或话题切换，聊天记录会带过去。每个 agent 都通过同一套接口测试才列为已支持；接入新的 agent 见 [适配器指南](docs/ADAPTERS.md)。
+发 `/agent` 按群或话题切换，聊天记录会带过去。每个 agent 都通过同一套接口测试才列为已支持；接入新的 agent 见 [适配器指南](docs/ADAPTERS.md)。
 
 ## 安装
 
-需要 Node.js `^24.22.3` 或 `>=26.13.1`、一个飞书 / Lark 账号，以及上面任意一个已支持的 agent，在电脑上已经能对话。
+准备好一个飞书 / Lark 账号，和上面任意一个在电脑上已经能对话的 agent。
 
-```bash
-npx lark-bot@latest setup
-```
+- **不想碰终端**：从[下载页](https://github.com/PlutoKeating/lark-bot/releases/latest)取你系统的安装包，打开它，在弹出的网页里点「用飞书扫码」。安装包自带运行所需的一切。
+- **习惯终端**：`npx hailit@latest setup`，需要 Node.js `^24.22.3` 或 `>=26.13.1`。
 
-用飞书 App 扫终端里的二维码，应用就建好了；机器人随后在后台运行，崩溃或电脑重启后会自己起来。在飞书里直接给它发消息就行，它用的就是你电脑上 agent 现有的登录和模型。
+装好后它在后台运行，崩溃或电脑重启后会自己起来。原来装着 lark-bot 的，在飞书里发 `/upgrade` 就会换成 HailIt，会话、设置和旧命令都在。
 
 详细步骤见 [快速开始](docs/QUICK_START.md)。
 
 ## 用法
 
+- **每一步都知道**：agent 每做一步，手机轻轻提醒一下，聊天里不刷屏。不想要就发 `/steps off`。
+- **点个头**：agent 要问你的事变成卡片。「允许，这轮不再问」点了，这一轮就真的不再问。
 - **一个项目一个群**：发 `/open ~/projects/app`，机器人建好群把你拉进去。群里直接说话不用 @，每个话题是一个独立会话。
-- **总台**：在私聊里发「菜单」，看到所有项目的动静，等你处理的排最前。
-- **随时插话**：任务进行中发消息，agent 在下一步之前就会读到。想排队或打断，在菜单里改。
-- **审批和提问**：agent 要执行命令、改文件或需要你拿主意时发卡片，点一下或直接打字回复。
-- **用嘴改设置**：说「换个更强的模型」「另开一个去查登录报错」，agent 自己去做。
-- **更新**：管理员发 `/upgrade`。
+- **随时插话**：任务进行中发消息，agent 在下一步之前就会读到。
+- **全部带走**：`hailit export` 把会话与设置存成一个文件，换台电脑 `hailit import` 接着用。
+- **让它记得你**：发 `/memory` 接上 [GleanIt](https://gleanit.plutokeating.beer)。群里不会自动带出你的私人记忆，不接也照常用。
+- **接 JellIt 的活**：发 `/jellit`。你在 JellIt 里点过头的事会来到这里，在手机上再点一次才做。
 - **坏了也能修**：机器人起不来时，守护进程接管飞书；发 `/safemode`，让不带插件的 agent 帮你修。
 
 全部命令见 [用户手册](docs/MANUAL.md)，或在飞书里发 `/help`。
-
-## 模型和登录
-
-lark-bot 只负责接到飞书。agent 的账号、服务商、API key 和配置都在 agent 自己那里设置，lark-bot 不改它们，只向 agent 要它现在能用的模型。
-
-发 `/model` 列出 agent 现在能用的模型，可以切换当前会话，或设为机器人的默认。
 
 ## 开发
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck && pnpm test && pnpm build
-node bin/lark-bot.mjs start
+node bin/hailit.mjs start
 ```
 
 [架构](docs/ARCHITECTURE.md) · [接口](docs/API.md) · [适配器指南](docs/ADAPTERS.md) · [设计决定](docs/design/) · [安全说明](SECURITY.md)
 
 ## 来源与许可
 
-源自 [dsh-lark-bot](https://github.com/PlutoKeating/dsh-lark-bot) 0.24.0。许可证为 [AGPL-3.0](LICENSE)。
+源自 [dsh-lark-bot](https://github.com/PlutoKeating/dsh-lark-bot) 0.24.0。源码公开，免费使用。自 0.4.0 起许可证为 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)；0.2.1 及更早的版本仍按 AGPL-3.0。

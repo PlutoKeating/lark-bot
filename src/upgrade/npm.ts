@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { captureOutput } from '../platform/capture-output.js';
@@ -8,9 +9,10 @@ export function npmCommand(
   platform: NodeJS.Platform = process.platform,
   nodeBin: string = process.execPath,
 ): { command: string; prefix: string[] } {
-  return platform === 'win32'
-    ? { command: nodeBin, prefix: [join(dirname(nodeBin), 'node_modules', 'npm', 'bin', 'npm-cli.js')] }
-    : { command: 'npm', prefix: [] };
+  if (platform === 'win32') return { command: nodeBin, prefix: [join(dirname(nodeBin), 'node_modules', 'npm', 'bin', 'npm-cli.js')] };
+  // The one that came with this Node, which need not be on the PATH.
+  const script = join(dirname(nodeBin), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  return existsSync(script) ? { command: nodeBin, prefix: [script] } : { command: 'npm', prefix: [] };
 }
 
 /** Unlike `HTTPS_PROXY`, these do not reach the Feishu connection of a bot restarted from this environment. */

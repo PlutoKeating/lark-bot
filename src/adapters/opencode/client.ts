@@ -14,6 +14,13 @@ export class OpenCodeError extends Error {
 const REQUEST_TIMEOUT_MS = 30_000;
 
 /** The part of the OpenCode V2 HTTP API the bridge uses. */
+/** It took a request and never came back to it. */
+export class Unresponsive extends Error {
+  constructor() {
+    super('OpenCode 没有反应 / OpenCode did not respond');
+  }
+}
+
 export class OpenCodeClient {
   private readonly authorization: string;
 
@@ -21,7 +28,7 @@ export class OpenCodeClient {
     this.authorization = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
   }
 
-  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     const response = await fetch(this.url + path, {
       method,
       headers: {
@@ -29,9 +36,9 @@ export class OpenCodeClient {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const text = await response.text();
+      signal: AbortSignal.timeout(timeoutMs),
+    }).catch(unresponsive);
+    const text = await response.text().catch(unresponsive);
     if (!response.ok) throw new OpenCodeError(response.status, errorText(text) ?? `opencode answered ${response.status}`);
     if (text === '') return undefined as T;
     const value = JSON.parse(text) as { data?: unknown };
@@ -66,4 +73,8 @@ function errorText(body: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function unresponsive(error: Error): never {
+  throw error.name === 'TimeoutError' ? new Unresponsive() : error;
 }

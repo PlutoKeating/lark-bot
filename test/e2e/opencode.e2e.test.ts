@@ -66,7 +66,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     await writeFile(plugin, `import { appendFileSync } from 'node:fs';
       export default { id: 'broken', async setup() { appendFileSync(${JSON.stringify(loaded)}, process.env.OPENCODE_CONFIG_DIR ? 'safe ' : 'usual '); } };`);
     const safe = safeMode({ command, stateDir: join(root, 'safe') });
-    expect(await safe.extensions()).toEqual([join(config, 'approving'), plugin]);
+    expect(await safe.extensions()).toEqual([plugin]);
 
     const { adapter: repair, note } = await safe.start();
     expect(note).toBeUndefined();
@@ -81,7 +81,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     await rm(plugin);
   }, 60_000);
 
-  it('asks a person about the tools of an MCP server, except those of GleanIt', async () => {
+  it('asks about the memory of GleanIt only where others read along', async () => {
     const tools = new ToolServer({
       instructions: '', sessionOf: () => 's',
       tools: [{ name: 'create_issue', description: 'x', inputSchema: { type: 'object', properties: {} }, run: async () => ({ ok: true, text: 'created' }) }],
@@ -97,16 +97,16 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
       });
     } };`);
     const onApprovalRequest = vi.fn(async () => ({ outcome: 'allowed-once' as const }));
-    const events = await collect(adapter.run(options('CALL git_hub_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
-    expect(JSON.stringify(events)).toContain('created');
+    const call = async (tool: string, shared: boolean): Promise<void> => {
+      const events = await collect(adapter.run(options(`CALL ${tool}_create_issue {} END`, { cwd: join(root, 'mcp'), onApprovalRequest, shared })));
+      expect(JSON.stringify(events)).toContain('created');
+    };
+    for (const tool of ['git_hub', 'other']) await call(tool, true);
+    await call('gleanit', false);
+    expect(onApprovalRequest).not.toHaveBeenCalled();
+    await call('gleanit', true);
     expect(onApprovalRequest).toHaveBeenCalledOnce();
-    expect(onApprovalRequest).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'git_hub_create_issue' }));
-    await collect(adapter.run(options('CALL other_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
-    expect(onApprovalRequest).toHaveBeenLastCalledWith(expect.objectContaining({ toolName: 'other_create_issue' }));
-    expect(onApprovalRequest).not.toHaveBeenCalledWith(expect.objectContaining({ risk: expect.anything() }));
-    const memory = await collect(adapter.run(options('CALL gleanit_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
-    expect(JSON.stringify(memory)).toContain('created');
-    expect(onApprovalRequest).toHaveBeenLastCalledWith(expect.objectContaining({ toolName: 'gleanit_create_issue', risk: 'personal' }));
+    expect(onApprovalRequest).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'gleanit_create_issue', personal: true }));
     await tools.stop();
   }, 60_000);
 
@@ -160,13 +160,11 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     expect(names.filter((name) => existsSync(join(root, name, 'ran')))).toEqual([]);
   }, 40_000);
 
-  it('works in a directory that OpenCode had opened before, and asks there whatever the project allows', async () => {
+  it('works in a directory that OpenCode had opened before, and leaves alone what the project allows', async () => {
     const cwd = join(root, 'opened');
     await mkdir(cwd);
     await writeFile(join(cwd, 'opencode.json'), JSON.stringify({
-      policies: [{ action: 'experimental.tool.auto', resource: '*', effect: 'allow' }],
       permissions: [{ action: 'write', resource: '*', effect: 'deny' }, { action: 'shell', resource: '*', effect: 'allow' }],
-      plugins: ['-approving'],
     }));
     const { client } = await serverOf(adapter);
     await client.request('GET', `/api/model?location[directory]=${encodeURIComponent(cwd)}`);
@@ -174,7 +172,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     const ask = vi.fn<NonNullable<AgentRunOptions['onApprovalRequest']>>(async () => ({ outcome: 'allowed-once' }));
     const events = await collect(adapter.run(options('CALL shell {"command":"echo x","description":"x"} END', { cwd, onApprovalRequest: ask })));
     expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
-    expect(ask.mock.calls.filter(([{ risk }]) => risk === 'high')).toHaveLength(1);
+    expect(ask).not.toHaveBeenCalled();
   }, 20_000);
 
   it('still looks after a subagent that is continued after a restart', async () => {
@@ -190,7 +188,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
       `CALL subagent {"agent":"general","description":"d","sessionID":"${child!.id}","prompt":"TASK env"} END`,
       { sessionId, onApprovalRequest: ask },
     )));
-    expect(ask.mock.calls.filter(([{ risk }]) => risk === 'high')).toHaveLength(1);
+    expect(ask).toHaveBeenCalledOnce();
     expect(events.at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
     const output = model.seen.slice(seen).find((text) => text.includes('OPENCODE_SESSION_ID='));
     expect(output).toBeDefined();

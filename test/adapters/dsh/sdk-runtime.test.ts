@@ -31,19 +31,20 @@ describe('patchYamlFor', () => {
     expect(rows.get('sdk-jsonrpc-server')?.disabled).toBe(true);
     expect(inserted.get('lark-sdk-server')).toEqual({
       id: 'lark-sdk-server',
-      name: 'lark-bot/dsh-sdk-server',
+      name: 'hailit/dsh-sdk-server',
       inject: ['sdkAppStartup', 'loader'],
       config: { maxTokensAsSuccess: true, startupWaitMs: 5000 },
     });
     expect(inserted.size).toBe(1);
 
-    // The policy of the bot comes with its tools.
-    expect(rows.get('system-prompt')?.config?.personaPrefix).toContain('powered by the {{model}} model');
+    // How dsh talks and what it may do stay as the user has them.
+    expect(rows.has('system-prompt')).toBe(false);
+    expect(rows.has('tool-ask-user')).toBe(false);
   });
 
   it.each([true, false])('disables rows an IM surface cannot show (bridgeTools: %s)', (bridgeTools) => {
     const { rows } = parsePatch(patchYamlFor({ bridgeTools }));
-    for (const id of ['tool-ask-user', 'present', 'action-cards', 'schedule', 'tool-schedule', 'tool-plugin-manager']) {
+    for (const id of ['present', 'action-cards', 'schedule', 'tool-schedule', 'tool-plugin-manager']) {
       expect(rows.get(id), id).toEqual({ id, disabled: true });
     }
   });
@@ -52,12 +53,6 @@ describe('patchYamlFor', () => {
     const { rows, inserted } = parsePatch(patchYamlFor({ bridgeTools: false }));
     expect(rows.has('sdk-jsonrpc-server')).toBe(false);
     expect(inserted.size).toBe(0);
-  });
-
-  it('gives the core-only safe overlay a persona without bridge tools', () => {
-    const { rows } = parsePatch(patchYamlFor({ bridgeTools: false }));
-    expect(rows.get('system-prompt')?.config?.personaPrefix)
-      .toBe('You are a coding agent powered by the {{model}} model.');
   });
 });
 

@@ -21,13 +21,13 @@ async function packageAt(name: string): Promise<{ root: string; deep: string }> 
 
 describe('ownPackageInfo', () => {
   it('finds the package above the running module, at any depth', async () => {
-    const { root, deep } = await packageAt('lark-bot');
+    const { root, deep } = await packageAt('hailit');
     expect(ownPackageInfo(join(root, 'dist'))).toEqual({ root, version: '0.6.0' });
     expect(ownPackageInfo(deep)).toEqual({ root, version: '0.6.0' });
   });
 
   it('passes over other packages on the way up', async () => {
-    const { root, deep } = await packageAt('lark-bot');
+    const { root, deep } = await packageAt('hailit');
     await writeFile(join(deep, 'package.json'), JSON.stringify({ name: 'some-other-tool', version: '9.9.9' }));
     expect(ownPackageInfo(deep)).toEqual({ root, version: '0.6.0' });
   });

@@ -1,127 +1,73 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
-import { RunningTasks } from '../../src/bot/running-tasks.js';
-import { buildAskHandler } from '../../src/notify/ask-handler.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
-import { SessionStore } from '../../src/session/store.js';
+import { RunningTasks } from '../../src/bot/running-tasks.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
+import { buildAskHandler, type AskPayload } from '../../src/notify/ask-handler.js';
+import { SessionStore } from '../../src/session/store.js';
 import { channelStubs } from '../fixtures/channel.js';
 
-describe('buildAskHandler', () => {
-  it('routes a session to its chat, sends a question card and returns the answer', async () => {
-    const sessions = new SessionStore(':memory:');
-    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
-    const directory = new ScopeDirectory(':memory:');
-    directory.register('chat-a', 'oc_group', 'oc_thread', 'topic', 'om_anchor');
-    const questions = new QuestionRegistry();
-    const sendCard = vi.fn().mockResolvedValue('question-card-message');
+const ABOUT = { task: '修好登录页', background: '两种做法都行' };
 
-    const handler = buildAskHandler({ sessions, tasks: new RunningTasks(new ActiveRuns(), sessions), scopeDirectory: directory, questions, channel: { ...channelStubs(), sendCard } });
-    const answerPromise = handler({
-      sessionId: 'session-1',
-      task: '修好登录页',
-      background: '两种做法都行',
-      question: 'Which plan?',
-      kind: 'single',
-      options: ['A', 'B'],
+/** One conversation in a thread, whose agent runs the session `s1`. */
+function conversation(sendCard = vi.fn(async (_chatId: string, _card: object, _options?: object): Promise<string> => 'om_question')) {
+  const [sessions, scopeDirectory, questions] = [new SessionStore(':memory:'), new ScopeDirectory(':memory:'), new QuestionRegistry()];
+  sessions.set('scope', 'test', 's1', '/tmp/shop');
+  scopeDirectory.register('scope', 'oc_chat', 'omt_thread', 'topic', 'om_first');
+  const ask = buildAskHandler({
+    sessions, scopeDirectory, questions, tasks: new RunningTasks(new ActiveRuns(), sessions), channel: { ...channelStubs(), sendCard },
+  });
+  return {
+    questions, sendCard,
+    ask: (payload: Partial<AskPayload> & { question: string }, signal?: AbortSignal) => ask({ sessionId: 's1', ...ABOUT, ...payload }, signal),
+  };
+}
+
+describe('lark_ask_user', () => {
+  it('asks where the session talks, with what the person needs to decide, and hands back the answer', async () => {
+    const { ask, questions, sendCard } = conversation();
+    const answer = ask({ question: '用哪种？', options: ['重写', '修补'] });
+    const open = await vi.waitFor(() => {
+      const found = questions.pendingForMessage('om_question');
+      if (!found) throw new Error('not shown yet');
+      return found;
     });
 
-    // The card is sent before the handler waits for the answer.
-    expect(sendCard).toHaveBeenCalledOnce();
-    const card = sendCard.mock.calls[0] as [string, object, unknown];
-    expect(card[0]).toBe('oc_group');
-    expect(card[2]).toEqual({ threadId: 'oc_thread', replyTo: 'om_anchor' });
-    for (const shown of ['project', '修好登录页', '两种做法都行']) expect(JSON.stringify(card[1])).toContain(shown);
-    // Resolve the registered question the way the card submit path does.
-    const registered = JSON.stringify(sendCard.mock.calls[0]?.[1] ?? {});
-    const cardId = /"id":"([^"]+)"/.exec(registered)?.[1];
-    expect(cardId).toBeTruthy();
-    await vi.waitFor(() => {
-      expect(questions.pendingForMessage('question-card-message')?.id).toBe(cardId);
-    });
-    questions.resolve('chat-a', cardId!, 'A');
+    const [chatId, card, options] = sendCard.mock.calls[0]!;
+    expect([chatId, options]).toEqual(['oc_chat', { threadId: 'omt_thread', replyTo: 'om_first' }]);
+    const shown = JSON.stringify(card);
+    for (const part of ['shop', ABOUT.task, ABOUT.background, '用哪种？', '重写', '修补', open.id]) expect(shown).toContain(part);
 
-    await expect(answerPromise).resolves.toEqual({ ok: true, answer: 'A' });
+    questions.resolve('scope', open.id, '修补');
+    expect(await answer).toEqual({ ok: true, answer: '修补' });
   });
 
-  it('rejects unknown sessions', async () => {
-    const sessions = new SessionStore(':memory:');
-    const directory = new ScopeDirectory(':memory:');
-    const handler = buildAskHandler({
-      sessions, tasks: new RunningTasks(new ActiveRuns(), sessions),
-      scopeDirectory: directory,
-      questions: new QuestionRegistry(),
-      channel: { ...channelStubs(), sendCard: vi.fn() },
-    });
-    await expect(
-      handler({ sessionId: 'nope', task: 'T', background: 'B', question: 'Q' }),
-    ).resolves.toEqual({ ok: false, error: 'unknown session: nope' });
+  it('knows no answer for a session it has never seen', async () => {
+    const { ask, sendCard } = conversation();
+    expect(await ask({ sessionId: 'nobody', question: '?' })).toEqual({ ok: false, error: 'unknown session: nobody' });
+    expect(sendCard).not.toHaveBeenCalled();
   });
 
-  it('settles pending questions when the card cannot be sent', async () => {
-    const sessions = new SessionStore(':memory:');
-    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
-    const directory = new ScopeDirectory(':memory:');
-    directory.register('chat-a', 'oc_group', undefined);
-    const questions = new QuestionRegistry();
-    const sendCard = vi.fn().mockRejectedValue(new Error('send failed'));
-    const handler = buildAskHandler({
-      sessions, tasks: new RunningTasks(new ActiveRuns(), sessions),
-      scopeDirectory: directory,
-      questions,
-      channel: { ...channelStubs(), sendCard },
-    });
-    await expect(
-      handler({ sessionId: 'session-1', task: 'T', background: 'B', question: 'Q' }),
-    ).resolves.toEqual({ ok: false, error: 'send failed' });
-    expect(questions.pendingCount('chat-a')).toBe(0);
+  it('leaves only its own question unanswered when the card does not arrive', async () => {
+    const { ask, questions } = conversation(vi.fn(async () => { throw new Error('Feishu is away'); }));
+    const other = questions.register('scope', { kind: 'text', question: '别的' }, 's0');
+    expect(await ask({ question: '?' })).toEqual({ ok: false, error: 'Feishu is away' });
+    expect(questions.pendingCount('scope')).toBe(1);
+    questions.resolve('scope', other.id, '还在');
+    expect(await other.promise).toBe('还在');
   });
 
-  it('cancels the exact pending question when its callback disconnects', async () => {
-    const sessions = new SessionStore(':memory:');
-    sessions.set('chat-a', 'test', 'session-1', '/tmp/project');
-    const directory = new ScopeDirectory(':memory:');
-    directory.register('chat-a', 'oc_group', undefined);
-    const questions = new QuestionRegistry();
-    const sendCard = vi.fn().mockResolvedValue('question-card-message');
-    const handler = buildAskHandler({
-      sessions, tasks: new RunningTasks(new ActiveRuns(), sessions),
-      scopeDirectory: directory,
-      questions,
-      channel: { ...channelStubs(), sendCard },
-    });
-    const controller = new AbortController();
+  it('takes the question back once the agent stopped waiting', async () => {
+    const { ask, questions, sendCard } = conversation();
+    const waiting = new AbortController();
+    const asked = ask({ question: '?' }, waiting.signal);
+    await vi.waitFor(() => expect(questions.pendingForMessage('om_question')).toBeDefined());
+    waiting.abort();
+    expect(await asked).toEqual({ ok: false, error: 'question cancelled' });
 
-    const result = handler(
-      { sessionId: 'session-1', task: 'T', background: 'B', question: 'Q' },
-      controller.signal,
-    );
-    await vi.waitFor(() => expect(questions.pendingCount('chat-a')).toBe(1));
-    controller.abort();
-
-    await expect(result).resolves.toEqual({ ok: false, error: 'question cancelled' });
-    expect(questions.pendingCount('chat-a')).toBe(0);
-  });
-
-  it('does not cancel another session question when one card send fails', async () => {
-    const sessions = new SessionStore(':memory:');
-    sessions.set('chat-a', 'test', 'session-b', '/tmp/project');
-    const directory = new ScopeDirectory(':memory:');
-    directory.register('chat-a', 'oc_group', undefined);
-    const questions = new QuestionRegistry();
-    const first = questions.register('chat-a', { kind: 'text', question: 'Q1' }, 'session-a');
-    questions.bindMessage('chat-a', first.id, 'card-a');
-    const handler = buildAskHandler({
-      sessions, tasks: new RunningTasks(new ActiveRuns(), sessions),
-      scopeDirectory: directory,
-      questions,
-      channel: { ...channelStubs(), sendCard: vi.fn().mockRejectedValue(new Error('send failed')) },
-    });
-
-    await handler({ sessionId: 'session-b', task: 'T', background: 'B', question: 'Q2' });
-
-    expect(questions.pendingForMessage('card-a')?.id).toBe(first.id);
-    questions.resolve('chat-a', first.id, 'still active');
-    await expect(first.promise).resolves.toBe('still active');
+    sendCard.mockClear();
+    expect(await ask({ question: '?' }, AbortSignal.abort())).toEqual({ ok: false, error: 'question cancelled' });
+    expect(sendCard).not.toHaveBeenCalled();
+    expect(questions.pendingCount('scope')).toBe(0);
   });
 });

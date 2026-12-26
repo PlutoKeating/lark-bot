@@ -11,9 +11,18 @@ import { ActiveRuns, type ActiveRunHandle } from '../../bot/active-runs.js';
 import { RunningTasks, taskOf } from '../../bot/running-tasks.js';
 import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
+import { chatLink } from '../../workspace/project-groups.js';
+import { JellitLink } from '../../jellit/link.js';
+import { handedTaskText, renderHandedTaskCard } from '../../card/jellit-card.js';
+import { settleCard } from '../../card/settled-card.js';
+import { toolGlance } from '../../card/tool-text.js';
 import { DensityStore } from '../../bot/density-store.js';
+import { ScopeSettings } from '../../bot/scope-settings.js';
+import { PermissionNotice } from '../../bot/permission-notice.js';
+import { GroupConsent } from '../../bot/group-consent.js';
+import { StepNudgeStore } from '../../bot/step-nudge-store.js';
+import { StepNudges } from '../../notify/step-nudges.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
-import { PlanApprovalRegistry } from '../../bot/plan-approvals.js';
 import { QuestionRegistry } from '../../bot/questions.js';
 import { RetentionStore } from '../../bot/retention-store.js';
 import { RoleStore } from '../../bot/role-store.js';
@@ -26,9 +35,8 @@ import {
   type NotificationPreference,
 } from '../../bot/notification-preference-store.js';
 import { ReplyPolicyStore } from '../../bot/reply-policy-store.js';
-import { ExecutionModeStore } from '../../bot/execution-mode-store.js';
 import { defaultLanguagePolicy, LanguagePolicyStore } from '../../bot/language-policy-store.js';
-import { startChannel, type BridgeChannel, type QueuedMessage } from '../../bridge/channel.js';
+import { durableMessageFor, startChannel, type BridgeChannel, type QueuedMessage } from '../../bridge/channel.js';
 import { adaptLarkChannel } from '../../bridge/lark-channel.js';
 import { presentFollowUp, runAgentBatch, runNativeCommand, type RunFlowInput } from '../../bridge/run-flow.js';
 import { ChatBubbles } from '../../bridge/chat-bubbles.js';
@@ -39,12 +47,12 @@ import { memberOwnerForScope } from '../../bridge/scope-isolation.js';
 import type { StreamingChannel } from '../../bridge/types.js';
 import { AGENT_GUIDANCE } from '../../notify/agent-guidance.js';
 import { ToolServer } from '../../notify/tool-server.js';
-import { bridgeTools, resolveNotifyDestination, type ToolHandlers } from '../../notify/tools.js';
+import { bridgeTools, destinationOf, type ToolHandlers } from '../../notify/tools.js';
 import { buildAskHandler } from '../../notify/ask-handler.js';
-import { buildPlanHandler } from '../../notify/plan-handler.js';
 import { buildFileHandler } from '../../notify/file-handler.js';
 import { NotificationDispatcher } from '../../notify/notification-dispatcher.js';
 import { NotificationChannelStore, OutboundSinkRegistry } from '../../notify/sinks/index.js';
+import { prepareTurn, turnBatch } from '../../bridge/turn-batch.js';
 import { ReplyDispatcher } from '../../bridge/reply-dispatcher.js';
 import type { StartOptions } from '../../cli.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
@@ -53,7 +61,7 @@ import { loadRuntimeEnv } from '../../config/env.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { routeText } from '../../agents/models.js';
 import { log } from '../../core/logger.js';
-import { onboardPersonalAgent } from '../../onboard/registration.js';
+import { onboardPersonalAgent, type RegistrationDeps } from '../../onboard/registration.js';
 import { prepareAttachments } from '../../media/attachments.js';
 import { SessionStore } from '../../session/store.js';
 import { archiveScopeSlug, SessionArchive } from '../../session/archive.js';
@@ -121,6 +129,8 @@ export interface EnsureProfileOptions {
   env: RuntimeEnv;
   profileName: string;
   allowOnboarding: boolean;
+  /** How the code to scan is shown; in the terminal without it. */
+  onboarding?: RegistrationDeps;
 }
 
 export async function ensureBotProfile(
@@ -143,11 +153,11 @@ export async function ensureBotProfile(
   if (store.getProfile(profileName)) return true;
 
   if (!options.allowOnboarding) {
-    throw new Error('还没有飞书 / Lark 应用。请先运行 npx lark-bot@latest setup。');
+    throw new Error('还没有飞书 / Lark 应用。请先运行 npx hailit@latest setup。');
   }
 
   try {
-    const created = await onboardPersonalAgent();
+    const created = await onboardPersonalAgent(options.onboarding);
     const onboardingProfile: Parameters<ConfigStore['saveProfile']>[1] = {
       tenant: created.tenant,
       appId: created.appId,
@@ -211,6 +221,9 @@ export async function startBridgeEngine(
     activeProfile.workspaces.default ?? env.workspace ?? paths.profilePath(profileName, 'workspace');
   await mkdir(defaultWorkspace, { recursive: true });
 
+  const permissionNotice = new PermissionNotice(
+    paths.profilePath(profileName, 'permission-notice.json'), paths.profilePath(profileName, 'scopes.json'),
+  );
   const agentChoices = new AgentChoices(paths.profilePath(profileName, 'agents.json'));
   await agentChoices.load();
   const agents = new AgentHub(options.agents ?? AGENTS, agentChoices, (id) => ({
@@ -232,10 +245,12 @@ export async function startBridgeEngine(
     env.permissionDefault,
   );
   const notificationPreferences = new NotificationPreferenceStore(paths.notificationPreferencesFile(profileName));
+  const scopeSettings = new ScopeSettings(paths.profilePath(profileName, 'scope-settings.json'));
+  const stepNudgeStore = new StepNudgeStore(paths.stepNudgesFile(profileName));
+  const groupConsent = new GroupConsent(paths.profilePath(profileName, 'groups.json'));
   const notificationChannels = new NotificationChannelStore(paths.notificationChannelsFile(profileName));
   const notificationSinks = new OutboundSinkRegistry(notificationChannels);
   const replyPolicies = new ReplyPolicyStore(paths.replyPoliciesFile(profileName));
-  const executionModes = new ExecutionModeStore(paths.executionModesFile(profileName));
   const languagePolicies = new LanguagePolicyStore(
     paths.languagePoliciesFile(profileName),
     defaultLanguagePolicy(activeProfile.tenant),
@@ -273,9 +288,11 @@ export async function startBridgeEngine(
     isolationStore.load(),
     permissionPolicies.load(),
     notificationPreferences.load(),
+    stepNudgeStore.load(),
+    groupConsent.load(),
+    scopeSettings.load(),
     notificationChannels.load(),
     replyPolicies.load(),
-    executionModes.load(),
     languagePolicies.load(),
   ]);
   process.env.LARK_BOT_REPLY_LANG = languagePolicies.get().plain;
@@ -285,20 +302,18 @@ export async function startBridgeEngine(
   const jobRecovery = await prepareDurableJobRecovery(jobs);
 
   const activeRuns = new ActiveRuns();
-  const runPolicies = new RunPolicyStore();
-  const concurrencyStore = new ConcurrencyStore();
-  const retentionStore = new RetentionStore();
+  const runPolicies = new RunPolicyStore(scopeSettings.values('runTimeoutMs'));
+  const concurrencyStore = new ConcurrencyStore(scopeSettings.values('concurrency'));
+  const retentionStore = new RetentionStore(scopeSettings.values('retention'));
   const approvals = new ApprovalRegistry();
   const questions = new QuestionRegistry();
-  const plans = new PlanApprovalRegistry(env.planGate);
   const permissions = new PermissionControl({
     store: permissionPolicies,
     activeRuns,
     approvals,
-    plans,
     agents,
   });
-  const densityStore = new DensityStore();
+  const densityStore = new DensityStore(scopeSettings.values('density'));
   const chatBubbles = new ChatBubbles();
   const secretRequests = new SecretRequestRegistry({
     configured: () => Boolean(configStore.getProfile(profileName)?.accounts.appSecret),
@@ -317,6 +332,12 @@ export async function startBridgeEngine(
     return streaming;
   };
   let larkChannel: LarkChannel | undefined;
+  const stepNudges = new StepNudges({
+    request: (options) => larkChannel!.rawClient.request(options),
+    wanted: stepNudgeStore,
+    locale: () => languagePolicies.get().plain === 'en' ? 'en_us' : 'zh_cn',
+    linkTo: (chatId) => chatLink(activeProfile.tenant, chatId),
+  });
   let commandContextFor: BridgeChannel['commandContextFor'] = () => undefined;
   const notificationDispatcher = new NotificationDispatcher({
     preferences: notificationPreferences,
@@ -342,7 +363,7 @@ export async function startBridgeEngine(
     return speakers.find((speaker) => !accessManager.isAdmin(speaker)) ?? speakers[0];
   };
   const toolHandlers: ToolHandlers = {
-    resolve: (target) => resolveNotifyDestination(target, scopeDirectory, sessions),
+    resolve: (target) => destinationOf(target, scopeDirectory, sessions),
     send: async (destination, payload) => {
       await liveChannel().sendMarkdown(destination.chatId, payload.text, {
         ...(destination.threadId ? { threadId: destination.threadId } : {}),
@@ -358,18 +379,6 @@ export async function startBridgeEngine(
         sendCard: async (chatId, card, options) => {
           return liveChannel().sendCard(chatId, card, options);
         },
-        updateCard: async (messageId, card) => liveChannel().updateCard(messageId, card),
-      },
-    }),
-    plan: buildPlanHandler({
-      sessions,
-      tasks,
-      scopeDirectory,
-      plans,
-      permissionPolicies,
-      channel: {
-        sendCard: async (chatId, card, options) => liveChannel().sendCard(chatId, card, options),
-        sendMarkdown: async (chatId, markdown, options) => liveChannel().sendMarkdown(chatId, markdown, options),
         updateCard: async (messageId, card) => liveChannel().updateCard(messageId, card),
       },
     }),
@@ -527,8 +536,8 @@ export async function startBridgeEngine(
       onApprovalWaiting: (approvalScope, toolName, task) =>
         notificationDispatcher.scheduleApprovalReminder(approvalScope, toolName, task),
       questions,
-      plans,
       densityStore,
+      stepNudges,
       channel: streaming,
       chatBubbles,
       defaultWorkspace,
@@ -544,21 +553,33 @@ export async function startBridgeEngine(
       ...(activeProfile.preferences.stopGraceMs === undefined
         ? {}
         : { stopGraceMs: activeProfile.preferences.stopGraceMs }),
-      executionMode: executionModes.get(scope),
-      channelContext: {
-        channel: 'lark-bot',
-        tenant: activeProfile.tenant,
-        chatType: chatMode as 'p2p' | 'group' | 'topic',
-        scope,
-        bridgeProfile: profileName,
-        adapter: agent.id,
-        tools: tools.map(({ name }) => `lark_${name}`),
-        language: languagePolicies.get(),
-      },
+      chatType: chatMode as 'p2p' | 'group' | 'topic',
+      answerLanguage: languagePolicies.get().agent,
     };
   };
 
-  const pending = new PendingQueue<QueuedMessage>(
+  const jellit: JellitLink = new JellitLink({
+    file: paths.profilePath(profileName, 'jellit.json'),
+    ask: (task, { chatId, scope }) => liveChannel().sendCard(chatId, renderHandedTaskCard(task, {
+      scope, agent: agents.forScope(scope).name, cwd: workspaces.cwdFor(scope) ?? defaultWorkspace, from: jellit.paired!.name,
+    })),
+    settle: async (task) => { await settleCard(liveChannel(), task.messageId, handedTaskText(task)); },
+    begin: async (task, { person, chatId, scope }) => {
+      const message: QueuedMessage = {
+        messageId: task.messageId!, chatId, chatType: 'p2p', chatMode: 'p2p', senderId: person, senderType: 'user',
+        content: `${task.title}\n\n${task.what}`, rawContentType: 'text', resources: [], mentions: [], mentionAll: false, mentionedBot: true,
+        createTime: Date.now(), workspaceCwd: workspaces.cwdFor(scope) ?? defaultWorkspace, handedOver: true,
+      };
+      await jobs.enqueue(durableMessageFor(message, scope));
+      pending.push(scope, message);
+    },
+    stop: async (runId, { scope }) => { await activeRuns.interruptRun(scope, runId); },
+    onUnpaired: async ({ chatId }) => {
+      await liveChannel().sendMarkdown(chatId, bilingualMarkdown('JellIt 那边断开了，不会再有事交过来。', 'JellIt has disconnected and will hand over nothing more.'));
+    },
+  });
+
+  const pending: PendingQueue<QueuedMessage> = new PendingQueue<QueuedMessage>(
     DEBOUNCE_MS,
     async (scope, batch) => {
       if (!streaming) return;
@@ -571,14 +592,9 @@ export async function startBridgeEngine(
       let run: ActiveRunHandle | undefined;
       const task = steering.prepareTask(scope, first.workspaceCwd);
       try {
-        // Merge only messages captured for the same workspace. Messages for a
-        // different project keep their immutable snapshot and return to the
-        // queue for the next run instead of being dropped or cross-routed.
-        const selected = batch.filter((message) => message.workspaceCwd === first.workspaceCwd);
+        const { selected, deferred } = turnBatch([first, ...batch.slice(1)], (messageId) => jellit.handed(messageId));
         ledgerMessageIds = selected.map((message) => message.messageId);
-        for (const deferred of batch) {
-          if (deferred.workspaceCwd !== first.workspaceCwd) pending.push(scope, deferred);
-        }
+        for (const message of deferred) pending.push(scope, message);
         await activeRuns.whenBelow(scope, concurrencyStore.get(scope) ?? defaultScopeConcurrency);
         ledgerClaimed = await claimJobDispatch({
           jobs,
@@ -588,8 +604,14 @@ export async function startBridgeEngine(
           channel: streaming,
         });
         if (!ledgerClaimed) return;
-        for (const message of selected) void reactions.set(message.messageId, 'Typing');
-        const prepared = await Promise.all(selected.map(prepareMessage));
+        const prepared = await prepareTurn(selected, (message) => {
+          void reactions.set(message.messageId, 'Typing');
+          return prepareMessage(message);
+        }, () => jellit.calledOff(first.messageId));
+        if (prepared === undefined) {
+          ledgerState = 'interrupted';
+          return;
+        }
         const speakers = new Set(selected.map(({ senderId }) => senderId ?? ''));
         const collaborationPeers = await fleet.peersFor(profileName);
         const worker = await resolveAgent(scope, first);
@@ -602,9 +624,15 @@ export async function startBridgeEngine(
           ...worker,
           speakers,
           handedOver: selected.every((message) => message.handedOver === true),
+          // JellIt has been told how it ended and would have to hand it over again.
+          ...(jellit.handed(first.messageId) ? {} : { retryIds: ledgerMessageIds }),
           onStarted: (started) => {
             run = started;
             task.started();
+            void jellit.started(first.messageId, started).catch((error: unknown) => log.fail('jellit', error, { step: 'stop' }));
+          },
+          onEvent: (event) => {
+            jellit.step(first.messageId, event, (name, input) => toolGlance(name, input, languagePolicies.get().plain === 'en' ? 'en_us' : 'zh_cn'));
           },
           onCheckpoint: (checkpoint) => {
             if (checkpoint.nativeSessionId) {
@@ -642,6 +670,7 @@ export async function startBridgeEngine(
         );
       } finally {
         task.ended();
+        await jellit.ended(first.messageId, ledgerState, ledgerError ?? run?.lastSaid?.());
         for (const messageId of ledgerMessageIds) void reactions.clear(messageId);
         if (ledgerClaimed) {
           await persistJobTerminalAndNotify({
@@ -728,12 +757,12 @@ export async function startBridgeEngine(
       ? { defaultNotificationPreference: { ...defaultNotificationPreference, events: [...defaultNotificationPreference.events] } }
       : {}),
     replyPolicies,
-    executionModes,
     languagePolicies,
     questions,
-    plans,
     secretRequests,
     densityStore,
+    stepNudgeStore,
+    groupConsent,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
     resolveDefaultModel: defaultModelFor,
     accessManager,
@@ -747,6 +776,7 @@ export async function startBridgeEngine(
     handoffGuard,
     channelUpdates,
     restarts,
+    jellit,
     pauseGoals: (scopes) => agents.pauseGoals((sessionId) => scopes.includes(sessions.scopeForSession(sessionId) ?? '')),
     nativeCommand: async (target, line, { create }) => {
       const worker = await resolveAgent(target.scope, target);
@@ -844,6 +874,11 @@ export async function startBridgeEngine(
       .catch((error: unknown) => { log.warn('access', 'app-owner-unknown', { error }); });
     if (owner) await accessManager.addAdmin(owner);
   }
+  const [owner] = accessManager.snapshot().admins;
+  if (owner) {
+    await permissionNotice.tell((text) => liveChannel().sendMarkdown(owner, text))
+      .catch((error: unknown) => { log.warn('access', 'permission-notice-failed', { error }); });
+  }
   // The first card that lists models should not have to wait for the agent to start.
   void agents.check()
     .then((found) => found.some(({ agent, ok }) => ok && agent === agents.default()) ? agents.default().catalog.listing() : undefined)
@@ -869,6 +904,10 @@ export async function startBridgeEngine(
     });
   }
   await recoverDurableJobs(jobRecovery, jobs, pending, streaming, sessions);
+  await jellit.start((messageId) => {
+    const state = jobs.stateOf(messageId);
+    return state === 'completed' ? 'done' : state === 'queued' || state === 'running' ? undefined : state === 'interrupted' ? 'stopped' : 'failed';
+  });
   const heartbeat = startHeartbeat(
     paths.profilePath(profileName, 'guardian', 'heartbeat.json'),
     process.pid,
@@ -881,12 +920,12 @@ export async function startBridgeEngine(
       state.route.chatId,
       state.status === 'succeeded'
         ? bilingualMarkdown(
-            `✅ lark-bot 已更新到 \`${state.targetVersion}\`。`,
-            `✅ lark-bot was updated to \`${state.targetVersion}\`.`,
+            `✅ HailIt 已更新到 \`${state.targetVersion}\`。`,
+            `✅ HailIt was updated to \`${state.targetVersion}\`.`,
           )
         : bilingualMarkdown(
-            `⚠️ lark-bot 没能更新到 \`${state.targetVersion}\`。${hint.zh}`,
-            `⚠️ lark-bot could not be updated to \`${state.targetVersion}\`. ${hint.en}`,
+            `⚠️ HailIt 没能更新到 \`${state.targetVersion}\`。${hint.zh}`,
+            `⚠️ HailIt could not be updated to \`${state.targetVersion}\`. ${hint.en}`,
           ),
       {
         ...(state.route.messageId ? { replyTo: state.route.messageId } : {}),
@@ -960,6 +999,7 @@ export async function startBridgeEngine(
       heartbeat.stop();
       clearInterval(updateResultTimer);
       updateNotifier.stop();
+      jellit.stop();
       await toolServer.stop();
       await bridge.disconnect();
       await agents.dispose();
@@ -972,7 +1012,6 @@ export async function startBridgeEngine(
         permissionPolicies.flush(),
         notificationPreferences.flush(),
         replyPolicies.flush(),
-        executionModes.flush(),
         jobs.flush(),
       ]);
     },
@@ -1002,7 +1041,7 @@ export async function runBot(options: StartOptions & { envFile?: string }): Prom
     profileName,
     allowOnboarding: process.stdout.isTTY === true,
   });
-  process.stdout.write(`lark-bot 已启动，profile=${profileName}\n`);
+  process.stdout.write(`HailIt 已启动，profile=${profileName}\n`);
   await waitForShutdown();
   await engine.stop();
   // A service manager waits for this process, and the command that restarts the service may be its child.

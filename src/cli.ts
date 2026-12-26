@@ -1,6 +1,9 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, Option } from 'commander';
+import { runExport, runImport } from './cli/commands/transfer.js';
+import { runOpen } from './cli/commands/open.js';
+import { runLeave } from './cli/commands/leave.js';
 import { runDoctor } from './cli/commands/doctor.js';
 import { runBot } from './cli/commands/run.js';
 import { runSetup } from './cli/commands/setup.js';
@@ -13,6 +16,7 @@ import {
   uninstallGuardianCommand,
 } from './cli/commands/guardian.js';
 import { runSupervise } from './cli/commands/supervise.js';
+import { beforeLogin, holdUntilLogin } from './service/before-login.js';
 import { runGuardianUpdateWorker } from './guardian/update-handoff.js';
 import { ownPackageInfo } from './platform/own-package.js';
 import { runBotCommand, type BotCommandOptions } from './cli/commands/bot.js';
@@ -39,7 +43,7 @@ export function buildProgram(): Command {
   const { version } = ownPackageInfo();
 
   program
-    .name('lark-bot')
+    .name('hailit')
     .description('Turn Feishu / Lark into the interface of every agent')
     .version(version, '-v, --version');
 
@@ -192,6 +196,50 @@ export function buildProgram(): Command {
     .action(async (name: string) => runBotCommand('remove', { name }));
 
   program
+    .command('open')
+    .description('Open the page where everything about this computer is set up')
+    .option('--no-browser', 'print the address instead')
+    .action(async (opts: { browser: boolean }) => {
+      await runOpen(opts);
+    });
+  program
+    .command('leave')
+    .description('Stop and remove the background services from this computer; conversations and settings stay')
+    .option('--packaged', 'only what the installer set up; used when it is removed')
+    .action(async (opts: { packaged?: boolean }) => {
+      await runLeave(opts);
+    });
+  program
+    .command('export [file]')
+    .description('Take everything along: all bots, sessions and settings in one file')
+    .action(async (file?: string) => {
+      await runExport(file);
+    });
+  program
+    .command('import <file>')
+    .description('Go on here with what was exported elsewhere')
+    .option('--replace', 'replace the bots, sessions and settings of this computer')
+    .action(async (file: string, opts: { replace?: boolean }) => {
+      await runImport(file, opts);
+    });
+
+  const early = program
+    .command('before-login')
+    .description('Whether the bots come up with the computer, before anyone signs in');
+  early.command('on').description('Come up with the computer').action(async () => {
+    await beforeLogin().enable();
+  });
+  early.command('off').description('Come up when the user signs in').action(async () => {
+    await beforeLogin().disable();
+  });
+  early.command('status').description('Show the current choice').action(async () => {
+    process.stdout.write(await beforeLogin().enabled() ? '开机就运行，不用先登录\n' : '登录电脑后运行\n');
+  });
+  early.command('run', { hidden: true }).action(async () => {
+    await holdUntilLogin();
+  });
+
+  program
     .command('guardian-update-worker', { hidden: true })
     .description('Complete an approved in-chat update outside the process of the bot')
     .requiredOption('--state-file <path>', 'durable guardian update state')
@@ -231,12 +279,9 @@ export function isDirectInvocation(
   entry: string | undefined = process.argv[1],
   metaUrl: string = import.meta.url,
 ): boolean {
-  if (!entry) return false;
-  try {
-    return realpathSync(entry) === realpathSync(fileURLToPath(metaUrl));
-  } catch {
-    return false;
-  }
+  if (!entry || !existsSync(entry)) return false;
+  const [started, own] = [entry, fileURLToPath(metaUrl)].map((path) => realpathSync(path));
+  return started === own;
 }
 
 if (isDirectInvocation()) {

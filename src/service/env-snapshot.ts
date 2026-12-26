@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { delimiter } from 'node:path';
 import { writeFileAtomic } from '../platform/atomic-write.js';
 import { sanitizeServicePath } from '../platform/path.js';
 import { runCommand } from './command.js';
@@ -26,7 +28,11 @@ export function snapshotServiceEnv(
   // the Feishu connection must not depend on it.
   const proxy = source.HTTPS_PROXY || source.https_proxy || source.HTTP_PROXY || source.http_proxy;
   if (proxy && !source.LARK_BOT_UPGRADE_PROXY) env.LARK_BOT_UPGRADE_PROXY = proxy;
-  if (env.PATH) env.PATH = sanitizeServicePath(process.execPath, env.PATH);
+  if (env.PATH) {
+    // An update may start from a place with a short PATH; what the service could find before must stay findable.
+    const before = (inherited.PATH ?? '').split(delimiter).filter((entry) => existsSync(entry));
+    env.PATH = sanitizeServicePath(process.execPath, [env.PATH, ...before].join(delimiter));
+  }
   return env;
 }
 

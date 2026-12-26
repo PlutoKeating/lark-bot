@@ -1,0 +1,10 @@
+HailIt, https://github.com/PlutoKeating/lark-bot
+
+@LICENSE@
+
+The package also contains works of others under their own licenses:
+
+- Node.js: /opt/hailit/node/LICENSE
+- npm packages: the license in each directory below /opt/hailit/app/node_modules
+- parts of packages inside HailIt itself:
+  /opt/hailit/app/node_modules/hailit/THIRD_PARTY_NOTICES.md

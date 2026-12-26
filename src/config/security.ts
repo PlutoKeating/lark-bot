@@ -1,5 +1,5 @@
-import { lstatSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { realpathSync, lstatSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const REDACTED = '[redacted]';
 
@@ -30,46 +30,26 @@ export function redactEmails(text: string): string {
   );
 }
 
-function resolveReal(path: string): string | undefined {
-  let cursor = resolve(path);
-  const missingParts: string[] = [];
-
-  while (true) {
-    try {
-      return resolve(realpathSync(cursor), ...missingParts.reverse());
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
-
-      // A broken symlink also reports ENOENT from realpath. Fail closed instead
-      // of treating the symlink name as an ordinary missing path segment.
-      try {
-        lstatSync(cursor);
-        return undefined;
-      } catch (lstatError) {
-        if ((lstatError as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
-      }
-
-      const parent = dirname(cursor);
-      if (parent === cursor) return undefined;
-      missingParts.push(basename(cursor));
-      cursor = parent;
-    }
-  }
+/**
+ * Where a path really leads, also when its last parts do not exist yet. Throws
+ * when that cannot be known, for example behind a link to nowhere.
+ */
+function realLocation(path: string): string {
+  const parent = dirname(path);
+  // lstat sees a dangling link that realpath reports like a missing file.
+  if (parent === path || lstatSync(path, { throwIfNoEntry: false })) return realpathSync(path);
+  return join(realLocation(parent), basename(path));
 }
 
-/**
- * Path containment: `candidate` is inside (or equal to) `root`.
- * Uses realpath when the path exists so symlink escapes are rejected.
- */
+/** Whether `candidate` is `root` or lies below it once all links are followed. */
 export function isPathWithin(root: string, candidate: string): boolean {
-  const rootReal = resolveReal(root);
-  const candidateReal = resolveReal(candidate);
-  if (rootReal === undefined || candidateReal === undefined) return false;
-  const rel = relative(rootReal, candidateReal);
-  return (
-    rel === '' ||
-    (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
-  );
+  let way: string;
+  try {
+    way = relative(realLocation(resolve(root)), realLocation(resolve(candidate)));
+  } catch {
+    return false;
+  }
+  return !isAbsolute(way) && way.split(sep)[0] !== '..';
 }
 
 /**

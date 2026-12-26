@@ -131,6 +131,28 @@ export function buildScheduledTaskScript(
   ].join('\n');
 }
 
+/**
+ * Lets the tasks run from the start of the computer. `S4U` is Windows' way to run a program as its user without the
+ * password; only an administrator may set it, and the bot itself can still start and stop the task.
+ */
+export function beforeLoginScript(action: 'on' | 'off' | 'check', taskNames: readonly string[]): string {
+  const names = `$names = @(${taskNames.map(psQuote).join(', ')})`;
+  if (action === 'check') {
+    return `${names}\nforeach ($name in $names) { if ((Get-ScheduledTask -TaskName $name -ErrorAction Stop).Principal.LogonType -ne 'S4U') { exit 1 } }\nexit 0`;
+  }
+  return [
+    `$ErrorActionPreference = 'Stop'`,
+    names,
+    `foreach ($name in $names) {`,
+    `  $task = Get-ScheduledTask -TaskName $name`,
+    `  $user = $task.Principal.UserId`,
+    `  $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType ${action === 'on' ? 'S4U' : 'Interactive'} -RunLevel Limited`,
+    `  $triggers = @(New-ScheduledTaskTrigger -AtLogOn${action === 'on' ? '; New-ScheduledTaskTrigger -AtStartup' : ''})`,
+    `  Set-ScheduledTask -TaskName $name -Principal $principal -Trigger $triggers | Out-Null`,
+    `}`,
+  ].join('\n');
+}
+
 export function parseTaskStatusOutput(output: string): {
   installed: boolean;
   autostartEnabled: boolean;

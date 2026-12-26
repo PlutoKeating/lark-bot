@@ -1,4 +1,5 @@
 import type { OpenCodeAdapter } from '../../src/adapters/opencode/adapter.js';
+import type { ByAudience } from '../../src/adapters/kit/by-audience.js';
 import { openCode } from '../../src/adapters/opencode/index.js';
 import { useOpenCodeHome } from '../fixtures/opencode-home.js';
 import { describeAgentContract } from './agent-contract.js';
@@ -23,7 +24,7 @@ describeAgentContract('OpenCode', {
   bridgeTool: (name, args) => call(`lark_${name}`, args),
   credentials: /OPENCODE_(SERVER_)?PASSWORD|Bearer |LARK_BOT_/u,
   kill: async (adapter) => {
-    const { server } = await (adapter as OpenCodeAdapter)['connection']!;
+    const { server } = await ((adapter as ByAudience)['own'] as OpenCodeAdapter)['connection']!;
     await server.stop();
   },
 });

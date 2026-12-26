@@ -11,16 +11,22 @@ The bot can read and write files and run commands on your computer, so decide wh
 
 Send “menu” and pick Permissions under More. You can change this conversation or the global default. Only admins can do this. Changes apply immediately, including to a running task.
 
-| Permission | Running commands and changing files |
+What to ask about is up to the agent and the settings you made there. Here you choose how its questions are answered:
+
+| Permission | When the agent asks |
 | --- | --- |
-| Ask every time (default) | Sends an approval card and waits |
-| Allow automatically | Goes ahead |
-| Always deny | Does not do it |
-| Bypass all permissions | Goes ahead, with no limits at all |
+| As the agent is set (default) | Sends an approval card and waits |
+| Allow automatically | Says yes; the agent’s own file sandbox still applies |
+| Always deny | Says no; what it may do without asking goes on |
+| Bypass all permissions | It asks nothing and has no sandbox |
 
-Reading files and searching code never asks. What the agent’s own configuration forbids stays forbidden, except under “Bypass all permissions”.
+To be asked more or less often, change the settings of the agent itself. To be asked more, make editing files and running commands ask first.
 
-The agent follows the same setting when it changes the bot’s settings. Ask every time: it sends a card first. Auto-allow: it changes them directly, except permissions, the allowlist and notification channels, which still need your approval. Bypass: it never asks. Always deny: it can’t change anything. Settings reserved for admins still need an admin.
+::: warning If you come from an earlier version
+Up to 0.2, HailIt asked you before risky actions. From 0.4.0 on it follows the settings of the agent alone, and what the agent is set to do without asking, it does. After the update the bot tells its owner once, in private.
+:::
+
+The agent follows the same setting when it changes the bot’s settings. As the agent is set: it sends a card first. Auto-allow: it changes them directly, except permissions, the allowlist and notification channels, which still need your approval. Bypass: it never asks. Always deny: it can’t change anything. Settings reserved for admins still need an admin.
 
 The matching commands are `/permission ask`, `allow`, `deny` and `bypass`. Add `global` to change the global default. `/permission default` makes this conversation follow the global default again.
 
@@ -34,13 +40,14 @@ If you need it:
 
 - Turn it on for a single direct chat and leave the global default alone.
 - Run the bot in a virtual machine, a container or a separate computer.
-- Switch back to “Ask every time” when you are done.
+- Switch back to “As the agent is set” when you are done.
 
 ## What to check when approving
 
 An approval card shows the tool, its arguments and the reason.
 
 - “Allow” covers that one action.
+- “Allow, and don’t ask again this turn” lasts until the turn ends and includes its subtasks. Your next message starts a new turn.
 - After a rejection, the bot drops the action and finds another way that fits your request.
 - “Never ask again here” switches this conversation to “Bypass all permissions” and needs an admin.
 
@@ -61,12 +68,16 @@ The person who scans the QR code becomes an admin. Admins decide who else is all
 Changes take effect at once, without a restart.
 
 - The user list controls direct chats. After you scan, only you are on it, and the bot does not respond to direct messages from anyone else.
-- The group list controls groups. While it is empty, the bot works in any group it belongs to. Once you add a group, only listed groups work.
+- The group list controls groups. While it is empty, an admin is asked once about each group when it first wants something, and can allow that group, allow all groups or refuse. `/invite remove group <id>` takes it back. Until the admin answers, messages of the group wait; those that waited for more than a day are not carried out. Once you list a group, groups that are neither listed nor allowed stay out, and nobody is asked.
 - In an allowed group, every member can direct the bot, and in a project group without even mentioning it. Do not add it to a group you don’t trust, or people you don’t trust to a project group.
 
 `/notify list` shows the conversations and group IDs the bot knows.
 
 If you installed with an existing app and scanned nothing, the owner of that app in Feishu or Lark is the admin.
+
+## Can anyone else give it work
+
+Besides the people you allowed, only a JellIt you paired yourself can hand over tasks. An admin pairs it in a direct chat, and the person who did confirms every task again there; after 24 hours it lapses. `/jellit off` disconnects at any time.
 
 ## Where keys are stored
 
@@ -83,8 +94,6 @@ To replace the app secret, an admin sends `/secret set` and enters it in a passw
 ## Download only from official channels
 
 - Source code: [github.com/PlutoKeating/lark-bot](https://github.com/PlutoKeating/lark-bot)
-- npm package: [lark-bot](https://www.npmjs.com/package/lark-bot)
+- npm package: [hailit](https://www.npmjs.com/package/hailit)
 
-::: warning There is no .exe installer
-This project never offers an .exe or any “download and run” installer. If you come across one that uses this project’s name, do not run it.
-:::
+Installers come only from the [releases](https://github.com/PlutoKeating/lark-bot/releases) of that repository, each with its SHA-256 checksum. Do not run files offered elsewhere under this project’s name.

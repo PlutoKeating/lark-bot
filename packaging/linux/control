@@ -1,0 +1,11 @@
+Package: hailit
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Causally Inc. <PlutoKeating@users.noreply.github.com>
+Homepage: https://github.com/PlutoKeating/lark-bot
+Section: utils
+Priority: optional
+Depends: libc6, libstdc++6
+Recommends: xdg-utils
+Description: Command this computer from your phone
+ HailIt connects the coding agents already on this computer with Feishu / Lark.

@@ -84,10 +84,10 @@ describe('GuardianUpdateHandoff', () => {
 
     await runGuardianUpdateWorker({ stateFile: file, id: 'update-2' }, options);
 
-    expect(options.install).toHaveBeenCalledWith(options.paths, 'lark-bot@0.19.0');
+    expect(options.install).toHaveBeenCalledWith(options.paths, 'hailit@0.19.0');
     expect(options.run).toHaveBeenCalledWith(
       process.execPath,
-      [appCli(options.paths), 'upgrade', '--profile', 'work', '--yes', '--restart', '--package', 'lark-bot@0.19.0'],
+      [appCli(options.paths), 'upgrade', '--profile', 'work', '--yes', '--restart', '--package', 'hailit@0.19.0'],
       expect.any(Number),
     );
     // A rollback needs this even when the restart ends the worker.
@@ -220,7 +220,7 @@ describe('GuardianUpdateHandoff', () => {
     const options = worker(root);
     const app = dirname(dirname(appCli(options.paths)));
     await mkdir(app, { recursive: true });
-    await writeFile(join(app, 'package.json'), '{"name":"lark-bot","version":"0.19.0"}');
+    await writeFile(join(app, 'package.json'), '{"name":"hailit","version":"0.19.0"}');
     const handoff = new GuardianUpdateHandoff({ file, profile: 'work', launch: async () => {}, id: () => 'update-shared' });
     await handoff.start('0.19.0', { chatId: 'oc_chat' });
     await runGuardianUpdateWorker({ stateFile: file, id: 'update-shared' }, options);

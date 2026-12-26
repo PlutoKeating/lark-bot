@@ -2,7 +2,7 @@
 
 ## 目标
 
-人只用飞书。每个 coding agent 和 working agent 都退成一个没有界面的后端，由 lark-bot 提供唯一的界面。支持的 agent 一个一个增加，增加时界面和用法不变。
+人只用飞书。每个 coding agent 和 working agent 都退成一个没有界面的后端，由 HailIt 提供唯一的界面。支持的 agent 一个一个增加，增加时界面和用法不变。
 
 ## 决定
 

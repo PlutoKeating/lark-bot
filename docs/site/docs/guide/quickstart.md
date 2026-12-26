@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-description: 一条命令装好，扫码，就能在聊天里指挥你电脑上的 agent。
+description: 打开安装包，扫码，就能在聊天里指挥你电脑上的 agent。
 ---
 
 # 快速开始
@@ -9,35 +9,40 @@ description: 一条命令装好，扫码，就能在聊天里指挥你电脑上�
 
 ## 准备
 
-- Node.js `^24.22.3 || >=26.13.1`。用 `node -v` 查看当前版本。
-- 一个[已支持的 agent](/guide/agents)：DeepSeek Harness、[Ultra Code](https://ultracode.plutokeating.beer) 或 [OpenCode](https://opencode.ai) 2，在电脑上已经登录、能对话。装了几个都行，在飞书里换着用。
 - 一个飞书或 Lark 账号，手机上装好 App。
+- 一个[已支持的 agent](/guide/agents)：Claude Code、Codex、DeepSeek Harness、[Ultra Code](https://ultracode.plutokeating.beer) 或 [OpenCode](https://opencode.ai) 2，在电脑上已经登录、能对话。装了几个都行，在飞书里换着用。
 
-支持 Linux、macOS 和 Windows。你的电脑主动连接飞书，不需要公网地址、域名或服务器。
+你的电脑主动连接飞书，不需要公网地址、域名或服务器。
 
-一个都没有，可以装 Ultra Code，它会一并装好 OpenCode：
+## 用安装包
+
+从[下载页](https://github.com/PlutoKeating/lark-bot/releases/latest)取你系统的那一个，它自带运行所需的一切：
+
+| 系统 | 文件 | 打开方式 |
+| --- | --- | --- |
+| Windows 10 / 11 | `HailIt-<版本>-x64.exe` | 双击，不需要管理员 |
+| macOS | `HailIt-<版本>-arm64.pkg`，Intel 芯片用 `-x64.pkg` | 双击安装，再从“应用程序”打开 |
+| Debian、Ubuntu | `HailIt-<版本>-amd64.deb`，ARM 用 `-arm64.deb` | 双击安装，再从应用列表打开 |
+
+1. 打开 HailIt，浏览器里出现一张网页，点“用飞书扫码”。
+2. 用飞书或 Lark App 扫码，按提示创建或选择一个机器人应用。扫码的人成为管理员。
+3. 网页写着“正在运行”就好了，可以关掉。以后再打开 HailIt，能在同一张网页里停下、导出或拿掉它。
+
+## 用终端 {#安装并扫码}
+
+需要 Node.js `^24.22.3 || >=26.13.1`，用 `node -v` 查看当前版本。
 
 ```bash
-curl -fsSL https://ultracode.plutokeating.beer/install.sh | bash
+npx hailit@latest setup
 ```
 
-## 安装并扫码
+终端显示二维码，扫码之后同上。已经有应用时可以跳过扫码，应用的所有者成为管理员：
 
 ```bash
-npx lark-bot@latest setup
+npx hailit@latest setup --app-id cli_xxx --app-secret <secret>
 ```
 
-1. 终端显示二维码，用飞书或 Lark App 扫码，按提示创建或选择一个机器人应用。扫码的人成为管理员。
-2. 机器人装成后台服务并启动，崩溃或电脑重启后会自己起来。
-3. 在飞书或 Lark 里搜索机器人的名字，打开私聊。
-
-已经有应用时，可以跳过扫码，应用的所有者成为管理员：
-
-```bash
-npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret>
-```
-
-Lark 的应用再加上 `--tenant lark`。
+Lark 应用再加上 `--tenant lark`。
 
 ## 发第一条消息
 
@@ -59,10 +64,10 @@ Lark 的应用再加上 `--tenant lark`。
 
 ## 更新
 
-管理员在飞书里发 `/upgrade`，确认后自动更新并重启。也可以在终端里执行：
+从 0.2 及更早的版本更新前，先看[权限有什么变化](/guide/security#四种权限)。管理员在飞书里发 `/upgrade`，确认后自动更新并重启。也可以在终端里执行：
 
 ```bash
-npx lark-bot@latest upgrade --restart
+npx hailit@latest upgrade --restart
 ```
 
 重启会中断正在进行的任务，机器人会告诉你是哪一件，发“继续”就能接着做。
@@ -70,7 +75,7 @@ npx lark-bot@latest upgrade --restart
 ## 卸载
 
 ```bash
-npx lark-bot@latest service uninstall
+npx hailit@latest leave
 ```
 
-会话和设置留在 `~/.lark-bot`，确认不再需要后可以自己删除。
+也可以在 HailIt 的网页里点“从这台电脑上拿掉”，再像卸载别的软件一样移除它。会话和设置留在 `~/.lark-bot`，确认不再需要后可以自己删除。

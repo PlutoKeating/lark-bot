@@ -41,5 +41,5 @@ jobs:
 
       - name: Smoke test built CLI
         run: |
-          node bin/lark-bot.mjs --version
+          node bin/hailit.mjs --version
           node dist/cli.js --version

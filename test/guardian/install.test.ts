@@ -76,6 +76,18 @@ describe('guardian service units', () => {
     expect(state.profile).toBe('work');
   });
 
+  it('goes on watching its bot when it is installed again without naming one', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'guardian-install-again-'));
+    tempDirs.push(dir);
+    const env = loadRuntimeEnv({ LARK_BOT_HOME: dir });
+    const watched = async () => (await loadGuardianState(guardianStatePath(dir), newGuardianState())).profile;
+    await installGuardian({ env, profile: 'work', rootOverride: dir, dryRun: true });
+    await installGuardian({ env, rootOverride: dir, dryRun: true });
+    expect(await watched()).toBe('work');
+    await installGuardian({ env, profile: 'other', rootOverride: dir, dryRun: true });
+    expect(await watched()).toBe('other');
+  });
+
   it('prefers the installed package for the service CLI entry', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'guardian-install-entry-'));
     tempDirs.push(dir);
@@ -84,7 +96,7 @@ describe('guardian service units', () => {
     expect(resolveGuardianCliEntry(paths)).toContain(join('dist', 'cli.js'));
     expect(resolveGuardianCliEntry(paths).startsWith(dir)).toBe(false);
 
-    const cliPath = join(paths.appDir, 'node_modules', 'lark-bot', 'dist', 'cli.js');
+    const cliPath = join(paths.appDir, 'node_modules', 'hailit', 'dist', 'cli.js');
     await mkdir(dirname(cliPath), { recursive: true });
     await writeFile(cliPath, '// placeholder\n', 'utf8');
     expect(resolveGuardianCliEntry(paths)).toBe(cliPath);

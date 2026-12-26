@@ -12,12 +12,12 @@ Send `/status` first. If nothing comes back, check the computer that runs the bo
 On the computer that runs the bot, run:
 
 ```bash
-npx lark-bot@latest doctor
+npx hailit@latest doctor
 ```
 
 It checks the installation, the agent and the connection to Feishu or Lark. Then go through this list:
 
-1. Is the background service running? Check with `npx lark-bot@latest service status`.
+1. Is the background service running? Check with `npx hailit@latest service status`.
 2. Is the computer asleep or offline?
 3. In a group, did you mention the bot? Project groups need no mention once that is turned on; in other groups it only handles messages that mention it.
 4. Are you or the group on the allowlist? See [Who can use it](/en/guide/security#who-can-use-it).
@@ -25,7 +25,7 @@ It checks the installation, the agent and the connection to Feishu or Lark. Then
 View the log like this:
 
 ```bash
-npx lark-bot@latest service logs -n 200
+npx hailit@latest service logs -n 200
 ```
 
 ## The bot won’t start
@@ -58,6 +58,7 @@ Make the terminal window larger so that the whole code is visible, then run it a
 - If the card says it is waiting, look for a question or approval you have not answered.
 - A task stops by itself after a while without progress, 5 minutes by default. You can raise this in Settings in the console.
 - After a restart or crash, tasks that had not started continue automatically. Tasks that had started are marked as interrupted and the bot tells you. Send “continue” to carry on, or `/jobs` to see and retry them.
+- When a task fails your message is kept: press “Try again” on the card that says so.
 
 ## The model returns an error
 
@@ -71,7 +72,7 @@ No. Your computer connects out to Feishu or Lark. An ordinary home or office net
 
 ## Where does my code go?
 
-Your code stays on your computer. Content the bot reads for a task is sent to the model service you choose, and chat messages travel through Feishu or Lark. This project has no servers. See the [privacy policy](/en/privacy).
+Your code stays on your computer. Content the bot reads for a task is sent to the model service you choose, and chat messages travel through Feishu or Lark. None of this passes through our servers. Two things do use services of ours: once you connect JellIt, its tasks and their progress travel through our relay, encrypted; and feedback you write and send yourself goes to our feedback service. See the [privacy policy](/en/privacy).
 
 ## Report a problem
 

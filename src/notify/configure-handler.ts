@@ -8,7 +8,8 @@ import type { ScopeDirectory } from '../bridge/scope-directory.js';
 import type { SendOptions } from '../bridge/send-options.js';
 import type { TaskContext } from '../card/task-context.js';
 import { renderConfigureCard } from '../card/configure-card.js';
-import { configureSettledText, settleCard, type CardUpdater } from '../card/settled-card.js';
+import { waitOnCard } from './wait-on-card.js';
+import { configureSettledText, type CardUpdater } from '../card/settled-card.js';
 import { describeSettings, runCommandQuietly, settingsGuidance } from '../commands/agent-settings.js';
 import { agentCommand, type AgentCommand } from '../commands/catalog.js';
 import { tryHandleCommand, type CommandContext } from '../commands/index.js';
@@ -34,7 +35,7 @@ export interface ConfigureHandlerDeps {
   scopeDirectory: Pick<ScopeDirectory, 'resolve'>;
   approvals: ApprovalRegistry;
   permissionPolicies: Pick<PermissionPolicyStore, 'get'>;
-  activeRuns: Pick<ActiveRuns, 'whenEnded'>;
+  activeRuns: Pick<ActiveRuns, 'list' | 'whenEnded'>;
   tasks: Pick<RunningTasks, 'of'>;
   onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   /** Whose rights the running turn has: the least trusted person whose messages it works on. */
@@ -83,13 +84,15 @@ export function buildConfigureHandler(
     const changes = commands.filter(({ needsApproval }) => needsApproval);
     const policy = deps.permissionPolicies.get(scope);
     if (changes.length > 0 && policy === 'deny') {
-      return { ok: false, error: 'The permission policy of this conversation is "deny": the agent may not change settings. Tell the user; do not look for another way.' };
+      return { ok: false, error: 'The permission policy of this conversation is "deny": the agent may not change settings. ' };
     }
     const guarded = changes.some((command) => command.guarded);
-    if (changes.length > 0 && (policy === 'ask' || (policy === 'allow' && guarded))) {
+    const run = deps.activeRuns.list(scope).find((candidate) => candidate.sessionId?.() === sessionId);
+    const unasked = !guarded && run !== undefined && deps.approvals.allowsRest(scope, run.runId);
+    if (changes.length > 0 && !unasked && (policy === 'ask' || (policy === 'allow' && guarded))) {
       const decision = await askPerson(deps, { scope, sessionId, commands: changes, guarded, description: payload.description ?? '' }, signal);
       if (decision.outcome === 'rejected') {
-        return { ok: true, result: 'The user declined. Nothing was changed. Continue without it and do not ask for the same change again.' };
+        return { ok: true, result: 'The user declined. Nothing was changed.' };
       }
       if (decision.outcome !== 'allowed-once') return { ok: false, error: decision.error ?? 'the request was cancelled' };
       actor = decision.actorId ?? actor;
@@ -116,7 +119,7 @@ export function buildConfigureHandler(
     }
     if (late.length > 0) {
       void runAfterTurn(deps, ctx, sessionId, late);
-      results.push(`${late.join('\n')}\nWill run when this turn ends, unless someone stops it first. Finish your reply now; the user sees the result in the chat.`);
+      results.push(`${late.join('\n')}\nWill run when this turn ends, unless someone stops it first. The user sees the result in the chat.`);
     }
     return { ok: true, result: results.join('\n\n') };
   };
@@ -149,37 +152,32 @@ async function askPerson(
   const { scope, sessionId, commands, guarded, description } = request;
   const destination = deps.scopeDirectory.resolve(scope);
   if (!destination) return { outcome: 'cancelled', error: `unknown scope: ${scope}` };
-  if (signal?.aborted) return { outcome: 'cancelled' };
   const task = deps.tasks.of(sessionId);
   const id = `configure-${randomUUID().replaceAll('-', '')}`;
   let actorId: string | undefined;
-  const decided = deps.approvals.register(
+  let stopReminder: (() => void) | undefined;
+  const decision = deps.approvals.register(
     scope,
     { id, sessionId, toolName: TOOL, reason: description, guarded, options: [] },
     sessionId,
     (person) => { actorId = person; },
   );
-  const cancel = (): void => { deps.approvals.cancel(scope, id); };
-  signal?.addEventListener('abort', cancel, { once: true });
-  let stopReminder: (() => void) | undefined;
   try {
-    const messageId = await deps.channel.sendCard(
-      destination.chatId,
-      renderConfigureCard({ id, scope, task, description, commands }),
-      destination.threadId && destination.messageId
-        ? { threadId: destination.threadId, replyTo: destination.messageId }
-        : undefined,
-    );
-    stopReminder = deps.onApprovalWaiting?.(scope, TOOL, task);
-    const outcome = await decided;
-    await settleCard(deps.channel, messageId, configureSettledText(commands, outcome));
+    const outcome = await waitOnCard({
+      channel: deps.channel,
+      place: destination,
+      card: renderConfigureCard({ id, scope, task, description, commands }),
+      decision,
+      withdraw: () => { deps.approvals.cancel(scope, id); },
+      signal,
+      onShown: () => { stopReminder = deps.onApprovalWaiting?.(scope, TOOL, task); },
+      outcome: (made) => configureSettledText(commands, made),
+    });
     return { outcome, ...(actorId === undefined ? {} : { actorId }) };
   } catch (error) {
-    log.fail('configure-card', error, { scope, sessionId });
-    cancel();
+    log.fail('configure', error, { scope, sessionId });
     return { outcome: 'cancelled', error: `the request card could not be sent: ${errorMessage(error)}` };
   } finally {
     stopReminder?.();
-    signal?.removeEventListener('abort', cancel);
   }
 }

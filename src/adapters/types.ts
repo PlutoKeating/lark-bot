@@ -68,8 +68,6 @@ export interface ApprovalOption {
   kind: ApprovalOptionKind;
 }
 
-export type ToolRisk = 'low' | 'personal' | 'high';
-
 export interface ApprovalRequest {
   id: string;
   /** Runtime tool-call identity shown for audit; card action uses the unique id above. */
@@ -81,27 +79,17 @@ export interface ApprovalRequest {
   toolInput?: unknown;
   /** Only a person or a full bypass may allow it; approving tools automatically does not. */
   guarded?: boolean;
-  /**
-   * `low` changes nothing and runs without asking, unless the conversation denies all tools. `high` waits
-   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`). `personal` is `low`
-   * in a private chat; where others read along, a person is asked. Without it a person is asked about this one call.
-   */
-  risk?: ToolRisk;
+  /** The agent itself would not ask. The call reads what its owner told it alone, so where others read along a person decides. */
+  personal?: true;
   options: readonly ApprovalOption[];
   /** Aborted when the agent no longer waits for the answer. */
   signal?: AbortSignal;
 }
 
-/** Why something may not run, and what would change that; the agent reads it. */
-export interface PolicyDenial {
-  layer: 'plan-gate' | 'permission-policy' | 'tool-approval' | 'file-sandbox';
-  reason: string;
-  toChange: string;
-}
-
 export interface ApprovalDecision {
   outcome: ApprovalOutcome;
-  denial?: PolicyDenial;
+  /** Why it may not run, for the agent. */
+  denial?: string;
 }
 
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
@@ -129,10 +117,7 @@ export interface AgentRunOptions {
   shared?: boolean;
   /** Whether to run without a sandbox and any approval prompt; read again whenever the policy changes. */
   bypassPermissions?: () => boolean;
-  /**
-   * Asked before a tool runs. The conversation's policy, the plan gate and the person decide, in this order;
-   * the agent hands the reason of a refusal to its model as it is (`policyDenialText`).
-   */
+  /** Asked when the agent, with the permissions its user gave it, wants a person to decide about a call. */
   onApprovalRequest?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
   /** Runtime question channel ; undefined means dismissed. */
   onUserQuestion?: (request: UserQuestionRequest) => Promise<UserQuestionAnswer[] | undefined>;

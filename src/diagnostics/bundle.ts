@@ -15,7 +15,7 @@ export interface DiagnosticRequestSnapshot {
   model: string;
   sessionId?: string;
   activeRunIds: string[];
-  pending: { approvals: number; questions: number; plans: number };
+  pending: { approvals: number; questions: number };
   jobs?: {
     queued: number;
     running: number;
@@ -79,7 +79,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
   const jobs = request.jobs;
   const runtimeLogs = boundedLogTail(projectDiagnosticLogs(input.runtimeLogs).map(sanitize));
   const lines = [
-    '# lark-bot diagnostic bundle',
+    '# HailIt diagnostic bundle',
     '',
     '> Automatically redacted. The bundle omits credentials and message/session transcripts.',
     '> 自动脱敏；不包含凭据值，也不包含消息正文或会话 transcript。',
@@ -108,7 +108,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
     `- model: \`${sanitize(request.model)}\``,
     `- native session: \`${sanitize(request.sessionId ?? 'none')}\``,
     `- active runs: ${request.activeRunIds.length > 0 ? request.activeRunIds.map((id) => `\`${sanitize(id)}\``).join(', ') : '`none`'}`,
-    `- pending approval/question/plan: \`${request.pending.approvals}/${request.pending.questions}/${request.pending.plans}\``,
+    `- pending approval/question: \`${request.pending.approvals}/${request.pending.questions}\``,
     ...(jobs
       ? [`- jobs queued/running/completed/failed/interrupted: \`${jobs.queued}/${jobs.running}/${jobs.completed}/${jobs.failed}/${jobs.interrupted}\``]
       : ['- durable job ledger: `unavailable`']),
@@ -136,7 +136,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
     .replace(/\.\d{3}Z$/u, 'Z')
     .replaceAll(/[-:]/g, '');
   return {
-    fileName: `lark-bot-diagnostic-${stamp}.md`,
+    fileName: `hailit-diagnostic-${stamp}.md`,
     content: Buffer.from(lines.join('\n'), 'utf8'),
   };
 }

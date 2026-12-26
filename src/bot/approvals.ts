@@ -17,6 +17,8 @@ interface PendingApproval {
  */
 export class ApprovalRegistry {
   private readonly pending = new Map<string, PendingApproval>();
+  /** Runs in which somebody allowed everything that is still to come. */
+  private readonly unasked = new Set<string>();
   private readonly settledListeners = new Map<string, Set<(sessionId: string | undefined) => void>>();
   /** Told whenever a request starts or stops waiting. */
   onChange: () => void = () => {};
@@ -49,11 +51,33 @@ export class ApprovalRegistry {
     return true;
   }
 
+  /**
+   * Allow this request and whatever else its run asks for until it ends. Requests about the bot's own rights
+   * (`guarded`) still wait for a person.
+   */
+  allowRest(scope: string, id: string, actorId?: string): boolean {
+    const asked = this.pending.get(`${scope}:${id}`);
+    if (!asked) return false;
+    const { sessionId: owner } = asked;
+    if (owner !== undefined) this.unasked.add(`${scope}:${owner}`);
+    this.resolve(scope, id, 'allowed-once', actorId);
+    for (const { scope: other, request, sessionId } of [...this.pending.values()]) {
+      if (other === scope && owner !== undefined && sessionId === owner && !request.guarded) this.resolve(scope, request.id, 'allowed-once', actorId);
+    }
+    return true;
+  }
+
+  allowsRest(scope: string, owner: string): boolean {
+    return this.unasked.has(`${scope}:${owner}`);
+  }
+
   cancel(scope: string, id: string): boolean {
     return this.resolve(scope, id, 'cancelled');
   }
 
+  /** The run or session is over. */
   settleSession(scope: string, sessionId: string, outcome: ApprovalOutcome): number {
+    this.unasked.delete(`${scope}:${sessionId}`);
     let count = 0;
     for (const [key, pending] of this.pending) {
       if (pending.scope !== scope || pending.sessionId !== sessionId || pending.settled) continue;

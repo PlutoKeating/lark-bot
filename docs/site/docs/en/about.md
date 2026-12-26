@@ -1,33 +1,34 @@
 ---
 layout: info
 title: About Us
-description: lark-bot is a small open source tool built and maintained by PlutoKeating as an individual.
+description: HailIt is the reliable hand, built and run by Causally Inc. Free, with public source.
 ---
 
-lark-bot is a small open source tool that PlutoKeating builds, maintains and runs as an individual. It turns Feishu and Lark into the interface of your agents: they work on your computer, and you direct them from your chats. The goal is to support every coding agent and working agent. Today it works with [Ultra Code, OpenCode 2 and DeepSeek Harness](/en/guide/agents).
+HailIt is the reliable hand: direct the agent on your computer from Feishu and Lark on your phone. It connects and forwards, and leaves the way your agent works alone. Today it works with [Claude Code, Codex, DeepSeek Harness, Ultra Code and OpenCode 2](/en/guide/agents). Causally Inc. (“we”) builds, maintains and runs it.
 
 ## What it is
 
-It is a standalone program you install on your own computer. It starts the agent and directs it. There is no backend service, no hosted version and no account system. It works only while you run it, and it is gone once you uninstall it.
+It is a standalone program you install on your own computer. There is no hosted version and no account system, and what you and the agent say does not pass through our servers. We run two services beside it: the relay through which JellIt hands over tasks, which carries only encrypted content, and the one that receives the feedback you choose to send. It works only while you run it, and it is gone once you uninstall it.
 
 ## Who maintains it
 
-PlutoKeating maintains the project alone, with no company behind it. The source code is published under the AGPL-3.0 license. Issues and improvements are welcome.
+HailIt is a product of Causally Inc., as are JellIt and GleanIt. The source code is public and use is free, under the [MIT + NO CLAUDE license (MITNC-1.0)](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE): anyone may use, modify and distribute it, except Anthropic, PBC and its affiliates. Issues and improvements are welcome.
 
 ## Relationship to other products
 
-This is an independent third-party tool. It is not affiliated with or endorsed by OpenCode, DeepSeek, Feishu, Lark or their parent companies. Their names and trademarks belong to their respective owners.
+HailIt is an independent third-party tool. It is not affiliated with or endorsed by Anthropic, OpenAI, OpenCode, DeepSeek, Feishu, Lark or their parent companies. Their names and trademarks belong to their respective owners.
 
 ## Official channels
 
 - Source code: [github.com/PlutoKeating/lark-bot](https://github.com/PlutoKeating/lark-bot)
-- npm package: [lark-bot](https://www.npmjs.com/package/lark-bot)
+- Installers: the [releases](https://github.com/PlutoKeating/lark-bot/releases) of the same repository, each with a SHA-256 checksum
+- npm package: [hailit](https://www.npmjs.com/package/hailit)
 
-We publish only through these channels and never offer an .exe or any other “download and run” installer. If you come across one, do not run it.
+We publish only through these channels. Do not run files offered elsewhere under the name HailIt.
 
 ## Where it comes from
 
-It grew out of [dsh-lark-bot](https://dsh-lark-bot.plutokeating.beer), a plugin made for DeepSeek Harness. The two are installed independently.
+It used to be called lark-bot and grew out of [dsh-lark-bot](https://dsh-lark-bot.plutokeating.beer), a plugin made for DeepSeek Harness. The two are installed independently. A lark-bot you already run becomes HailIt with one update and keeps its conversations and settings.
 
 ## Contact
 

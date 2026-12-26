@@ -9,7 +9,7 @@ export const GUARDIAN_LAUNCHD_LABEL = 'io.lark-bot-guardian';
  * Minimal process observation used by the safety-net guardian.
  *
  * The guardian must decide whether "the bot is up" without importing any of
- * its code: a fresh heartbeat is authoritative, and a live `lark-bot start
+ * its code: a fresh heartbeat is authoritative, and a live `hailit start
  * --profile <name>` process is the fallback (it also catches the case where the bridge
  * never got to write a heartbeat because the start failed).
  */
@@ -57,8 +57,8 @@ function commandTokens(cmdline: string): string[] {
 function isCliEntry(token: string): boolean {
   const normalized = token.replace(/\\/gu, '/').toLowerCase();
   return (
-    (normalized.includes('/lark-bot/') && /\/(?:dist\/cli\.js|bin\/lark-bot\.mjs)$/u.test(normalized)) ||
-    normalized.endsWith('/.bin/lark-bot') || normalized.endsWith('/bin/lark-bot')
+    (/\/(?:hailit|lark-bot)\//u.test(normalized) && /\/(?:dist\/cli\.js|bin\/(?:hailit|lark-bot)\.mjs)$/u.test(normalized)) ||
+    /\/\.?bin\/(?:hailit|lark-bot)$/u.test(normalized)
   );
 }
 
@@ -86,7 +86,7 @@ export function matchGuardianProcess(cmdline: string): boolean {
   return hasOnlyGuardianRunOptions(args.slice(2));
 }
 
-/** Match the engine itself, `lark-bot start`, for one profile; `service start` and the like only manage it. */
+/** Match the engine itself, `hailit start`, for one profile; `service start` and the like only manage it. */
 export function matchProfileProcess(cmdline: string, profile: string): boolean {
   const args = cliArguments(cmdline);
   if (args?.[0] !== 'start') return false;

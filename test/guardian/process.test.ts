@@ -17,7 +17,7 @@ describe('guardian process watch', () => {
       if (command === 'systemctl') return { code: 0, stdout: '4242\n', stderr: '' };
       return {
         code: 0,
-        stdout: ' 4242 1 node /home/u/node_modules/lark-bot/dist/cli.js guardian run\n',
+        stdout: ' 4242 1 node /home/u/node_modules/hailit/dist/cli.js guardian run\n',
         stderr: '',
       };
     });
@@ -188,7 +188,7 @@ describe('guardian process watch', () => {
   });
 
   it.each([
-    'node /home/u/node_modules/lark-bot/dist/cli.js guardian run',
+    'node /home/u/node_modules/hailit/dist/cli.js guardian run',
     '/opt/homebrew/bin/node /Users/u/lark-bot/dist/cli.js guardian run --profile work',
     '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\u\\node_modules\\lark-bot\\dist\\cli.js" guardian run',
   ])('matches the installed resident guardian command exactly: %s', (cmdline) => {
@@ -196,16 +196,16 @@ describe('guardian process watch', () => {
   });
 
   it.each([
-    'node /home/u/node_modules/lark-bot/dist/cli.js guardian status',
+    'node /home/u/node_modules/hailit/dist/cli.js guardian status',
     'node /home/u/other/dist/cli.js guardian run',
-    'node /home/u/node_modules/lark-bot/dist/cli.js guardian runner',
+    'node /home/u/node_modules/hailit/dist/cli.js guardian runner',
     'node -e "console.log(\\"guardian run\\")"',
   ])('rejects a non-resident guardian identity: %s', (cmdline) => {
     expect(matchGuardianProcess(cmdline)).toBe(false);
   });
 
   it('matches bot processes without colliding with other profiles', () => {
-    const cli = 'node /home/u/.lark-bot/app/node_modules/lark-bot/dist/cli.js';
+    const cli = 'node /home/u/.lark-bot/app/node_modules/hailit/dist/cli.js';
     expect(matchProfileProcess(`${cli} start --profile work`, 'work')).toBe(true);
     expect(matchProfileProcess(`${cli} start --profile=work --env-file /x/work.env`, 'work')).toBe(true);
     expect(matchProfileProcess(`${cli} start --profile work-2`, 'work')).toBe(false);

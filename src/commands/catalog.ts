@@ -164,15 +164,15 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: ['list'] },
   },
   {
-    names: ['/density'],
-    area: 'configuration', zh: '`[compact|standard|detailed]` — 卡片密度', en: '`[compact|standard|detailed]` — card density',
-    title: { zh: '步骤详情', en: 'Step details' },
+    names: ['/steps'],
+    area: 'communication', zh: '`[on|off]` — 每做一步，手机轻轻提醒一下', en: '`[on|off]` — feel each step as a light notification',
+    title: { zh: '每步轻提醒', en: 'Step nudges' },
     agent: { direct: [''] },
   },
   {
-    names: ['/mode', '/effort'],
-    area: 'configuration', zh: '`[quick|balanced|deep]` — 下一轮任务强度', en: '`[quick|balanced|deep]` — next-turn execution strength',
-    title: { zh: '任务强度', en: 'Effort' },
+    names: ['/density'],
+    area: 'configuration', zh: '`[compact|standard|detailed]` — 卡片密度', en: '`[compact|standard|detailed]` — card density',
+    title: { zh: '步骤详情', en: 'Step details' },
     agent: { direct: [''] },
   },
   {
@@ -200,6 +200,24 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: ['', 'show'] },
   },
   {
+    names: ['/memory'],
+    area: 'configuration', zh: '`[connect]` — 接上 GleanIt，让 agent 记得你（接上需管理员）', en: '`[connect]` — connect GleanIt so that the agent remembers you (admin to connect)',
+    title: { zh: '让 agent 记得你', en: 'Memory' },
+    agent: { direct: [''], guarded: true },
+  },
+  {
+    names: ['/jellit'],
+    area: 'configuration', zh: '`[<JellIt 给的内容>|off]` — 接手你在 JellIt 里点过头的事（私聊，管理员）', en: '`[<text from JellIt>|off]` — take over what you approved in JellIt (private chat, admin)',
+    title: { zh: '接上 JellIt', en: 'JellIt' },
+    agent: false,
+  },
+  {
+    names: ['/experience'],
+    area: 'communication', zh: '说说用得怎么样', en: 'tell us how it feels',
+    title: { zh: '说说用得怎么样', en: 'Tell us how it feels' },
+    agent: false,
+  },
+  {
     names: ['/ask'],
     area: 'communication', zh: '`<问题>` — 发送结构化问答卡', en: '`<question>` — send a structured question card',
     title: { zh: '提问', en: 'Question' },
@@ -220,7 +238,7 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
 ] as const;
 
 export function renderCommandHelp(locale: 'zh' | 'en'): string {
-  const title = locale === 'zh' ? '**lark-bot 命令**' : '**lark-bot commands**';
+  const title = locale === 'zh' ? '**HailIt 命令**' : '**HailIt commands**';
   return [title, '', ...COMMAND_CATALOG.map((entry) =>
     `- ${entry.names.map((name) => `\`${name}\``).join(' ')} — ${locale === 'zh' ? entry.zh : entry.en}`,
   )].join('\n');

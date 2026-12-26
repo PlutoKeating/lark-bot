@@ -1,5 +1,9 @@
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GroupConsent } from '../../src/bot/group-consent.js';
 import { hubOf } from '../fixtures/agent.js';
+import { jellitSide } from '../fixtures/jellit.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   LarkChannel,
@@ -20,7 +24,6 @@ import { startChannel } from '../../src/bridge/channel.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
 import { JobLedger } from '../../src/bot/job-ledger.js';
-import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
 
 type Handlers = Record<string, (...args: never[]) => unknown>;
 
@@ -155,43 +158,8 @@ describe('startChannel', () => {
     expect(JSON.stringify(busy)).toContain('正在更新到 0.19.0，已进行 4 分钟');
   });
 
-  it('persists a current-scope mode card action and rejects stale or foreign actors', async () => {
-    const fake = makeChannel();
-    const executionModes = new ExecutionModeStore(':memory:');
-    await startChannel({
-      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
-      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
-      activeRuns: new ActiveRuns(), runPolicies: new RunPolicyStore(),
-      concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
-      retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
-      archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
-      defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000,
-      resolveDefaultModel: async () => 'alpha/fast', executionModes,
-      accessManager: await openAccess(),
-      pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
-      defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
-    });
-
-    const handle = fake.handlers.cardAction as (event: unknown) => Promise<{ toast?: { type: string } } | undefined>;
-    const accepted = await handle({
-      chatId: 'chat-1', messageId: 'mode-card', operator: { openId: 'user-1' },
-      action: { value: { cmd: 'execution-mode', mode: 'deep', scope: 'chat-1', actorId: 'user-1' } },
-    });
-    expect(accepted?.toast?.type).toBe('success');
-    expect(executionModes.get('chat-1')).toBe('deep');
-
-    const rejected = await handle({
-      chatId: 'chat-1', messageId: 'mode-card', operator: { openId: 'user-2' },
-      action: { value: { cmd: 'execution-mode', mode: 'quick', scope: 'chat-1', actorId: 'user-1' } },
-    });
-    expect(rejected?.toast?.type).toBe('error');
-    expect(executionModes.get('chat-1')).toBe('deep');
-  });
-
   it('refuses every card action from someone removed from the allowlist', async () => {
     const fake = makeChannel();
-    const executionModes = new ExecutionModeStore(':memory:');
     await startChannel({
       appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
       sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
@@ -201,7 +169,7 @@ describe('startChannel', () => {
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      resolveDefaultModel: async () => 'alpha/fast', executionModes,
+      resolveDefaultModel: async () => 'alpha/fast',
       accessManager: { isAdmin: () => false, subscribe: vi.fn(), snapshot: () => ({ allowedUsers: ['ou_owner'], allowedChats: ['chat-other'], admins: [] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -210,15 +178,13 @@ describe('startChannel', () => {
     const handle = fake.handlers.cardAction as (event: unknown) => Promise<{ toast?: { type: string } } | undefined>;
     const rejected = await handle({
       chatId: 'chat-1', messageId: 'mode-card', operator: { openId: 'user-1' },
-      action: { value: { cmd: 'execution-mode', mode: 'deep', scope: 'chat-1', actorId: 'user-1' } },
+      action: { value: { cmd: 'console', line: '/new', scope: 'chat-1' } },
     });
     expect(rejected?.toast?.type).toBe('error');
-    expect(executionModes.get('chat-1')).toBe('balanced');
   });
 
   it('applies allowlist changes to the open connection', async () => {
     const fake = makeChannel();
-    const executionModes = new ExecutionModeStore(':memory:');
     const accessManager = await openAccess();
     await startChannel({
       appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
@@ -229,7 +195,7 @@ describe('startChannel', () => {
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      resolveDefaultModel: async () => 'alpha/fast', executionModes,
+      resolveDefaultModel: async () => 'alpha/fast',
       accessManager,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
       defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
@@ -479,10 +445,10 @@ describe('startChannel', () => {
     });
   });
 
-  it('records submitted question answers and plan decisions', async () => {
+  it('records submitted question answers and allows the rest of a turn', async () => {
     const fake = makeChannel();
     const questions = new QuestionRegistry();
-    const plans = new PlanApprovalRegistry();
+    const approvals = new ApprovalRegistry();
     const pendingQuestion = questions.register('chat-1:member:user-1', {
       question: 'Deploy now?',
       kind: 'single',
@@ -519,7 +485,7 @@ describe('startChannel', () => {
         isFlushing: vi.fn().mockReturnValue(false),
       } as never,
       questions,
-      plans,
+      approvals,
       defaultWorkspace: '/tmp/project',
       createChannel: fake.createChannel,
     });
@@ -542,45 +508,20 @@ describe('startChannel', () => {
     expect(response).toEqual({
       toast: { type: 'success', content: '回答已提交', i18n: { zh_cn: '回答已提交', en_us: 'Answer submitted' } },
     });
-    const pendingPlan = plans.register('chat-1', 'session-plan');
-    const planResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
-      chatId: 'chat-1',
-      messageId: 'plan-card-message',
-      operator: { openId: 'user-1' },
-      action: {
-        value: {
-          cmd: 'plan-submit',
-          id: pendingPlan.id,
-          decision: 'revise',
-          scope: 'chat-1',
-        },
-        formValue: { feedback: '先不要修改文件' },
-      },
+    const ask = (id: string, owner: string) => approvals.register('chat-1', { id, sessionId: 's', toolName: 'bash', reason: undefined, options: [] }, owner);
+    const [first, second, elsewhere] = [ask('a', 'run-1'), ask('b', 'run-1'), ask('c', 'run-2')];
+    const allowTurn = () => (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
+      chatId: 'chat-1', messageId: 'approval-card', operator: { openId: 'user-1' },
+      action: { value: { cmd: 'approve', id: 'a', outcome: 'allow-turn', scope: 'chat-1' } },
     });
-    await expect(pendingPlan.promise).resolves.toEqual({
-      decision: 'revise',
-      feedback: '先不要修改文件',
-    });
-    expect(planResponse).toEqual({
-      toast: { type: 'info', content: '已要求改计划', i18n: { zh_cn: '已要求改计划', en_us: 'Changes requested' } },
-    });
-
-    const stalePlanResponse = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
-      chatId: 'chat-1',
-      messageId: 'plan-card-message',
-      operator: { openId: 'user-1' },
-      action: {
-        value: {
-          cmd: 'plan-submit',
-          id: pendingPlan.id,
-          decision: 'approved',
-          scope: 'chat-1',
-        },
-      },
-    });
-    expect(stalePlanResponse).toEqual({
-      toast: { type: 'error', content: '此计划卡已失效，请使用最新卡片', i18n: { zh_cn: '此计划卡已失效，请使用最新卡片', en_us: 'This plan card is stale; use the latest card' } },
-    });
+    expect(await allowTurn()).toMatchObject({ toast: { type: 'success', content: '已允许，这轮不再问' } });
+    await expect(Promise.all([first, second])).resolves.toEqual(['allowed-once', 'allowed-once']);
+    expect(approvals.allowsRest('chat-1', 'run-1')).toBe(true);
+    expect(approvals.pendingCount('chat-1', 'run-2')).toBe(1);
+    expect(approvals.allowsRest('chat-1', 'run-2')).toBe(false);
+    expect(await allowTurn()).toMatchObject({ toast: { type: 'error' } });
+    approvals.settleAll('chat-1', 'cancelled');
+    await expect(elsewhere).resolves.toBe('cancelled');
   });
 
   it('uses a non-mention text reply to the exact topic question card as its answer', async () => {
@@ -838,7 +779,6 @@ describe('startChannel', () => {
     const interrupt = vi.spyOn(activeRuns, 'interrupt').mockResolvedValue(1);
     const interruptRun = vi.spyOn(activeRuns, 'interruptRun').mockResolvedValue(true);
     const approvals = new ApprovalRegistry();
-    const plans = new PlanApprovalRegistry();
     const questions = new QuestionRegistry();
     approvals.register('chat-1:member:user-1', {
       id: 'member-approval',
@@ -851,7 +791,6 @@ describe('startChannel', () => {
       question: 'Proceed?',
       kind: 'text',
     });
-    const memberPlan = plans.register('chat-1:member:user-1', 'session-plan');
     const pending = {
       push: vi.fn(),
       size: vi.fn().mockReturnValue(0),
@@ -873,7 +812,6 @@ describe('startChannel', () => {
       roleStore: new RoleStore(':memory:'),
       approvals,
       questions,
-      plans,
       archiver: {
         archive: vi.fn(),
         list: vi.fn().mockResolvedValue([]),
@@ -924,12 +862,6 @@ describe('startChannel', () => {
         id: memberQuestion.id,
         scope: 'chat-1:member:user-1',
       },
-      {
-        cmd: 'plan-submit',
-        id: memberPlan.id,
-        decision: 'approved',
-        scope: 'chat-1:member:user-1',
-      },
     ]) {
       const rejected = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
         chatId: 'chat-1',
@@ -944,7 +876,6 @@ describe('startChannel', () => {
     expect(interrupt).not.toHaveBeenCalled();
     expect(approvals.pendingCount('chat-1:member:user-1')).toBe(1);
     expect(questions.pendingCount('chat-1:member:user-1')).toBe(1);
-    expect(plans.pendingCount('chat-1:member:user-1')).toBe(1);
 
     const missingOperator = await (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
       chatId: 'chat-1',
@@ -1245,5 +1176,212 @@ describe('startChannel', () => {
 
     expect(pending.push).not.toHaveBeenCalled();
     expect(JSON.stringify(fake.sent.at(-1)?.input)).toContain('这条消息没有收下');
+  });
+});
+
+describe('who may direct the computer from a chat', () => {
+  type Click = (event: unknown) => Promise<{ toast?: { type: string; content: string } } | undefined>;
+  type Say = (msg: NormalizedMessage) => Promise<void>;
+
+  async function open(options: { consent?: GroupConsent; admins?: string[]; chats?: string[] } = {}) {
+    const fake = makeChannel();
+    fake.chatGet.mockResolvedValue({ data: { name: '周末小队', user_count: '4' } });
+    const pending = { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) };
+    const accessManager = await openAccess();
+    for (const admin of options.admins ?? ['ou_owner']) await accessManager.addAdmin(admin);
+    for (const chat of options.chats ?? []) await accessManager.addChat(chat);
+    const activeRuns = new ActiveRuns();
+    const questions = new QuestionRegistry();
+    const jellit = { pair: vi.fn(async () => undefined), paired: { person: 'ou_owner', chatId: 'oc_me', scope: 'oc_me', name: 'JellIt', host: 'relay.example' } };
+    await startChannel({
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      activeRuns, runPolicies: new RunPolicyStore(), concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
+      retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
+      archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
+      defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90, defaultRunTimeoutMs: 300_000,
+      resolveDefaultModel: async () => 'alpha/fast', accessManager, questions, jellit: jellit as never, eventFreshnessMs: 60_000,
+      pending: pending as never, defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
+      ...(options.consent ? { groupConsent: options.consent } : {}),
+    });
+    const say = (senderId: string, content: string, overrides: Partial<NormalizedMessage> = {}) => (fake.handlers.message as Say)(message({
+      chatId: 'oc_team', chatType: 'group', chatMode: 'group', senderId, senderType: 'user', mentionedBot: true,
+      content, messageId: `om-${content}`, createTime: Date.now(), ...overrides,
+    }));
+    const click = (openId: string, value: object, chatId = 'oc_team') => (fake.handlers.cardAction as Click)({ chatId, messageId: 'om-card', operator: { openId }, action: { value } });
+    const worked = () => pending.push.mock.calls.map(([, { content }]) => (content as string));
+    const shown = (chatId: string) => fake.sent.filter((entry) => entry.chatId === chatId).map(({ input }) => JSON.stringify(input));
+    return { ...fake, accessManager, activeRuns, questions, jellit, say, click, worked, shown };
+  }
+  const freshConsent = (): GroupConsent => new GroupConsent(join(tmpdir(), `groups-${randomUUID()}.json`));
+  const answer = (choice: string, group = 'oc_team') => ({ cmd: 'group-consent', group, choice });
+
+  it('asks the owner once in private before a group may, and then goes on with what was said meanwhile', async () => {
+    const consent = freshConsent();
+    const t = await open({ consent });
+    await t.say('ou_friend', 'one');
+    await t.say('ou_friend', '/new', { messageId: 'om-two' });
+    await t.say('ou_friend', 'three');
+    expect(t.worked()).toEqual([]);
+    expect(t.shown('ou_owner')).toHaveLength(1);
+    expect(t.shown('ou_owner')[0]).toMatch(/周末小队.*群里 4 个人/u);
+    expect(t.shown('oc_team')).toHaveLength(1);
+    // The owner sees what waits, and that it became more.
+    expect(t.shown('ou_owner')[0]).toMatch(/1 条在等[^]*one/u);
+    expect(JSON.stringify(t.updatedCards.at(-1)!.card)).toMatch(/3 条在等[^]*one[^]*three/u);
+
+    expect((await t.click('ou_friend', answer('this')))?.toast?.type).toBe('error');
+    expect((await t.click('ou_friend', { cmd: 'stop', runId: 'r', scope: 'oc_team' }))?.toast?.content).toContain('主人');
+    expect(consent.of('oc_team')).toBeUndefined();
+
+    expect((await t.click('ou_owner', answer('this'), 'oc_owner'))?.toast?.type).toBe('success');
+    await vi.waitFor(() => expect(t.worked()).toEqual(['one', 'three']));
+    await t.say('ou_friend', 'four');
+    expect(t.worked()).toEqual(['one', 'three', 'four']);
+    expect(t.shown('ou_owner')).toHaveLength(1);
+
+    // Another group is another question, and also after a restart the first is none.
+    await t.say('ou_friend', 'elsewhere', { chatId: 'oc_other' });
+    expect(t.shown('ou_owner')).toHaveLength(2);
+    expect(t.worked()).not.toContain('elsewhere');
+    const again = new GroupConsent((consent as unknown as { path: string }).path);
+    await again.load();
+    expect([again.of('oc_team'), again.of('oc_other')]).toEqual(['yes', undefined]);
+  });
+
+  it('asks the owner where they are when they write there themselves, and takes one answer for all groups', async () => {
+    const t = await open({ consent: freshConsent() });
+    await t.say('ou_owner', 'mine');
+    await t.say('ou_friend', 'elsewhere', { chatId: 'oc_other' });
+    expect(t.shown('oc_team')[0]).toContain('group-consent');
+    await t.click('ou_owner', answer('all'));
+    await vi.waitFor(() => expect(t.worked()).toEqual(['mine', 'elsewhere']));
+    await t.say('ou_friend', 'third', { chatId: 'oc_third' });
+    expect(t.worked()).toContain('third');
+  });
+
+  it('stays silent in a group the owner refused, until it is asked about again', async () => {
+    const consent = freshConsent();
+    const t = await open({ consent });
+    await t.say('ou_friend', 'one');
+    await t.click('ou_owner', answer('no'));
+    await t.say('ou_friend', 'two');
+    expect(t.worked()).toEqual([]);
+    expect(t.shown('ou_owner')).toHaveLength(1);
+    await consent.forget('oc_team');
+    await t.say('ou_friend', 'three');
+    expect(t.shown('ou_owner')).toHaveLength(2);
+  });
+
+  it('tells everybody who writes that it waits, and when no more fits', async () => {
+    const t = await open({ consent: freshConsent() });
+    for (let count = 0; count < 20; count += 1) await t.say(count % 2 ? 'ou_friend' : 'ou_other', `m${count}`);
+    expect(t.shown('oc_team')).toHaveLength(2);
+    for (const late of ['late', 'later']) await t.say('ou_friend', late);
+    expect(t.shown('oc_team')).toHaveLength(3);
+    expect(t.shown('oc_team')[2]).toContain('没有留下');
+    await t.click('ou_owner', answer('this'));
+    await vi.waitFor(() => expect(t.worked()).toHaveLength(20));
+    expect(t.worked()).not.toContain('late');
+  });
+
+  it('keeps what waits across a restart, and says what it did not carry out after more than a day', async () => {
+    const consent = freshConsent();
+    const before = await open({ consent });
+    await before.say('ou_friend', 'old');
+    await before.say('ou_friend', 'older');
+    for (const message of consent.waiting.oc_team!.held) message.createTime -= 25 * 3_600_000;
+    await before.say('ou_other', 'new');
+    await before.say('ou_other', 'newer');
+
+    const again = new GroupConsent((consent as unknown as { path: string }).path);
+    await again.load();
+    const after = await open({ consent: again });
+    await after.say('ou_friend', 'newest');
+    expect(after.shown('ou_owner')).toEqual([]);
+    expect(after.shown('oc_team')).toEqual([]);
+    await after.click('ou_owner', answer('this'));
+    await vi.waitFor(() => expect(after.worked()).toEqual(['new', 'newer', 'newest']));
+    expect(after.shown('oc_team')).toHaveLength(1);
+    expect(after.shown('oc_team')[0]).toMatch(/2 条等了超过一天/u);
+  });
+
+  it('asks the new owner at once, and starts nothing while there is none', async () => {
+    const t = await open({ consent: freshConsent() });
+    await t.say('ou_friend', 'one');
+    await t.accessManager.removeUser('ou_owner');
+    await t.say('ou_friend', 'two');
+    expect(t.worked()).toEqual([]);
+    await t.accessManager.addAdmin('ou_new');
+    await vi.waitFor(() => expect(t.shown('ou_new')).toHaveLength(1));
+    expect(t.shown('ou_new')[0]).toMatch(/2 条在等/u);
+    expect((await t.click('ou_owner', answer('this')))?.toast?.type).toBe('error');
+    await t.click('ou_new', answer('this'));
+    await vi.waitFor(() => expect(t.worked()).toEqual(['one', 'two']));
+  });
+
+  it('goes on with what waits when the owner lists the group instead of pressing a button', async () => {
+    const t = await open({ consent: freshConsent() });
+    await t.say('ou_friend', 'one');
+    await t.accessManager.addChat('oc_team');
+    await vi.waitFor(() => expect(t.worked()).toEqual(['one']));
+  });
+
+  it('shuts one group again although all are allowed', async () => {
+    const consent = freshConsent();
+    const t = await open({ consent });
+    await consent.decide('oc_other', 'all');
+    await t.say('ou_friend', 'one');
+    await consent.forget('oc_team');
+    await t.say('ou_friend', 'two');
+    expect(t.worked()).toEqual(['one']);
+    expect(t.shown('ou_owner')).toEqual([]);
+  });
+
+  it('asks about no group where an allowlist decides, and none while nobody could answer', async () => {
+    const consent = freshConsent();
+    const listed = await open({ consent, chats: ['oc_team'] });
+    await listed.say('ou_friend', 'one');
+    await listed.say('ou_friend', 'two', { chatId: 'oc_other' });
+    expect(listed.worked()).toEqual(['one']);
+    expect(listed.shown('ou_owner')).toEqual([]);
+    const ownerless = await open({ consent: freshConsent(), admins: [] });
+    await ownerless.say('ou_friend', 'one');
+    expect(ownerless.worked()).toEqual(['one']);
+  });
+
+  it('asks as soon as it is added to a group, and greets it once it may', async () => {
+    const t = await open({ consent: freshConsent() });
+    (t.handlers.botAdded as (event: unknown) => void)({ chatId: 'oc_team', operator: { openId: 'ou_friend' } });
+    await vi.waitFor(() => expect(t.shown('ou_owner')).toHaveLength(1));
+    expect(t.shown('oc_team')).toEqual([]);
+    await t.click('ou_owner', answer('this'));
+    await vi.waitFor(() => expect(t.shown('oc_team')).toHaveLength(1));
+  });
+
+  it('lets nobody press a button for another chat or another member', async () => {
+    const t = await open();
+    const stop = vi.fn(async () => undefined);
+    for (const scope of ['oc_team', 'oc_team:member:ou_a', 'oc_teammate', 'oc_other']) t.activeRuns.set(scope, { runId: 'r', workspaceCwd: '/x', stop });
+    for (const [person, scope] of [['ou_b', 'oc_team:member:ou_a'], ['ou_a', 'oc_teammate'], ['ou_a', 'oc_other']] as const) {
+      expect((await t.click(person, { cmd: 'stop', runId: 'r', scope }))?.toast?.type).toBe('error');
+    }
+    expect(stop).not.toHaveBeenCalled();
+    expect((await t.click('ou_a', { cmd: 'stop', runId: 'r', scope: 'oc_team:member:ou_a' }))?.toast?.type).toBe('info');
+    expect((await t.click('ou_b', { cmd: 'stop', runId: 'r', scope: 'oc_team' }))?.toast?.type).toBe('info');
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
+  it('pairs with JellIt also while a question waits, and does not take the text for an answer', async () => {
+    const t = await open();
+    const { id, promise } = t.questions.register('oc_me', { kind: 'text', question: 'Which one?' });
+    t.questions.bindMessage('oc_me', id, 'om-question');
+    const mine = { chatId: 'oc_me', chatType: 'p2p', chatMode: 'p2p' } as const;
+    const { code } = jellitSide();
+    await t.say('ou_owner', code, mine);
+    await t.say('ou_owner', code, { ...mine, replyToMessageId: 'om-question' });
+    expect(t.jellit.pair).toHaveBeenCalledTimes(2);
+    await t.say('ou_owner', 'the second', mine);
+    expect(await promise).toBe('the second');
   });
 });

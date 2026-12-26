@@ -25,8 +25,6 @@ export interface RuntimeEnv {
   scopeConcurrency: number;
   /** Default proactive notification policy for scopes without an override. */
   notificationDefault: NotificationDefault;
-  /** Whether high-risk actions wait for an approved plan (LARK_BOT_PLAN_GATE=off turns it off). */
-  planGate: boolean;
   /** Permission policy for conversations without their own setting. */
   permissionDefault: PermissionPolicy;
   /** Live messages kept per scope + workspace before overflow is archived (default 40). */
@@ -173,7 +171,7 @@ function parseIntAtLeast(
 /** `LARK_BOT_<AGENT>_COMMAND`, such as `LARK_BOT_OPENCODE_COMMAND`. */
 function agentCommands(source: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(AGENTS.flatMap(({ id }) => {
-    const command = nonEmpty(source[`LARK_BOT_${id.toUpperCase()}_COMMAND`]);
+    const command = nonEmpty(source[`LARK_BOT_${id.toUpperCase().replaceAll('-', '_')}_COMMAND`]);
     return command === undefined ? [] : [[id, command]];
   }));
 }
@@ -215,7 +213,6 @@ export function loadRuntimeEnv(
       'LARK_BOT_SCOPE_CONCURRENCY',
     ),
     notificationDefault: parseNotificationDefault(source.LARK_BOT_NOTIFICATION_DEFAULT),
-    planGate: source.LARK_BOT_PLAN_GATE?.trim().toLowerCase() !== 'off',
     permissionDefault: parsePermissionDefault(source.LARK_BOT_PERMISSION_DEFAULT),
     retentionMsgs: parseNonNegativeInt(
       source.LARK_BOT_RETENTION_MSGS,

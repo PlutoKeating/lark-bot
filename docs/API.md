@@ -1,18 +1,22 @@
 # 接口
 
-lark-bot 以命令行程序发布，不导出可引用的模块。本文列出命令行、本地文件和适配器契约。
+HailIt 以命令行程序发布，不导出可引用的模块。本文列出命令行、本地文件和适配器契约。
 
 ## 1. 命令行
 
 | 命令 | 作用 |
 | --- | --- |
-| `lark-bot setup [--no-guardian]` | 安装程序、建立飞书应用、安装并启动后台服务与守护；`--no-guardian` 不装守护 |
-| `lark-bot start` | 前台运行 |
-| `lark-bot doctor` | 检查配置、目录、agent、服务、守护与飞书通道 |
-| `lark-bot upgrade` | 安装最新版本并更新守护，选项见下 |
-| `lark-bot service install\|start\|status\|restart\|stop\|uninstall\|logs` | 管理后台服务 |
-| `lark-bot guardian install\|uninstall\|status\|run` | 管理守护；`run` 前台运行 |
-| `lark-bot bot add\|list\|status\|remove` | 管理多个机器人；`bot add --model <模型>` 设它的默认模型 |
+| `hailit setup [--no-guardian]` | 安装程序、建立飞书应用、安装并启动后台服务与守护；`--no-guardian` 不装守护 |
+| `hailit start` | 前台运行 |
+| `hailit doctor` | 检查配置、目录、agent、服务、守护与飞书通道 |
+| `hailit upgrade` | 安装最新版本并更新守护，选项见下 |
+| `hailit service install\|start\|status\|restart\|stop\|uninstall\|logs` | 管理后台服务 |
+| `hailit guardian install\|uninstall\|status\|run` | 管理守护；`run` 前台运行 |
+| `hailit open [--no-browser]` | 打开本机网页 |
+| `hailit export [文件]`、`hailit import <文件> [--replace]` | 全部带走，再放回来 |
+| `hailit before-login on\|off\|status` | 是否随电脑启动，不等人登录 |
+| `hailit leave` | 停掉并移除后台服务，数据留下 |
+| `hailit bot add\|list\|status\|remove` | 管理多个机器人；`bot add --model <模型>` 设它的默认模型 |
 
 `setup`、`start`、`doctor` 接受 `--profile`（默认 `default`）、`--workspace`、`--app-id`、`--app-secret`、`--tenant`。环境变量见 [`.env.example`](../.env.example)。
 
@@ -47,6 +51,8 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | `profiles/<名>/sessions.json` | 会话记录：`agent`、会话 ID、对话与用量，按 scope 与目录保存 |
 | `profiles/<名>/agents.json` | 每个会话选的 agent、默认 agent，以及每个 agent 的模型选择 |
 | `profiles/<名>/jobs.json` | 任务账本 |
+| `profiles/<名>/scope-settings.json` | 每个会话的超时、并行、保留条数与卡片密度 |
+| `profiles/<名>/jellit.json` | 与 JellIt 的配对、交来的事和还没送出的进度 |
 | `profiles/<名>/guardian/heartbeat.json` | 机器人的心跳与飞书通道状态 |
 | `profiles/<名>/update.json`、`update.log` | 进行中的更新，重启后据此报告结果；更新过程的输出 |
 | `profiles/<名>/archives/` | 归档，独立的 Git 仓库 |
@@ -87,11 +93,10 @@ lark-bot 以命令行程序发布，不导出可引用的模块。本文列出�
 | --- | --- |
 | `lark_notify` | 发消息到当前或其他已知会话 |
 | `lark_ask_user` | 发提问卡并等待回答 |
-| `lark_request_plan_approval` | 把完整计划发到会话并等待批准 |
 | `lark_send_file` | 把文件发回当前会话 |
 | `lark_manual` | 渠道的安装、配置与诊断说明，以及全部命令 |
 | `lark_settings` | 读取设置、可选项与命令用法 |
 | `lark_configure` | 执行一条或多条设置命令 |
 | `lark_start_task` | 在本项目或其他项目另开话题 |
 
-使用指引在 `src/notify/agent-guidance.ts`，随 MCP 下发。
+使用说明随 MCP 下发，只讲这些工具，不讲做事方式。

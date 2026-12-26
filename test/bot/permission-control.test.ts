@@ -1,4 +1,3 @@
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
@@ -10,15 +9,13 @@ function setup() {
   activeRuns.set('a', { runId: 'r', workspaceCwd: '/w', sessionId: () => 'session-a', stop: async () => {} });
   const approvals = new ApprovalRegistry();
   const refreshPermissions = vi.fn().mockResolvedValue(undefined);
-  const plans = new PlanApprovalRegistry();
   const control = new PermissionControl({
-    store: new PermissionPolicyStore(':memory:'), activeRuns, approvals, plans, agents: { refreshPermissions },
+    store: new PermissionPolicyStore(':memory:'), activeRuns, approvals, agents: { refreshPermissions },
   });
   const approval = approvals.register('a', {
     id: 'x', sessionId: 'session-a', toolName: 'bash', reason: undefined, options: [],
   }, 'session-a');
-  const plan = plans.register('a', 'session-a').promise;
-  return { control, approval, plan, approvals, plans, refreshPermissions };
+  return { control, approval, approvals, refreshPermissions };
 }
 
 describe('PermissionControl', () => {
@@ -39,7 +36,6 @@ describe('PermissionControl', () => {
     await t.control.set('a', 'allow');
     await expect(t.approval).resolves.toBe('allowed-once');
     expect(t.approvals.pendingCount('a', 'session-a')).toBe(1);
-    expect(t.plans.pendingCount('a', 'session-a')).toBe(1);
   });
 
   it('does not touch a conversation with its own policy when the global one changes', async () => {

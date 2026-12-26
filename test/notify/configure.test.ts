@@ -1,8 +1,8 @@
+import { DensityStore } from '../../src/bot/density-store.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
-import { ExecutionModeStore } from '../../src/bot/execution-mode-store.js';
 import { PermissionControl } from '../../src/bot/permission-control.js';
 import { PermissionPolicyStore, type PermissionPolicy } from '../../src/bot/permission-policy-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
@@ -13,7 +13,6 @@ import type { CommandContext } from '../../src/commands/index.js';
 import { buildConfigureHandler } from '../../src/notify/configure-handler.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
-import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
 import { agentStub, hubOf, withAgent } from '../fixtures/agent.js';
 import { channelStubs } from '../fixtures/channel.js';
 
@@ -31,14 +30,14 @@ async function setup(policy: PermissionPolicy) {
   const store = new PermissionPolicyStore(':memory:');
   await store.set(SCOPE, policy);
   const permissions = new PermissionControl({
-    store, activeRuns, approvals, plans: new PlanApprovalRegistry(), agents: hubOf(),
+    store, activeRuns, approvals, agents: hubOf(),
   });
   const channel = channelStubs();
   const working = withAgent(agentStub({
     listModels: async () => ({ providers: [{ id: 'p', displayName: 'P', models: [{ id: 'standard' }, { id: 'large' }] }], default: { provider: 'p', model: 'standard' } }),
   }));
   const { models } = working.agent;
-  const executionModes = new ExecutionModeStore(':memory:');
+  const densityStore = new DensityStore();
   const applyModel = vi.fn(async (): Promise<string | undefined> => undefined);
   const senders: Array<string | undefined> = [];
   const workspaces = new WorkspaceStore(':memory:');
@@ -49,7 +48,7 @@ async function setup(policy: PermissionPolicy) {
       senders.push(senderId);
       return {
         scope, senderId, chatId: SCOPE, messageId: 'msg-1', threadId: undefined, chatMode: 'p2p',
-        sessions, workspaces, activeRuns, scopeDirectory, approvals, permissions, ...working, executionModes, channel,
+        sessions, workspaces, activeRuns, scopeDirectory, approvals, permissions, ...working, densityStore, channel,
         runPolicies: new RunPolicyStore(),
         concurrencyStore: new ConcurrencyStore(),
         roleStore: new RoleStore(':memory:'),
@@ -72,25 +71,24 @@ async function setup(policy: PermissionPolicy) {
     expect(approvals.resolve(SCOPE, id, outcome, actorId)).toBe(true);
     return card;
   };
-  return { configure, press, channel, models, executionModes, permissions, activeRuns, approvals, applyModel, senders, sessions };
+  return { configure, press, channel, models, densityStore, permissions, activeRuns, approvals, applyModel, senders, sessions };
 }
 
 describe('lark_configure', () => {
   it('asks first, then runs every command as the person who approved', async () => {
     const t = await setup('ask');
     t.applyModel.mockResolvedValue('p/large');
-    const result = t.configure(['/model use p/large', '/mode deep']);
+    const result = t.configure(['/model use p/large', '/density detailed']);
     const card = await t.press('allowed-once', 'admin');
     expect(card).toContain('换个更强的模型');
     expect(card).toContain('/model use p/large');
-    expect(card).toContain('任务强度');
+    expect(card).toContain('步骤详情');
     expect(t.models.get(SCOPE)).toBeUndefined();
     const { ok, result: text } = await result;
     expect(ok).toBe(true);
     expect(text).toContain('This turn continues with p/large');
-    expect(text).toContain('[Execution mode: deep]');
     expect(t.models.get(SCOPE)).toBe('p/large');
-    expect(t.executionModes.get(SCOPE)).toBe('deep');
+    expect(t.densityStore.get(SCOPE)).toBe('detailed');
     expect(t.senders).toEqual(['admin']);
     expect(t.channel.updateCard).toHaveBeenCalledOnce();
     expect(t.channel.sendMarkdown).not.toHaveBeenCalled();
@@ -107,18 +105,18 @@ describe('lark_configure', () => {
   it('withdraws the request when the tool call is aborted', async () => {
     const t = await setup('ask');
     const controller = new AbortController();
-    const result = t.configure(['/mode deep'], controller.signal);
+    const result = t.configure(['/density detailed'], controller.signal);
     await vi.waitFor(() => expect(t.channel.sendCard).toHaveBeenCalled());
     controller.abort();
     expect((await result).ok).toBe(false);
-    expect(t.executionModes.get(SCOPE)).toBe('balanced');
+    expect(t.densityStore.get(SCOPE)).toBe('standard');
   });
 
   it('never asks under bypass, and still lets only admins change permissions', async () => {
     const t = await setup('bypass');
-    const { result } = await t.configure(['/mode quick', '/permission ask']);
+    const { result } = await t.configure(['/density compact', '/permission ask']);
     expect(t.channel.sendCard).not.toHaveBeenCalled();
-    expect(t.executionModes.get(SCOPE)).toBe('quick');
+    expect(t.densityStore.get(SCOPE)).toBe('compact');
     expect(result).toContain('仅管理员');
     expect(t.permissions.get(SCOPE)).toBe('bypass');
     expect(t.senders).toEqual(['starter']);
@@ -126,7 +124,7 @@ describe('lark_configure', () => {
 
   it('asks under allow only for what decides access', async () => {
     const t = await setup('allow');
-    await t.configure(['/mode quick']);
+    await t.configure(['/density compact']);
     expect(t.channel.sendCard).not.toHaveBeenCalled();
     const result = t.configure(['/permission bypass']);
     await t.press('allowed-once', 'admin');
@@ -134,10 +132,24 @@ describe('lark_configure', () => {
     expect(t.permissions.get(SCOPE)).toBe('bypass');
   });
 
+  it('asks no more once the rest of the turn is allowed, except for what decides access', async () => {
+    const t = await setup('ask');
+    void t.approvals.register(SCOPE, { id: 'call', sessionId: undefined, toolName: 'bash', reason: '', options: [] }, 'run');
+    t.approvals.allowRest(SCOPE, 'call', 'starter');
+    expect((await t.configure(['/density detailed'])).ok).toBe(true);
+    expect(t.channel.sendCard).not.toHaveBeenCalled();
+    expect(t.densityStore.get(SCOPE)).toBe('detailed');
+
+    const guarded = t.configure(['/permission bypass']);
+    await t.press('rejected', 'admin');
+    expect((await guarded).result).toContain('declined');
+    expect(t.permissions.get(SCOPE)).toBe('ask');
+  });
+
   it('does not take switching to allow as consent for more access', async () => {
     const t = await setup('ask');
     const access = t.configure(['/permission bypass']);
-    const effort = t.configure(['/mode deep']);
+    const effort = t.configure(['/density detailed']);
     await vi.waitFor(() => expect(t.approvals.pendingCount(SCOPE)).toBe(2));
     await t.permissions.set(SCOPE, 'allow');
     await effort;
@@ -148,9 +160,9 @@ describe('lark_configure', () => {
 
   it('refuses changes under deny but still reads', async () => {
     const t = await setup('deny');
-    expect(await t.configure(['/mode deep'])).toMatchObject({ ok: false, error: expect.stringContaining('deny') });
+    expect(await t.configure(['/density detailed'])).toMatchObject({ ok: false, error: expect.stringContaining('deny') });
     expect((await t.configure(['/timeout'])).ok).toBe(true);
-    expect(t.executionModes.get(SCOPE)).toBe('balanced');
+    expect(t.densityStore.get(SCOPE)).toBe('standard');
   });
 
   it('starts a new session only after the turn that asked for it', async () => {
@@ -165,10 +177,10 @@ describe('lark_configure', () => {
 
   it('keeps the order of commands that follow a session switch', async () => {
     const t = await setup('bypass');
-    await t.configure(['/mode quick', '/new', '/mode deep']);
-    expect(t.executionModes.get(SCOPE)).toBe('quick');
+    await t.configure(['/density compact', '/new', '/density detailed']);
+    expect(t.densityStore.get(SCOPE)).toBe('compact');
     t.activeRuns.delete(SCOPE, 'run');
-    await vi.waitFor(() => expect(t.executionModes.get(SCOPE)).toBe('deep'));
+    await vi.waitFor(() => expect(t.densityStore.get(SCOPE)).toBe('detailed'));
     expect(t.sessions.getRaw(SCOPE, '/tmp/project')?.sessionId).toBeUndefined();
   });
 
@@ -183,14 +195,14 @@ describe('lark_configure', () => {
   it('reports saved settings when the running turn cannot switch models', async () => {
     const t = await setup('bypass');
     t.applyModel.mockRejectedValue(new Error('process is gone'));
-    expect(await t.configure(['/mode deep'])).toMatchObject({ ok: true, result: expect.stringContaining('process is gone') });
-    expect(t.executionModes.get(SCOPE)).toBe('deep');
+    expect(await t.configure(['/density detailed'])).toMatchObject({ ok: true, result: expect.stringContaining('process is gone') });
+    expect(t.densityStore.get(SCOPE)).toBe('detailed');
   });
 
   it('runs nothing when one command is not available', async () => {
     const t = await setup('bypass');
-    expect(await t.configure(['/mode deep', '/stop'])).toMatchObject({ ok: false, error: expect.stringContaining('/stop') });
-    expect(t.executionModes.get(SCOPE)).toBe('balanced');
+    expect(await t.configure(['/density detailed', '/stop'])).toMatchObject({ ok: false, error: expect.stringContaining('/stop') });
+    expect(t.densityStore.get(SCOPE)).toBe('standard');
   });
 
   it('describes settings, choices and commands', async () => {
@@ -198,7 +210,7 @@ describe('lark_configure', () => {
     const { result } = await t.configure();
     expect(result).toContain('permission: ask');
     expect(result).toContain('models of test: p/standard, p/large');
-    expect(result).toContain('/mode | /effort');
+    expect(result).toContain('/density');
     expect(result).not.toContain('/stop');
   });
 });

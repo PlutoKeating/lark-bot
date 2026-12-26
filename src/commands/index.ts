@@ -1,9 +1,12 @@
+import type { LarkChannel } from '@larksuite/channel';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { ActiveRuns } from '../bot/active-runs.js';
 import type { ApprovalRegistry } from '../bot/approvals.js';
+import type { GroupConsent } from '../bot/group-consent.js';
+import type { StepNudgeStore } from '../bot/step-nudge-store.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { PermissionControl } from '../bot/permission-control.js';
 import { isPermissionPolicy, type PermissionPolicy } from '../bot/permission-policy-store.js';
@@ -16,7 +19,6 @@ import type { ConcurrencyStore } from '../bot/concurrency-store.js';
 import type { QuestionRegistry } from '../bot/questions.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
 import type { RetentionStore } from '../bot/retention-store.js';
-import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import type { RoleStore } from '../bot/role-store.js';
 import type { IsolationStore, ScopeIsolationMode } from '../bot/isolation-store.js';
 import type { AccessManager } from '../config/access-manager.js';
@@ -58,12 +60,13 @@ import type {
   DiagnosticFile,
   DiagnosticRequestSnapshot,
 } from '../diagnostics/bundle.js';
-import type { ExecutionMode, ExecutionModeStore } from '../bot/execution-mode-store.js';
-import { renderExecutionModeCard } from '../card/execution-mode-card.js';
 import { renderUpdateCard, updateProgressText } from '../card/update-card.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
 import { handleMenu } from './console.js';
 import { handleOpen } from './open.js';
+import { handleJellit, handleMemory } from './companions.js';
+import { renderExperienceCard } from '../card/experience-card.js';
+import type { JellitLink } from '../jellit/link.js';
 import type { ProjectActivities } from '../bot/project-activity.js';
 import type { ProjectOverview } from '../bridge/project-overview.js';
 import type { ProjectGroups } from '../workspace/project-groups.js';
@@ -91,15 +94,8 @@ export interface CommandChannel {
   ): Promise<void>;
   /** Upload a raw image buffer (PNG/JPEG) as an image message (for QR binds). */
   sendImage(chatId: string, content: Buffer, options?: SendOptions): Promise<void>;
-  /** Create a group chat and seed it with members (Feishu `im.v1.chat.create`). */
-  createChat(opts: {
-    name: string;
-    description?: string;
-    inviteUserIds?: string[];
-    userIdType?: 'open_id' | 'user_id' | 'union_id';
-    chatMode?: 'group';
-    chatType?: 'private' | 'public';
-  }): Promise<{ chatId: string }>;
+  /** Opens a group with these people and the bot in it. */
+  createChat: LarkChannel['createChat'];
 }
 
 export interface CommandContext {
@@ -129,15 +125,15 @@ export interface CommandContext {
   archiveMaxAgeDays: number;
   approvals: ApprovalRegistry | undefined;
   questions: QuestionRegistry | undefined;
-  plans?: PlanApprovalRegistry;
   densityStore: DensityStore | undefined;
+  stepNudgeStore?: StepNudgeStore;
+  groupConsent?: GroupConsent;
   permissions?: PermissionControl;
   notificationPreferences?: NotificationPreferenceStore;
   defaultNotificationPreference?: NotificationPreference;
   notificationChannels?: NotificationChannelStore;
   notificationSinks?: OutboundSinkRegistry;
   replyPolicies?: ReplyPolicyStore;
-  executionModes?: ExecutionModeStore;
   agents: AgentHub;
   /** The agent this conversation works with. */
   agent: Agent;
@@ -158,6 +154,7 @@ export interface CommandContext {
   /** Replace the App Secret of the bot on a form that only the sender can submit. */
   appSecret?: { configured(): boolean; request(ownerId: string): Promise<void> };
   channelUpdates?: Pick<ChannelUpdate, 'check'>;
+  jellit?: Pick<JellitLink, 'paired' | 'pair' | 'unpair' | 'decide'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start'>;
   /** Pause the goals of these scopes, also between two of their turns. */
   pauseGoals?: (scopes: readonly string[]) => Promise<number>;
@@ -218,8 +215,8 @@ async function mentionUpdate(ctx: CommandContext): Promise<void> {
     await ctx.channel.sendMarkdown(
       ctx.chatId,
       bilingualMarkdown(
-        `⬆️ lark-bot 可更新：\`${current} → ${latest}\`。管理员可发送 \`/upgrade\`。`,
-        `⬆️ lark-bot update available: \`${current} → ${latest}\`. An admin can send \`/upgrade\`.`,
+        `⬆️ HailIt 可更新：\`${current} → ${latest}\`。管理员可发送 \`/upgrade\`。`,
+        `⬆️ HailIt update available: \`${current} → ${latest}\`. An admin can send \`/upgrade\`.`,
         ctx.languagePolicies?.get().plain,
       ),
       { replyTo: ctx.messageId },
@@ -240,7 +237,6 @@ export type StatusContext = Pick<
   | 'isolationMode'
   | 'approvals'
   | 'questions'
-  | 'plans'
   | 'permissions'
   | 'agent'
   | 'agents'
@@ -264,7 +260,6 @@ function conversationStateFor(ctx: StatusContext) {
     pending: {
       approvals: waiting(ctx.approvals),
       questions: waiting(ctx.questions),
-      plans: waiting(ctx.plans),
     },
     ...(ctx.jobs ? { jobs: ctx.jobs.counts(ctx.scope, cwd) } : {}),
   };
@@ -444,8 +439,8 @@ async function handleRestart(args: string, ctx: CommandContext): Promise<void> {
     const { profile } = ctx.restarts;
     await reply(
       ctx,
-      `机器人没有装成后台服务，重启后没有人能把它拉起来。请在电脑上运行 \`npx lark-bot@latest service install --profile ${profile}\`。`,
-      `The bot is not installed as a background service, so nothing would start it again. Run \`npx lark-bot@latest service install --profile ${profile}\` on the computer.`,
+      `机器人没有装成后台服务，重启后没有人能把它拉起来。请在电脑上运行 \`npx hailit@latest service install --profile ${profile}\`。`,
+      `The bot is not installed as a background service, so nothing would start it again. Run \`npx hailit@latest service install --profile ${profile}\` on the computer.`,
     );
     return;
   }
@@ -491,8 +486,8 @@ async function handleDoctor(_args: string, ctx: CommandContext): Promise<void> {
   } catch {
     await reply(
       ctx,
-      '⚠️ 诊断包生成失败。请稍后重试；若持续失败，请在本机运行 `lark-bot doctor`。',
-      '⚠️ Failed to generate the diagnostic bundle. Retry later; if it keeps failing, run `lark-bot doctor` locally.',
+      '⚠️ 诊断包生成失败。请稍后重试；若持续失败，请在本机运行 `hailit doctor`。',
+      '⚠️ Failed to generate the diagnostic bundle. Retry later; if it keeps failing, run `hailit doctor` locally.',
     );
     return;
   }
@@ -512,8 +507,8 @@ async function handleDoctor(_args: string, ctx: CommandContext): Promise<void> {
     }
     await reply(
       ctx,
-      '⚠️ 诊断包发送失败。请稍后重试；若持续失败，请在本机运行 `lark-bot doctor`。',
-      '⚠️ Failed to send the diagnostic bundle. Retry later; if it keeps failing, run `lark-bot doctor` locally.',
+      '⚠️ 诊断包发送失败。请稍后重试；若持续失败，请在本机运行 `hailit doctor`。',
+      '⚠️ Failed to send the diagnostic bundle. Retry later; if it keeps failing, run `hailit doctor` locally.',
     );
     return;
   }
@@ -546,7 +541,7 @@ async function handleJobs(args: string, ctx: CommandContext): Promise<void> {
     return;
   }
   const cwd = ctx.workspaces.cwdFor(ctx.scope) ?? ctx.defaultWorkspace;
-  const [sub, id] = args.trim().split(/\s+/, 2);
+  const [sub, id, ...others] = args.trim().split(/\s+/);
   const records = ctx.jobs.list(ctx.scope, cwd, 20);
 
   if (sub === 'retry') {
@@ -554,7 +549,9 @@ async function handleJobs(args: string, ctx: CommandContext): Promise<void> {
       await reply(ctx, '用法：`/jobs retry <消息ID>`', 'Usage: `/jobs retry <message-id>`');
       return;
     }
-    const queued = await ctx.requeueJob?.(id, ctx.scope, cwd);
+    // Messages that were answered together are tried again together.
+    let queued = false;
+    for (const each of [id, ...others]) queued = await ctx.requeueJob?.(each, ctx.scope, cwd) === true || queued;
     await reply(
       ctx,
       queued
@@ -732,22 +729,24 @@ async function handleConcurrency(args: string, ctx: CommandContext): Promise<voi
 
 const PERMISSION_LABELS: Record<PermissionPolicy, { zh: string; en: string; effectZh: string; effectEn: string }> = {
   ask: {
-    zh: '每次询问', en: 'ask every time',
-    effectZh: '高风险操作会先发卡片等你批准。', effectEn: 'High-risk actions wait for your approval card.',
+    zh: '跟随 agent', en: 'as the agent is set',
+    effectZh: 'agent 按你给它配的权限做事，它要问的会发卡片给你。',
+    effectEn: 'The agent works with the permissions you gave it; what it asks for comes to you as a card.',
   },
   allow: {
-    zh: '自动放行工具', en: 'auto-allow tools',
-    effectZh: '工具审批自动通过；计划确认和 agent 自己的文件沙箱仍然有效。',
-    effectEn: 'Tool approvals pass automatically; plan approval and the agent’s own file sandbox still apply.',
+    zh: '自动允许', en: 'allow automatically',
+    effectZh: 'agent 要问的自动同意；它自己的文件沙箱仍然有效。',
+    effectEn: 'What the agent asks for is allowed automatically; its own file sandbox still applies.',
   },
   deny: {
-    zh: '直接拒绝', en: 'always deny',
-    effectZh: '高风险操作会被直接拒绝。', effectEn: 'High-risk actions are refused.',
+    zh: '一律拒绝', en: 'always deny',
+    effectZh: 'agent 要问的一律拒绝；它不用问的照做。',
+    effectEn: 'What the agent asks for is refused; what it may do without asking goes on.',
   },
   bypass: {
     zh: '全部放行', en: 'bypass all permissions',
-    effectZh: '⚠️ 所有命令直接执行：不发计划确认、不发工具审批、不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
-    effectEn: '⚠️ Every command runs directly: no plan approval, no tool approval, no file sandbox. Anyone who can message the bot can make it run anything on this host.',
+    effectZh: '⚠️ agent 什么都不问，也不受文件沙箱限制。能给机器人发消息的人都能让它在这台主机上执行任意操作。',
+    effectEn: '⚠️ The agent asks nothing and has no file sandbox. Anyone who can message the bot can make it run anything on this host.',
   },
 };
 
@@ -809,6 +808,25 @@ async function handlePermission(args: string, ctx: CommandContext): Promise<void
   );
 }
 
+async function handleSteps(args: string, ctx: CommandContext): Promise<void> {
+  const choice = args.trim().toLowerCase();
+  const { stepNudgeStore: store, senderId } = ctx;
+  if (!store || !senderId || !['', 'on', 'off'].includes(choice)) {
+    await reply(ctx, '用法：`/steps [on|off]`', 'Usage: `/steps [on|off]`');
+    return;
+  }
+  if (choice) await store.set(senderId, choice === 'on');
+  if (store.get(senderId)) {
+    await reply(
+      ctx,
+      '每步轻提醒：**开**。agent 每做一步，消息列表里的进度就更新一次，手机轻轻提醒一下；挨得很近的几步只提醒一次。用 `/steps off` 关掉。',
+      'Step nudges: **on**. With each step of the agent the progress in your message list changes and the phone notifies lightly; steps close together count as one. Turn it off with `/steps off`.',
+    );
+  } else {
+    await reply(ctx, '每步轻提醒：**关**，只影响你自己。用 `/steps on` 打开。', 'Step nudges: **off**, for you alone. Turn them on with `/steps on`.');
+  }
+}
+
 async function handleDensity(args: string, ctx: CommandContext): Promise<void> {
   const input = args.trim().toLowerCase();
   if (!input) {
@@ -832,51 +850,6 @@ async function handleDensity(args: string, ctx: CommandContext): Promise<void> {
   }
   ctx.densityStore?.set(ctx.scope, density);
   await reply(ctx, `已设置当前会话卡片密度：**${density}**。`, `Set this session’s card density to **${density}**.`);
-}
-
-async function handleExecutionMode(args: string, ctx: CommandContext): Promise<void> {
-  const input = args.trim().toLowerCase();
-  if (!ctx.executionModes) {
-    await reply(ctx, '当前运行环境未启用执行模式存储。', 'Execution mode storage is unavailable in this runtime.');
-    return;
-  }
-  if (!input) {
-    const current = ctx.executionModes.get(ctx.scope);
-    const actorId = ctx.senderId;
-    if (ctx.channel.sendCard && actorId) {
-      try {
-        await ctx.channel.sendCard(ctx.chatId, renderExecutionModeCard({
-          scope: ctx.scope,
-          current,
-          actorId,
-        }), { replyTo: ctx.messageId, ...(ctx.threadId ? { threadId: ctx.threadId } : {}) });
-        return;
-      } catch {
-        // Preserve a complete text path when interactive cards are unavailable.
-      }
-    }
-    await reply(ctx,
-      `当前执行模式：**${current}**。可用 \`/mode quick|balanced|deep\` 切换；下一轮生效。`,
-      `Current execution mode: **${current}**. Use \`/mode quick|balanced|deep\`; changes apply next turn.`);
-    return;
-  }
-  if (input !== 'quick' && input !== 'balanced' && input !== 'deep') {
-    await reply(ctx, '用法：`/mode [quick|balanced|deep]`', 'Usage: `/mode [quick|balanced|deep]`');
-    return;
-  }
-  await ctx.executionModes.set(ctx.scope, input as ExecutionMode);
-  await reply(ctx,
-    `已将当前会话执行模式设为 **${input}**，从下一轮生效；正在运行的任务与现有上下文不受影响。`,
-    `Set this session’s execution mode to **${input}** for the next turn. Active work and existing context are unchanged.`);
-}
-
-async function handleEffortAlias(args: string, ctx: CommandContext): Promise<void> {
-  await reply(
-    ctx,
-    '`/effort` 是 `/mode` 的别名，只控制任务执行强度；模型推理档位由模型适配器决定。',
-    '`/effort` is an alias for `/mode`; it controls task execution intensity, not the model reasoning-effort setting.',
-  );
-  await handleExecutionMode(args, ctx);
 }
 
 async function handleAsk(args: string, ctx: CommandContext): Promise<void> {
@@ -928,18 +901,25 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
 
   if (kind === 'list') {
     const snapshot = ctx.accessManager.snapshot();
+    const { groupConsent: consent } = ctx;
+    const chats = [...new Set([...snapshot.allowedChats, ...(consent?.allowed ?? [])])].join(', ');
+    // An allowlist of groups leaves no question open.
+    const [othersZh, othersEn] = !consent || snapshot.allowedChats.length > 0 ? []
+      : consent.all ? [`其他群：都放行了${consent.refused.length > 0 ? `，除了 ${consent.refused.join(', ')}` : ''}`, `Other groups: all allowed${consent.refused.length > 0 ? ` except ${consent.refused.join(', ')}` : ''}`] : ['其他群：第一次用时先问管理员', 'Other groups: an admin is asked the first time'];
     await reply(
       ctx,
       [
-        '**访问白名单**',
+        '**访问白名单**：谁能指挥这台电脑',
         `users: ${snapshot.allowedUsers.join(', ') || '(空)'}`,
-        `chats: ${snapshot.allowedChats.join(', ') || '(空)'}`,
+        `chats: ${chats || '(空)'}`,
+        ...(othersZh ? [othersZh] : []),
         `admins: ${snapshot.admins.join(', ') || '(空)'}`,
       ].join('\n'),
       [
-        '**Access allowlists**',
+        '**Access allowlists**: who can direct this computer',
         `users: ${snapshot.allowedUsers.join(', ') || '(empty)'}`,
-        `chats: ${snapshot.allowedChats.join(', ') || '(empty)'}`,
+        `chats: ${chats || '(empty)'}`,
+        ...(othersEn ? [othersEn] : []),
         `admins: ${snapshot.admins.join(', ') || '(empty)'}`,
       ].join('\n'),
     );
@@ -981,11 +961,23 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
       return;
     }
     if (sub === 'group' && target) {
+      const { groupConsent } = ctx;
+      const all = groupConsent?.all;
+      await groupConsent?.forget(target);
       await ctx.accessManager.removeChat(target);
+      // While all groups are allowed, one is shut first and asked about after a second time.
+      if (all && target !== 'all') {
+        if (groupConsent?.of(target) === 'no') {
+          await reply(ctx, `\`${target}\` 不能再用了，其他群照旧。改主意时再发一次这条命令，它下次说话先问你。`, `\`${target}\` may no longer direct this computer; other groups still may. To be asked about it again, send this command once more.`);
+        } else {
+          await reply(ctx, `\`${target}\` 下次说话时先问你。`, `You will be asked about \`${target}\` the next time it wants something.`);
+        }
+        return;
+      }
       await reply(ctx, `已移除群聊：\`${target}\``, `Removed group chat: \`${target}\``);
       return;
     }
-    await reply(ctx, '用法：`/invite remove user <id>` 或 `/invite remove group <chatId>`', 'Usage: `/invite remove user <id>` or `/invite remove group <chatId>`');
+    await reply(ctx, '用法：`/invite remove user <id>` 或 `/invite remove group <chatId|all>`', 'Usage: `/invite remove user <id>` or `/invite remove group <chatId|all>`');
     return;
   }
 
@@ -998,6 +990,10 @@ async function requireAdmin(ctx: CommandContext): Promise<boolean> {
     return false;
   }
   return true;
+}
+
+async function handleExperience(_args: string, ctx: CommandContext): Promise<void> {
+  await ctx.channel.sendCard(ctx.chatId, renderExperienceCard(), { replyTo: ctx.messageId });
 }
 
 async function handleHelp(_args: string, ctx: CommandContext): Promise<void> {
@@ -1073,9 +1069,11 @@ const handlers: Record<string, Handler> = {
   '/replies': handleReplies,
   '/retention': handleRetention,
   '/archive': handleArchive,
+  '/steps': handleSteps,
+  '/memory': (args, ctx) => handleMemory(args, ctx),
+  '/jellit': handleJellit,
+  '/experience': handleExperience,
   '/density': handleDensity,
-  '/mode': handleExecutionMode,
-  '/effort': handleEffortAlias,
   '/agent': handleAgent,
   '/model': handleModel,
   '/config': handleModel,

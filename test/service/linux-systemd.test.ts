@@ -15,7 +15,7 @@ function makeSpec(overrides: Partial<ServiceSpec> = {}): ServiceSpec {
     label: 'io.lark-bot',
     profile: 'default',
     nodePath: '/usr/bin/node',
-    cliJsPath: '/home/user/lib/node_modules/lark-bot/dist/cli.js',
+    cliJsPath: '/home/user/lib/node_modules/hailit/dist/cli.js',
     envFile: '/home/user/.lark-bot/service/service.env',
     logFile: '/home/user/.lark-bot/profiles/default/logs/bot.log',
     env: { PATH: '/usr/bin' },
@@ -47,7 +47,7 @@ describe('buildSystemdUnit', () => {
     expect(unit).toContain('Restart=always');
     expect(unit).toContain('RestartSec=5');
     expect(unit).toContain(
-      'ExecStart=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/lark-bot/dist/cli.js start --profile default --env-file /home/user/.lark-bot/service/service.env',
+      'ExecStart=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/hailit/dist/cli.js start --profile default --env-file /home/user/.lark-bot/service/service.env',
     );
     expect(unit).toContain(
       'StandardOutput=append:/home/user/.lark-bot/profiles/default/logs/bot.log',

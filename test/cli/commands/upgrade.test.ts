@@ -23,7 +23,7 @@ async function makeHome(): Promise<string> {
 
 /** What an installation leaves behind. */
 async function installFakePackage(larkHome: string, version: string, name = 'lark-bot'): Promise<void> {
-  const manifest = join(resolveAppPaths(larkHome).appDir, 'node_modules', 'lark-bot', 'package.json');
+  const manifest = join(resolveAppPaths(larkHome).appDir, 'node_modules', 'hailit', 'package.json');
   await mkdir(join(manifest, '..'), { recursive: true });
   await writeFile(manifest, JSON.stringify({ name, version }), 'utf8');
 }
@@ -54,7 +54,7 @@ function makeHarness(): Harness {
   const restartGuardian = vi.fn().mockResolvedValue({ ok: true, message: 'guardian 已重启' });
   const restartProfile = vi.fn().mockResolvedValue({ ok: true, message: 'profile 已重启' });
   const runDoctor = vi.fn().mockResolvedValue({
-    lines: ['lark-bot doctor', 'version: 0.11.0', 'config: missing'],
+    lines: ['hailit doctor', 'version: 0.11.0', 'config: missing'],
     critical: false,
   });
   return {
@@ -161,7 +161,7 @@ describe('lark-bot upgrade', () => {
       fetchLatestFn: async () => '0.12.0',
     });
 
-    expect(harness.install).toHaveBeenCalledWith(expect.anything(), 'lark-bot@0.12.0', expect.anything());
+    expect(harness.install).toHaveBeenCalledWith(expect.anything(), 'hailit@0.12.0', expect.anything());
     expect(harness.installGuardian).toHaveBeenCalledWith(
       expect.objectContaining({ profile: 'default' }),
     );
@@ -170,14 +170,14 @@ describe('lark-bot upgrade', () => {
     );
     const joined = harness.out.join('');
     expect(joined).toContain('✅ 包本体已更新到 0.12.0');
-    expect(joined).toContain('回滚命令：npx lark-bot@latest upgrade --rollback --restart');
+    expect(joined).toContain('回滚命令：npx hailit@latest upgrade --rollback --restart');
 
     const state = await loadUpgradeState(harness.stateFile);
     expect(state?.lastUpgrade).toMatchObject({
       fromVersion: '0.10.2',
       toVersion: '0.12.0',
       profile: 'default',
-      packageSpec: 'lark-bot@0.12.0',
+      packageSpec: 'hailit@0.12.0',
       guardianInstalled: true,
     });
   });
@@ -227,7 +227,7 @@ describe('lark-bot upgrade', () => {
       order.push(name);
       return { installed: true, restarted: false, suppressed: true, detail: 'intentionally stopped' };
     });
-    const cli = 'node /home/x/node_modules/lark-bot/dist/cli.js start';
+    const cli = 'node /home/x/node_modules/hailit/dist/cli.js start';
 
     await runWith(harness, {
       yes: true, restart: true, fetchLatestFn: async () => '0.12.0',
@@ -239,6 +239,24 @@ describe('lark-bot upgrade', () => {
     expect((await loadUpgradeState(harness.stateFile))?.lastUpgrade.pendingRestart).toBe(false);
   });
 
+  it('goes back for the bot that the guardian watches when none is named', async () => {
+    const harness = makeHarness();
+    harness.larkHome = await makeHome();
+    harness.guardianRoot = await makeHome();
+    harness.stateFile = join(harness.larkHome, 'upgrade-state.json');
+    await installFakePackage(harness.larkHome, '0.12.0');
+    await installFakeGuardian(harness.guardianRoot);
+    await writeFile(join(harness.larkHome, 'guardian.json'), JSON.stringify({ schemaVersion: 1, profile: 'work' }));
+    await writeFile(harness.stateFile, JSON.stringify({
+      schemaVersion: 1,
+      lastUpgrade: { at: '2026-08-15T23:00:00.000Z', fromVersion: '0.10.2', toVersion: '0.12.0', profile: 'work', packageSpec: 'hailit@0.12.0', guardianInstalled: true, pendingRestart: false },
+    }));
+    harness.install.mockImplementation(async () => installFakePackage(harness.larkHome, '0.10.2'));
+    await runWith(harness, { yes: true, rollback: true });
+    expect(harness.runDoctor).toHaveBeenCalledWith(expect.objectContaining({ profile: 'work' }));
+    expect((await loadUpgradeState(harness.stateFile))?.lastUpgrade).toMatchObject({ profile: 'work', toVersion: '0.10.2' });
+  });
+
   it('finishes an update whose package the worker already replaced', async () => {
     const harness = makeHarness();
     harness.larkHome = await makeHome();
@@ -248,11 +266,11 @@ describe('lark-bot upgrade', () => {
     await installFakeGuardian(harness.guardianRoot);
     const lastUpgrade = {
       at: '2026-08-15T23:00:00.000Z', fromVersion: '0.10.2', toVersion: '0.12.0', profile: 'default',
-      packageSpec: 'lark-bot@0.12.0', guardianInstalled: true, pendingRestart: true,
+      packageSpec: 'hailit@0.12.0', guardianInstalled: true, pendingRestart: true,
     };
     await writeFile(harness.stateFile, JSON.stringify({ schemaVersion: 1, lastUpgrade }));
 
-    await runWith(harness, { yes: true, restart: true, packageSpec: 'lark-bot@0.12.0' });
+    await runWith(harness, { yes: true, restart: true, packageSpec: 'hailit@0.12.0' });
 
     expect(harness.install).not.toHaveBeenCalled();
     // The guardian goes on watching the bot it was set up for.
@@ -342,7 +360,7 @@ describe('lark-bot upgrade', () => {
 
     // own.version is the repo's package.json version (0.11.0 in tests).
     const spec = harness.install.mock.calls[0]?.[1];
-    expect(spec).toMatch(/^lark-bot@/);
+    expect(spec).toMatch(/^hailit@/);
     expect(harness.installGuardian).toHaveBeenCalled();
   });
 
@@ -360,7 +378,7 @@ describe('lark-bot upgrade', () => {
           fromVersion: '0.10.2',
           toVersion: '0.11.0',
           profile: 'default',
-          packageSpec: 'lark-bot@0.11.0',
+          packageSpec: 'hailit@0.11.0',
           guardianInstalled: true,
         },
       }),
@@ -369,7 +387,7 @@ describe('lark-bot upgrade', () => {
 
     await runWith(harness, { yes: true, rollback: true });
 
-    expect(harness.install).toHaveBeenCalledWith(expect.anything(), 'lark-bot@0.10.2', expect.anything());
+    expect(harness.install).toHaveBeenCalledWith(expect.anything(), 'hailit@0.10.2', expect.anything());
     const state = await loadUpgradeState(harness.stateFile);
     expect(state?.lastUpgrade.toVersion).toBe('0.10.2');
   });
@@ -386,7 +404,7 @@ describe('lark-bot upgrade', () => {
       listProcessesFn: async () => [
         {
           pid: 4242,
-          cmdline: 'node /home/x/node_modules/lark-bot/dist/cli.js start --profile default',
+          cmdline: 'node /home/x/node_modules/hailit/dist/cli.js start --profile default',
         },
       ],
     });
@@ -410,7 +428,7 @@ describe('lark-bot upgrade', () => {
       listProcessesFn: async () => [
         {
           pid: 4242,
-          cmdline: 'node /home/x/node_modules/lark-bot/dist/cli.js start --profile default',
+          cmdline: 'node /home/x/node_modules/hailit/dist/cli.js start --profile default',
         },
       ],
     });
@@ -437,7 +455,7 @@ describe('lark-bot upgrade', () => {
       restart: true,
       fetchLatestFn: async () => '0.12.0',
       listProcessesFn: async () => ['default', 'second'].map((profile, index) => ({
-        pid: 4242 + index, cmdline: `node /home/x/node_modules/lark-bot/dist/cli.js start --profile ${profile}`,
+        pid: 4242 + index, cmdline: `node /home/x/node_modules/hailit/dist/cli.js start --profile ${profile}`,
       })),
     });
     const envOf = (name: string): NodeJS.ProcessEnv =>
@@ -465,7 +483,7 @@ describe('lark-bot upgrade', () => {
       fetchLatestFn: async () => '0.12.0',
       listProcessesFn: async () => [{
         pid: 4242,
-        cmdline: 'node /home/x/node_modules/lark-bot/dist/cli.js start --profile default',
+        cmdline: 'node /home/x/node_modules/hailit/dist/cli.js start --profile default',
       }],
     });
 
@@ -485,7 +503,7 @@ describe('lark-bot upgrade', () => {
       fetchLatestFn: async () => '0.12.0',
       listProcessesFn: async () => [{
         pid: 4242,
-        cmdline: 'node /home/x/node_modules/lark-bot/dist/cli.js start --profile default',
+        cmdline: 'node /home/x/node_modules/hailit/dist/cli.js start --profile default',
       }],
     })).rejects.toThrow('没能重启：default');
 

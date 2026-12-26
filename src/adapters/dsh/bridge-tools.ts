@@ -58,7 +58,7 @@ async function request<T>({ url, token }: McpEndpoint, method: string, params: o
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     ...(signal === undefined ? {} : { signal }),
   });
-  if (!response.ok) throw new Error(`the tools of lark-bot answered ${String(response.status)}`);
+  if (!response.ok) throw new Error(`the tools of HailIt answered ${String(response.status)}`);
   const body = await response.text();
   const message = response.headers.get('content-type')!.startsWith('text/event-stream')
     ? body.split('\n').find((line) => line.startsWith('data: '))!.slice('data: '.length)
