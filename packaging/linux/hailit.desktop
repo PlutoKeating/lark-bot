@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HailIt
+Comment=Command this computer from your phone
+Comment[zh_CN]=人在外面，用手机指挥这台电脑
+Exec=/usr/bin/hailit open
+Icon=hailit
+Terminal=false
+Categories=Utility;

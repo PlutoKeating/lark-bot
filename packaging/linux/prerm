@@ -1,0 +1,7 @@
+#!/bin/sh
+# The bots run as their users; what starts them must not outlive the program.
+[ "$1" = remove ] || exit 0
+getent passwd | while IFS=: read -r user _ uid _ _ home _; do
+  [ -d "$home/.lark-bot/service" ] || continue
+  runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" /opt/hailit/hailit leave </dev/null || true
+done

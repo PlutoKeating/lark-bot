@@ -54,7 +54,7 @@ import { loadRuntimeEnv } from '../../config/env.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { routeText } from '../../agents/models.js';
 import { log } from '../../core/logger.js';
-import { onboardPersonalAgent } from '../../onboard/registration.js';
+import { onboardPersonalAgent, type RegistrationDeps } from '../../onboard/registration.js';
 import { prepareAttachments } from '../../media/attachments.js';
 import { SessionStore } from '../../session/store.js';
 import { archiveScopeSlug, SessionArchive } from '../../session/archive.js';
@@ -122,6 +122,8 @@ export interface EnsureProfileOptions {
   env: RuntimeEnv;
   profileName: string;
   allowOnboarding: boolean;
+  /** How the code to scan is shown; in the terminal without it. */
+  onboarding?: RegistrationDeps;
 }
 
 export async function ensureBotProfile(
@@ -148,7 +150,7 @@ export async function ensureBotProfile(
   }
 
   try {
-    const created = await onboardPersonalAgent();
+    const created = await onboardPersonalAgent(options.onboarding);
     const onboardingProfile: Parameters<ConfigStore['saveProfile']>[1] = {
       tenant: created.tenant,
       appId: created.appId,

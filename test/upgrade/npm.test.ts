@@ -27,7 +27,7 @@ describe('npmRoutes', () => {
 
 describe('npmCommand', () => {
   it('avoids the .cmd shim Node refuses to spawn on Windows', () => {
-    expect(npmCommand('linux', '/usr/bin/node')).toEqual({ command: 'npm', prefix: [] });
+    expect(npmCommand('linux', '/nowhere/bin/node')).toEqual({ command: 'npm', prefix: [] });
     expect(npmCommand('win32', '/node/node.exe')).toEqual({
       command: '/node/node.exe', prefix: [join('/node', 'node_modules', 'npm', 'bin', 'npm-cli.js')],
     });

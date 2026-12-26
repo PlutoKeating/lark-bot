@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import type { AppPaths } from '../config/app-paths.js';
+import { bundledApp } from '../platform/bundle.js';
 import { captureOutput } from '../platform/capture-output.js';
 import { withFileLock } from '../platform/file-lock.js';
 import { FIRST_VERSION, FORMER_PACKAGE_NAME, ownPackageInfo, PACKAGE_NAME, readManifest } from '../platform/own-package.js';
@@ -61,6 +62,8 @@ export interface InstallDeps {
   run?: typeof captureOutput;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  /** The complete copy an installer brought along. */
+  bundle?: string;
 }
 
 /** Install beside the current copy and swap, so an attempt that fails or is cut off leaves the working one in place. */
@@ -77,7 +80,12 @@ async function install(paths: AppPaths, spec: string, deps: InstallDeps): Promis
   const { command, prefix } = npmCommand();
   const deadline = Date.now() + (deps.timeoutMs ?? INSTALL_TIMEOUT_MS);
   let failure: InstallError | undefined;
-  for (const { registryArgs, env } of npmRoutes(deps.env)) {
+  const bundle = spec === packageSpec(ownPackageInfo().version) ? deps.bundle ?? bundledApp() : undefined;
+  if (bundle !== undefined) {
+    await rm(next, { recursive: true, force: true });
+    await cp(bundle, next, { recursive: true, filter: (path) => basename(path) !== 'bundle.json' });
+  }
+  for (const { registryArgs, env } of bundle === undefined ? npmRoutes(deps.env) : []) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     await rm(next, { recursive: true, force: true });

@@ -2,6 +2,8 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, Option } from 'commander';
 import { runExport, runImport } from './cli/commands/transfer.js';
+import { runOpen } from './cli/commands/open.js';
+import { thisComputer } from './desktop/computer.js';
 import { runDoctor } from './cli/commands/doctor.js';
 import { runBot } from './cli/commands/run.js';
 import { runSetup } from './cli/commands/setup.js';
@@ -193,6 +195,19 @@ export function buildProgram(): Command {
     .description('Stop and remove one instance while preserving its session data')
     .action(async (name: string) => runBotCommand('remove', { name }));
 
+  program
+    .command('open')
+    .description('Open the page where everything about this computer is set up')
+    .option('--no-browser', 'print the address instead')
+    .action(async (opts: { browser: boolean }) => {
+      await runOpen(opts);
+    });
+  program
+    .command('leave')
+    .description('Stop and remove the background services from this computer; conversations and settings stay')
+    .action(async () => {
+      await thisComputer().leave();
+    });
   program
     .command('export [file]')
     .description('Take everything along: all bots, sessions and settings in one file')

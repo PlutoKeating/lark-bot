@@ -3,6 +3,7 @@ import { loadRuntimeEnv } from '../../config/env.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
 import { ConfigStore } from '../../config/profile-store.js';
 import { installGuardian } from '../../guardian/install.js';
+import type { RegistrationDeps } from '../../onboard/registration.js';
 import { ServiceManager } from '../../service/manager.js';
 import type { ServiceStatus } from '../../service/types.js';
 import { installApp, ownPackageSpec } from '../../upgrade/app-install.js';
@@ -29,6 +30,9 @@ export interface SetupDeps {
   agents?: readonly AgentDefinition[];
   service?: { install(): Promise<ServiceStatus> };
   installGuardian?: typeof installGuardian;
+  /** How the code to scan is shown; in the terminal without it. */
+  onboarding?: RegistrationDeps;
+  onStep?: (step: 'install' | 'scan' | 'start') => void;
 }
 
 /** Everything a new bot needs: the package, a Feishu app, a service that keeps it running, and its safety net. */
@@ -46,17 +50,20 @@ export async function runSetup(options: SetupOptions = {}, deps: SetupDeps = {})
   const picked = pickAgent(agents, options.agent);
 
   const spec = ownPackageSpec(source);
+  deps.onStep?.('install');
   output(`正在安装 ${spec}……\n`);
   await (deps.install ?? installApp)(paths, spec, { env: source });
 
+  deps.onStep?.('scan');
   const store = new ConfigStore(paths.configFile);
   await store.load();
-  await (deps.ensureProfile ?? ensureBotProfile)(store, { env, profileName, allowOnboarding: true });
+  await (deps.ensureProfile ?? ensureBotProfile)(store, { env, profileName, allowOnboarding: true, ...(deps.onboarding && { onboarding: deps.onboarding }) });
 
   const choices = new AgentChoices(paths.profilePath(profileName, 'agents.json'));
   await choices.load();
   if (picked && (options.agent || choices.defaultAgent() === undefined)) await choices.setDefaultAgent(picked.id);
 
+  deps.onStep?.('start');
   const service = deps.service ?? new ServiceManager({ profile: profileName, env: source, paths });
   const status = await service.install();
   if (status.state !== 'running') {
