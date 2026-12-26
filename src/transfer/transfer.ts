@@ -1,9 +1,10 @@
+import { existsSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { AppPaths } from '../config/app-paths.js';
 import { ownPackageInfo } from '../platform/own-package.js';
-import { belongsToPerson, pack, personalFiles, unpack, type PackedFile } from './files.js';
+import { belongsToPerson, isPairing, pack, personalFiles, unpack, type PackedFile } from './files.js';
 
 const FORMAT = 'hailit-export';
 const FORMAT_VERSION = 1;
@@ -13,12 +14,16 @@ interface Export {
   version: number;
   app: string;
   createdAt: string;
+  /** Whether a bot was paired with JellIt, which stays behind. */
+  jellit?: true;
   files: Record<string, PackedFile>;
 }
 
 export interface ExportSummary {
   createdAt: string;
   bots: string[];
+  /** JellIt has to be connected again. */
+  jellit: boolean;
   files: number;
 }
 
@@ -29,7 +34,10 @@ export async function exportAll(paths: AppPaths, now = new Date()): Promise<Buff
   const files: Export['files'] = {};
   for (const path of await personalFiles(paths.root)) files[path] = await pack(join(paths.root, path));
   if (files['config.json'] === undefined) throw new TransferError('这台电脑上还没有可以带走的东西。');
-  const content: Export = { format: FORMAT, version: FORMAT_VERSION, app: ownPackageInfo().version, createdAt: now.toISOString(), files };
+  const paired = (await personalFiles(paths.root, isPairing)).length > 0;
+  const content: Export = {
+    format: FORMAT, version: FORMAT_VERSION, app: ownPackageInfo().version, createdAt: now.toISOString(), ...(paired ? { jellit: true } : {}), files,
+  };
   return gzipSync(JSON.stringify(content));
 }
 
@@ -53,43 +61,53 @@ function open(data: Buffer): Export {
 }
 
 export function describeExport(data: Buffer): ExportSummary {
-  const { createdAt, files } = open(data);
+  const { createdAt, files, jellit = false } = open(data);
   const config = JSON.parse(unpack(files['config.json']!).toString('utf8')) as { profiles?: Record<string, unknown> };
-  return { createdAt, bots: Object.keys(config.profiles ?? {}), files: Object.keys(files).length };
+  return { createdAt, bots: Object.keys(config.profiles ?? {}), jellit, files: Object.keys(files).length };
+}
+
+async function move(from: string, to: string, path: string): Promise<void> {
+  await mkdir(dirname(join(to, path)), { recursive: true });
+  await rename(join(from, path), join(to, path));
+}
+
+const places = ({ root }: AppPaths) => {
+  const previous = join(root, '.import-previous');
+  // Exists once everything there was has been put aside, so whatever lies in its place came from the export.
+  return { root, next: join(root, '.import-next'), previous, aside: join(previous, 'complete') };
+};
+
+const replaced = (path: string): boolean => belongsToPerson(path) || isPairing(path);
+
+/** Brings back what an import had put aside when it failed, or when the computer went off in the middle of it. */
+export async function undoUnfinishedImport(paths: AppPaths): Promise<void> {
+  const { root, next, previous, aside } = places(paths);
+  // Without anything left to bring in, the import was through and had only to clean up.
+  if (existsSync(next)) {
+    if (existsSync(aside)) for (const path of await personalFiles(root, replaced)) await rm(join(root, path), { force: true });
+    for (const path of await personalFiles(previous, replaced)) await move(previous, root, path);
+    await rm(next, { recursive: true, force: true });
+  }
+  await rm(previous, { recursive: true, force: true });
 }
 
 /** Puts an export in the place of what is there. The bots must not run meanwhile. */
 export async function importAll(paths: AppPaths, data: Buffer): Promise<void> {
   const { files } = open(data);
-  const next = join(paths.root, '.import-next');
-  const previous = join(paths.root, '.import-previous');
-  const move = async (from: string, to: string, path: string): Promise<void> => {
-    await mkdir(dirname(join(to, path)), { recursive: true });
-    await rename(join(from, path), join(to, path));
-  };
-  await rm(next, { recursive: true, force: true });
-  await rm(previous, { recursive: true, force: true });
+  await undoUnfinishedImport(paths);
+  const { root, next, previous, aside } = places(paths);
   for (const [path, file] of Object.entries(files)) {
     await mkdir(dirname(join(next, path)), { recursive: true });
     await writeFile(join(next, path), unpack(file), { mode: 0o600 });
   }
-  const taken: string[] = [];
-  const placed: string[] = [];
   try {
-    for (const path of await personalFiles(paths.root)) {
-      await move(paths.root, previous, path);
-      taken.push(path);
-    }
-    for (const path of Object.keys(files)) {
-      await move(next, paths.root, path);
-      placed.push(path);
-    }
+    for (const path of await personalFiles(root, replaced)) await move(root, previous, path);
+    await mkdir(aside, { recursive: true });
+    for (const path of Object.keys(files)) await move(next, root, path);
   } catch (error) {
-    for (const path of placed) await rm(join(paths.root, path), { force: true });
-    for (const path of taken) await move(previous, paths.root, path);
+    await undoUnfinishedImport(paths);
     throw error;
-  } finally {
-    await rm(next, { recursive: true, force: true });
   }
+  await rm(next, { recursive: true, force: true });
   await rm(previous, { recursive: true, force: true });
 }
