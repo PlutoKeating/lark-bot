@@ -3,14 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HarnessClientOptions } from '@deepseek-ai/dsh-sdk-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentModelRoute, AgentRun, AgentRunOptions, FollowUpRun, ProviderManager } from '../../../src/adapters/types.js';
+import type { AgentRun, AgentRunOptions, FollowUpRun } from '../../../src/adapters/types.js';
 import { SdkDshAdapter, type SdkAdapterOptions } from '../../../src/adapters/dsh/sdk-adapter.js';
 
 import { collect, FakeHarnessClient } from './fake-harness-client.js';
-
-/** dsh's own choice; the other parts of the manager have tests of their own. */
-const defaultsTo = (route: AgentModelRoute | undefined): SdkAdapterOptions['providers'] =>
-  () => ({ defaultModelSelection: async () => route }) as unknown as ProviderManager;
 
 interface Created {
   cwd: string;
@@ -25,7 +21,7 @@ function setup(
   const created: Created[] = [];
   const adapter = new SdkDshAdapter({
     launch: () => ({ command: 'node', args: ['bin.js', '--profile', 'p'], profile: 'p' }),
-    providers: defaultsTo({ provider: 'deepseek-official', model: 'deepseek-v4-flash' }),
+    defaultRoute: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
     clientFactory: (cwd, options) => {
       const client = new FakeHarnessClient();
       configure(client, created.length);
@@ -374,11 +370,29 @@ describe('SdkDshAdapter without a chosen model', () => {
     await adapter.dispose();
   });
 
-  it('says that there is none', async () => {
-    const { adapter } = setup({ providers: defaultsTo(undefined) });
-    expect(await collect(adapter.run(options(unset)))).toEqual([
-      { type: 'error', message: expect.stringContaining('no default model'), terminationReason: 'failed' },
-    ]);
+  it('asks dsh for its default, and says so when there is none', async () => {
+    for (const standard of [{ provider: 'p', model: 'm' }, undefined]) {
+      const clients: FakeHarnessClient[] = [];
+      const adapter = new SdkDshAdapter({
+        launch: () => ({ command: 'node', args: ['bin.js', '--profile', 'p'], profile: 'p' }),
+        clientFactory: () => {
+          const client = new FakeHarnessClient();
+          client.request = async () => ({ providers: [], default: standard }) as never;
+          clients.push(client);
+          return client as never;
+        },
+      });
+      const run = adapter.run(options(unset));
+      const events = collect(run);
+      if (standard === undefined) {
+        expect(await events).toEqual([
+          { type: 'error', message: expect.stringContaining('no default model'), terminationReason: 'failed' },
+        ]);
+      } else {
+        await vi.waitFor(() => expect(clients[1]?.initializations).toEqual([expect.objectContaining(standard)]));
+      }
+      await adapter.dispose();
+    }
   });
 });
 
@@ -452,7 +466,6 @@ describe('SdkDshAdapter process launch', () => {
     `);
     const adapter = new SdkDshAdapter({
       launch: () => ({ command: process.execPath, args: [script, '--profile', 'fake'], profile: 'fake' }),
-      providers: defaultsTo(undefined),
     });
     return { adapter, root };
   }

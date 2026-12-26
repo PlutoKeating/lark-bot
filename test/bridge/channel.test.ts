@@ -1,6 +1,5 @@
 import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
-import { normalizeBaseUrl } from '../../src/adapters/kit/address.js';
-import { agentStub, hubOf, providersStub } from '../fixtures/agent.js';
+import { hubOf } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   LarkChannel,
@@ -12,7 +11,6 @@ import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
-import { WizardStore } from '../../src/bot/wizard-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
 import { RunPolicyStore } from '../../src/bot/run-policy.js';
@@ -122,7 +120,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast', channelUpdates: { check: vi.fn(), decide } as never,
       accessManager: { isAdmin: (id: string) => id === 'ou_admin', subscribe: vi.fn(), snapshot: () => ({ allowedUsers: [], allowedChats: [], admins: ['ou_admin'] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
@@ -168,7 +166,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast', executionModes,
       accessManager: await openAccess(),
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
@@ -202,7 +200,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast', executionModes,
       accessManager: { isAdmin: () => false, subscribe: vi.fn(), snapshot: () => ({ allowedUsers: ['ou_owner'], allowedChats: ['chat-other'], admins: [] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
@@ -230,7 +228,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast', executionModes,
       accessManager,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
@@ -264,7 +262,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: { isAdmin: () => false, subscribe: vi.fn(), snapshot: () => ({ allowedUsers: [], allowedChats: [], admins: [] }) } as never,
       pending: { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) } as never,
@@ -309,7 +307,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never, defaultWorkspace: '/tmp/project',
@@ -387,7 +385,6 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: {
@@ -449,7 +446,6 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: {
@@ -515,7 +511,6 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: {
@@ -611,7 +606,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never, questions, defaultWorkspace: '/tmp/project',
@@ -660,7 +655,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never, questions, defaultWorkspace: '/tmp/project',
@@ -711,7 +706,7 @@ describe('startChannel', () => {
       isolationStore: { get: () => 'group', set: vi.fn() } as never,
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never, questions, defaultWorkspace: '/tmp/project',
@@ -779,7 +774,6 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never,
@@ -889,7 +883,6 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never,
@@ -997,7 +990,6 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never,
@@ -1045,7 +1037,6 @@ describe('startChannel', () => {
         archiveMax: 50,
         archiveMaxAgeDays: 90,
         defaultRunTimeoutMs: 300_000,
-          wizardStore: new WizardStore(),
         resolveDefaultModel: async () => 'alpha/fast',
         accessManager: {
           subscribe: vi.fn(),
@@ -1083,7 +1074,7 @@ describe('startChannel', () => {
     expect(await heardEverywhere({ chatId: 'oc-other' })).toBe(false);
   });
 
-  it('routes wizard card actions to the interactive config flow', async () => {
+  it('turns a model card into the next one and switches the model', async () => {
     const fake = makeChannel();
     const sessions = new SessionStore(':memory:');
     const workspaces = new WorkspaceStore(':memory:');
@@ -1106,7 +1097,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      agents: hubOf(agentStub({ providers: { ...providersStub(), normalizeAddress: normalizeBaseUrl } })),
+      agents: hubOf(),
       sessions,
       workspaces,
       activeRuns,
@@ -1124,7 +1115,6 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: new AccessManager(configStore, 'default'),
       pending: pending as never,
@@ -1132,16 +1122,15 @@ describe('startChannel', () => {
       createChannel: fake.createChannel,
     });
 
-    const tap = (value: object, extra: object = {}) => (fake.handlers.cardAction as (event: unknown) => Promise<void>)({
-      chatId: 'chat-1', operator: { openId: 'ou_admin' }, action: { value, tag: 'button', ...extra },
+    const tap = (value: object, extra: object = {}) => (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
+      chatId: 'chat-1', messageId: 'om_card', operator: { openId: 'ou_admin' }, action: { value, ...extra },
     });
-    const shown = () => JSON.stringify(fake.sent.at(-1)?.input);
-    await tap({ cmd: 'cfg', action: 'manage' }, { option: 'provider-add' });
-    expect(shown()).toContain('用哪家的模型？');
-    await tap({ cmd: 'wizard', flow: 'provider-add', step: 0, choose: 'other' });
-    expect(shown()).toContain('接口地址');
-    await tap({ cmd: 'wizard', flow: 'provider-add', step: 3, submit: true }, { formValue: { answer: 'not an address' } });
-    expect(shown()).toContain('不是合法 URL');
+    expect(JSON.stringify(await tap({ cmd: 'model', agent: 'test', action: 'find', purpose: 'default' }))).toContain('设默认模型');
+    const switched = await tap({ cmd: 'model', agent: 'test', action: 'use' }, { option: 'gateway/model-a' });
+    expect(switched).toMatchObject({ toast: { type: 'info' } });
+    expect(JSON.stringify(switched)).toContain('"initial_option":"gateway/model-a"');
+    // Cards of an earlier version have actions that no longer exist.
+    expect(await tap({ cmd: 'wizard', flow: 'provider-add' })).toMatchObject({ toast: { type: 'error' } });
   });
 
   it('reports a failing command instead of forwarding it to the agent', async () => {
@@ -1158,7 +1147,7 @@ describe('startChannel', () => {
       appId: 'cli_test',
       appSecret: 'secret',
       tenant: 'feishu',
-      agents: hubOf(agentStub({ providers: { ...providersStub(), listProviders: async () => { throw new Error('the agent is gone'); } } })),
+      agents: hubOf(),
       sessions,
       workspaces,
       activeRuns,
@@ -1176,8 +1165,7 @@ describe('startChannel', () => {
       archiveMax: 50,
       archiveMaxAgeDays: 90,
       defaultRunTimeoutMs: 300_000,
-      wizardStore: new WizardStore(),
-      resolveDefaultModel: async () => 'alpha/fast',
+      resolveDefaultModel: async () => { throw new Error('the agent is gone'); },
       accessManager: await openAccess(),
       pending: pending as never,
       defaultWorkspace: '/tmp/project',
@@ -1185,7 +1173,7 @@ describe('startChannel', () => {
     });
 
     await (fake.handlers.message as (msg: NormalizedMessage) => Promise<void>)(
-      message({ messageId: 'm-bad', content: '/model' }),
+      message({ messageId: 'm-bad', content: '/status' }),
     );
     const reply = fake.sent.at(-1);
     expect(JSON.stringify(reply?.input)).toContain('命令执行失败');
@@ -1208,7 +1196,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never, jobs, defaultWorkspace: '/tmp/project',
@@ -1243,7 +1231,7 @@ describe('startChannel', () => {
       retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
       archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
       defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90,
-      defaultRunTimeoutMs: 300_000, wizardStore: new WizardStore(),
+      defaultRunTimeoutMs: 300_000,
       resolveDefaultModel: async () => 'alpha/fast',
       accessManager: await openAccess(),
       pending: pending as never,

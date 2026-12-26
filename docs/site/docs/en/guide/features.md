@@ -57,12 +57,11 @@ Every group and topic has its own context. To start something else in the same p
 
 Tasks in one project share the project folder, so you see changes immediately. If two of them would edit the same files, tell it to use a separate worktree.
 
-## Switch models and providers
+## Switch models
 
-`/config` opens one card:
+`/model` opens a card with the models your agent can use now. Pick one: the next message uses it, and the context is kept. Admins set the default model on the same card.
 
-- Pick a model from the menu. The next message uses it, and the context is kept.
-- The other menu adds a provider, replaces a key or sets the default model. These need an admin.
+If the one you want is missing, sign in to it or add it in the agent on your computer, then send `/model` again.
 
 ## Let the agent change settings
 

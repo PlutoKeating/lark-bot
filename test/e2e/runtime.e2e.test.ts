@@ -76,7 +76,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
     await computer.registry.publish('0.2.0');
     await run(process.execPath, [
       join(import.meta.dirname, '..', '..', 'dist', 'cli.js'), 'setup',
-      '--profile', profile, '--app-id', 'cli_test', '--app-secret', 'secret', '--tenant', 'feishu',
+      '--profile', profile, '--app-id', 'cli_test', '--app-secret', 'secret', '--tenant', 'feishu', '--agent', 'opencode',
     ], { env: { ...env, LARK_BOT_SETUP_PACKAGE: 'lark-bot@0.2.0' } });
   }, 120_000);
 

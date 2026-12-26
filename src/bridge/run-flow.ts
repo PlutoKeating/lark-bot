@@ -220,6 +220,11 @@ export async function runNativeCommand(
   }
 }
 
+/** Only a private chat is certain to have no other readers. */
+function isShared({ channelContext }: RunFlowInput): boolean {
+  return channelContext?.chatType !== 'p2p';
+}
+
 function runOptions(
   input: RunFlowInput,
   { runId, workspaceCwd, sessionId, prompt, replyOptions }: {
@@ -232,6 +237,7 @@ function runOptions(
 ): AgentRunOptions {
   return {
     runId,
+    shared: isShared(input),
     runtimeKey: `${input.scope}\0${workspaceCwd}`,
     prompt,
     cwd: workspaceCwd,
@@ -292,6 +298,7 @@ function humanInputHandlers(
       ? {
           onApprovalRequest: approvalHandlerFor({
             ...shared,
+            othersRead: isShared(input),
             ownerOf,
             // Only a topic needs an anchor; elsewhere the card stands on its own.
             sendOptions: input.threadId === undefined ? {} : { ...sendOptions, threadId: input.threadId },
@@ -629,6 +636,8 @@ export function approvalHandlerFor(
     } & CardUpdater;
     chatId: string;
     scope: string;
+    /** Whether others read this conversation too. */
+    othersRead: boolean;
     task: (sessionId: string | undefined) => TaskContext;
     /** The run a request belongs to. */
     ownerOf?: (sessionId: string | undefined) => string;
@@ -640,9 +649,10 @@ export function approvalHandlerFor(
 ): (request: ApprovalRequest) => Promise<ApprovalDecision> {
   return async (request) => {
     const policy = input.permissionPolicies?.get(input.scope) ?? 'ask';
+    const harmless = request.risk === 'low' || (request.risk === 'personal' && !input.othersRead);
     if (policy === 'bypass') return { outcome: 'allowed-once' };
     if (policy === 'deny') {
-      if (request.risk !== 'low') try {
+      if (!harmless) try {
         await input.channel.sendMarkdown(
           input.chatId,
           deniedNotice(input.task(request.sessionId), request.toolName, request.toolInput),
@@ -656,7 +666,7 @@ export function approvalHandlerFor(
     if (request.risk === 'high' && input.plans?.required && !input.plans.covers(request.sessionId ?? '')) {
       return { outcome: 'rejected', denial: planGateDenial() };
     }
-    if (policy === 'allow' || request.risk === 'low') return { outcome: 'allowed-once' };
+    if (policy === 'allow' || harmless) return { outcome: 'allowed-once' };
     if (!input.approvals) return { outcome: 'cancelled' };
     const task = input.task(request.sessionId);
     const cardRequest: ApprovalRequest = {

@@ -2,9 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONSOLE_PAGES, renderConsoleCard } from '../../src/card/console-card.js';
 import { renderApprovalCard } from '../../src/card/approval-card.js';
-import {
-  renderConfigHubCard, renderWizardConfirmStepCard, renderWizardOptionsCard, renderWizardTextStepCard,
-} from '../../src/card/config-cards.js';
+import { modelChoices, renderModelCard, renderModelPicker } from '../../src/card/model-card.js';
 import { renderPlanApprovalCard } from '../../src/card/plan-approval-card.js';
 import { renderSecretCard } from '../../src/card/secret-card.js';
 import { renderConfigureCard } from '../../src/card/configure-card.js';
@@ -21,7 +19,6 @@ type Node = Record<string, any>;
 const provider = (id: string, models: number) => ({
   id, displayName: id, managed: true, models: Array.from({ length: models }, (_, index) => ({ id: `model-${index}` })),
 });
-const options = (count: number) => Array.from({ length: count }, (_, index) => ({ label: `o${index}`, value: `o${index}` }));
 
 const task = { cwd: '/work/shop', doing: 'd', request: 'r', lastSaid: 's' };
 const project = { chatId: 'oc_project', name: 'shop', cwd: '/work/shop', members: ['ou_owner'], lastOpened: 1 };
@@ -50,7 +47,7 @@ const cards: Record<string, object> = {
   }),
   ...Object.fromEntries((['single', 'multi', 'text'] as const).flatMap((kind) => [2, 9].map((count) => [
     `question ${kind} ${count}`,
-    renderQuestionCard({ task, id: 'q', kind, question: 'Which?', options: options(count).map(({ label }) => label) }),
+    renderQuestionCard({ task, id: 'q', kind, question: 'Which?', options: Array.from({ length: count }, (_, index) => `o${index}`) }),
   ]))),
   configure: renderConfigureCard({
     task, id: 'c', scope: 'oc', description: 'why', commands: [agentCommand('/permission bypass')!, agentCommand('/mode deep')!],
@@ -58,11 +55,12 @@ const cards: Record<string, object> = {
   mode: renderExecutionModeCard({ scope: 'oc', actorId: 'ou', current: 'deep' }),
   update: renderUpdateCard({ scope: 'oc', actorId: 'ou', offerId: 'o', current: '1.0.0', latest: '1.1.0' }),
   plan: renderPlanApprovalCard({ task, summary: 's', id: 'p', actionScope: 'oc' }),
-  secret: renderSecretCard({ id: 's', scope: 'oc', ownerId: 'ou', agent: 'a', target: 'credential', reference: 'K', purpose: 'p', createdAt: 1 }, task),
-  hub: renderConfigHubCard({ providers: [provider('a', 9), provider('b', 1)], defaultSelection: undefined, currentModel: 'm', currentSelection: 'a/model-1' }),
-  ...Object.fromEntries([3, 9].map((count) => [`wizard ${count}`, renderWizardOptionsCard({ flow: 'f', step: 0, question: '?', options: options(count) })])),
-  'wizard text': renderWizardTextStepCard({ flow: 'f', step: 1, question: '?', hint: 'h', problem: 'bad' }),
-  'wizard confirm': renderWizardConfirmStepCard({ flow: 'f', step: 2, summary: 's' }),
+  secret: renderSecretCard({ id: 's', scope: 'oc', ownerId: 'ou', createdAt: 1 }),
+  models: renderModelCard({ agent: { id: 'a', name: 'A' }, listing: { providers: [provider('a', 90), provider('b', 1)] }, current: { provider: 'a', model: 'model-1' }, standard: undefined }),
+  'no models': renderModelCard({ agent: { id: 'a', name: 'A' }, listing: { providers: [] }, current: undefined, standard: undefined }),
+  'model picker': renderModelPicker('a', modelChoices({ providers: [provider('a', 9)] }), 'default'),
+  'model search': renderModelPicker('a', [], 'use', true),
+  'many models found': renderModelPicker('a', modelChoices({ providers: [provider('a', 90)] }), 'use', true),
   status: renderStatusCard({
     scope: 'oc', isolation: 'p2p', directory: '/app', model: 'm', running: 0, queued: 0,
     pending: { approvals: 1, questions: 0, plans: 0 }, permission: 'allow',

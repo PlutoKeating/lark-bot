@@ -3,110 +3,26 @@ export interface AgentModelRoute {
   model: string;
 }
 
-/** A model of a provider. `unserved` ones are offered by the provider, but the agent has to be told about them first. */
 export interface OfferedModel {
   id: string;
   name?: string;
-  unserved?: true;
 }
 
 export interface ProviderSummary {
   id: string;
   displayName: string;
-  /** Empty while the provider cannot be used. The newest comes first where the agent knows. */
+  /** Empty while the provider cannot be used. */
   models: OfferedModel[];
-  /** Whether it is set up in the agent's configuration, and can be changed there. */
-  managed: boolean;
-  credentialRef?: string;
-  /** Why the list could not be refreshed, and when the one shown here was read. */
-  stale?: { reason: string; since?: number };
-}
-
-/** What a provider needs to know besides the key, such as an account id. */
-export interface ProviderField {
-  key: string;
-  title: string;
-  placeholder: string;
-}
-
-/** A provider to set up: one the agent ships, or the address of any other. */
-export interface ProviderDraft {
-  id: string;
-  /** Answers to the `fields` of the provider. */
-  fields?: Record<string, string>;
-  baseURL?: string;
-  api?: string;
-  /** Models of an address that does not list its own. */
-  models?: string[];
-}
-
-export interface ProviderInput {
-  id: string;
-  displayName?: string;
-  /** The name its key is stored under. */
-  credentialRef?: string;
-  api?: string;
-  baseURL?: string;
-  models?: ModelEntry[];
-}
-
-export interface ModelEntry {
-  id: string;
-  name?: string;
-  inputModalities?: Array<'text' | 'image'>;
 }
 
 /**
- * The providers, models and keys of one agent, kept where the agent itself keeps them: what is set up in the chat
- * also works on the computer, and the other way round. Errors are written for the person who made the change.
+ * What an agent offers with the accounts, keys and settings it already has. Those stay the business of the agent:
+ * the bot reads this list and says which model a conversation uses, and changes nothing else.
  */
-export interface ProviderManager {
-  /** Wire protocols an address of one's own may speak. */
-  readonly protocols: readonly string[];
-
-  /** The providers that are set up or signed in, with the models each offers now; the last list where one cannot be refreshed. */
-  listProviders(options?: { refresh?: boolean }): Promise<ProviderSummary[]>;
-  /** Providers that can be set up with nothing but a key, the best known first. */
-  availableProviders(): Promise<Array<{ id: string; name: string; fields?: ProviderField[] }>>;
-  /** Models added by hand, by provider. */
-  writtenModels(): Promise<Map<string, string[]>>;
-  /** How a provider is called, from what is known without asking anyone. */
-  providerName(id: string): string;
-
-  /** The address as the agent needs it, without the parts people paste along; throws when it is none. */
-  normalizeAddress(url: string, provider?: string): string;
-  newProviderId(baseURL: string): string;
-  /** Set up a provider whose key is stored already, and read its models with it. */
-  connectProvider(draft: ProviderDraft, credentialRef: string): Promise<ProviderSummary & { problem?: string }>;
-  upsertProvider(input: ProviderInput): Promise<void>;
-  /** The fields of `upsertProvider` that this provider has. */
-  editableFields(provider: string): ReadonlyArray<'baseURL' | 'displayName' | 'api' | 'credentialRef' | 'models'>;
-  removeProvider(id: string): Promise<boolean>;
-  /** Whether removing this provider deletes its key as well. */
-  removesKey(id: string): boolean;
-  addModel(provider: string, model: ModelEntry): Promise<void>;
-  removeModel(provider: string, model: string): Promise<boolean>;
-
-  /** Find a model someone asks for, `provider/model` or its name alone, among those that can be used now. */
-  resolveModelRoute(selection: string): Promise<AgentModelRoute | undefined>;
-  /** The same, and makes sure that the agent serves the model. That can change its configuration, which only admins may do. */
-  useModel(selection: string, admin: boolean): Promise<AgentModelRoute | undefined>;
-  /** Where a model leads without asking the provider. */
-  routeOf(selection: string): Promise<AgentModelRoute | undefined>;
-  /** The route of a model for a run. It was checked when it was chosen, so a provider that cannot list its models does not stop it. */
-  resolveRuntimeModelRoute(selection: string): Promise<AgentModelRoute | undefined>;
-  /** The model the agent uses when none was chosen in the chat. */
-  defaultModelSelection(): Promise<AgentModelRoute | undefined>;
-  setDefaultModel(selection: string): Promise<AgentModelRoute>;
-
-  /** The name a provider's key is stored under when nothing else was chosen. */
-  credentialNameFor(provider: string): string;
-  /** Throws when a key cannot be stored under this name. */
-  validateCredentialRef(ref: string): void;
-  listCredentialRefs(): Promise<string[]>;
-  hasCredential(ref: string): Promise<boolean>;
-  setCredential(ref: string, value: string): Promise<void>;
-  removeCredential(ref: string): Promise<boolean>;
+export interface ModelListing {
+  providers: ProviderSummary[];
+  /** The model the agent uses when none is chosen. */
+  default?: AgentModelRoute;
 }
 
 export type AgentEvent =
@@ -152,6 +68,8 @@ export interface ApprovalOption {
   kind: ApprovalOptionKind;
 }
 
+export type ToolRisk = 'low' | 'personal' | 'high';
+
 export interface ApprovalRequest {
   id: string;
   /** Runtime tool-call identity shown for audit; card action uses the unique id above. */
@@ -165,10 +83,10 @@ export interface ApprovalRequest {
   guarded?: boolean;
   /**
    * `low` changes nothing and runs without asking, unless the conversation denies all tools. `high` waits
-   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`). Without it a person
-   * is asked about this one call.
+   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`). `personal` is `low`
+   * in a private chat; where others read along, a person is asked. Without it a person is asked about this one call.
    */
-  risk?: 'low' | 'high';
+  risk?: ToolRisk;
   options: readonly ApprovalOption[];
   /** Aborted when the agent no longer waits for the answer. */
   signal?: AbortSignal;
@@ -207,6 +125,8 @@ export interface AgentRunOptions {
     scope: string;
     workspaceCwd: string;
   };
+  /** Whether others read this conversation too. What the agent knows about its owner should then not come up by itself. */
+  shared?: boolean;
   /** Whether to run without a sandbox and any approval prompt; read again whenever the policy changes. */
   bypassPermissions?: () => boolean;
   /**
@@ -379,7 +299,8 @@ export interface AgentAdapter {
   refreshPermissions(): Promise<void>;
 
   // Models
-  readonly providers: ProviderManager;
+  /** Ask the agent which models it can use now, and which one it uses by itself. */
+  listModels(): Promise<ModelListing>;
   /** Move an open session to another model from its next step on. False when it stays as it is. */
   selectModel(sessionId: string, route: AgentModelRoute): Promise<boolean>;
 

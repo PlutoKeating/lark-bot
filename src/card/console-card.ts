@@ -177,7 +177,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
             ? [button(t('停止这个私聊里的任务', 'Stop the task in this chat'), run({ line: '/stop', quiet: true }), { type: 'danger' })]
             : []),
           button(t('打开项目', 'Open a project'), go('projects')),
-          more([['/new', t('新会话', 'New session')], ['/config', t('切换模型', 'Switch model')]]),
+          more([['/new', t('新会话', 'New session')], ['/model', t('切换模型', 'Switch model')]]),
         ],
       } : {
         title: project ?? shortPath(input.cwd),
@@ -187,7 +187,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
             : []),
           button(t('新会话', 'New session'), run({ line: '/new' }), { type: 'primary' }),
           button(t('打开项目', 'Open a project'), go('projects')),
-          button(t('切换模型', 'Switch model'), run({ line: '/config' })),
+          button(t('切换模型', 'Switch model'), run({ line: '/model' })),
           more(),
         ],
       },

@@ -5,8 +5,10 @@ export interface FakeModel {
   url: string;
   /** Text of the last message of every request, oldest first. */
   readonly seen: string[];
-  /** Authorization header of every request that was accepted; `wrong-key` is not. */
+  /** Authorization header of every request. */
   readonly keys: string[];
+  /** Id of the model every request asked for. */
+  readonly models: string[];
   /** System prompt of every request. */
   readonly systems: string[];
   /** Names of the tools every request offered. */
@@ -16,43 +18,26 @@ export interface FakeModel {
 
 /**
  * An OpenAI-compatible model that follows orders in the user's text: `CALL <tool> <json> END` calls
- * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens. It lists the models `fake`, `other` and `brand-new`.
+ * that tool, `THEN CALL …` another one after it, `TASK <command>` in the prompt of a subagent runs that command, `SLOW` streams for eight seconds, everything else gets three short tokens.
  */
 export async function startFakeModel({ shellTool = 'shell' } = {}): Promise<FakeModel> {
   const seen: string[] = [];
   const keys: string[] = [];
   const systems: string[] = [];
   const offered: string[][] = [];
-  let closed: string | undefined;
+  const models: string[] = [];
   const server: Server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
     request.on('end', () => {
       void (async () => {
-        if (request.headers.authorization === 'Bearer wrong-key') {
-          response.writeHead(401, { 'content-type': 'application/json' });
-          return void response.end(JSON.stringify({ error: { message: 'Authentication Fails', type: 'authentication_error' } }));
-        }
-        if (request.method === 'GET') {
-          // Whoever holds the limited key has to find out by trying.
-          if (request.headers.authorization === 'Bearer limited-key') return void response.writeHead(404).end();
-          response.writeHead(200, { 'content-type': 'application/json' });
-          return void response.end(JSON.stringify({ data: [{ id: 'fake' }, { id: 'other' }, { id: 'brand-new' }] }));
-        }
-        // A good key of an account that may not use the first model it is tried on.
-        if (request.headers.authorization === 'Bearer limited-key') {
-          const { model } = JSON.parse(body) as { model: string };
-          closed ??= model;
-          if (model === closed) {
-            response.writeHead(403, { 'content-type': 'application/json' });
-            return void response.end(JSON.stringify({ error: { message: 'No access to this model', type: 'permission_error' } }));
-          }
-        }
         keys.push(request.headers.authorization ?? '');
-        const { messages: sent, tools } = JSON.parse(body) as {
+        const { model, messages: sent, tools } = JSON.parse(body) as {
+          model: string;
           messages: Array<{ role: string; content: unknown }>;
           tools?: Array<{ function: { name: string } }>;
         };
+        models.push(model);
         // Some agents add notes about the surroundings after what the user said.
         const messages = sent.filter(({ role, content }) => role !== 'user' || !/^(\[\{"type":"text","text":)?"<system-reminder>/u.test(JSON.stringify(content)));
         systems.push(JSON.stringify(messages.filter(({ role }) => role === 'system')));
@@ -104,6 +89,7 @@ export async function startFakeModel({ shellTool = 'shell' } = {}): Promise<Fake
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     seen,
     keys,
+    models,
     systems,
     offered,
     close: () => new Promise((resolve) => {

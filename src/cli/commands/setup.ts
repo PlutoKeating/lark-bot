@@ -81,5 +81,5 @@ export async function runSetup(options: SetupOptions = {}, deps: SetupDeps = {})
         ? `默认由 ${agents.find(({ id }) => id === choices.defaultAgent())?.name} 干活，在飞书里发 /agent 可以换。\n`
         : '\n')
     : `⚠️ 这台电脑上还没有 agent，先装一个：\n${agents.map(({ name, homepage }) => `  ${name}  ${homepage}\n`).join('')}`);
-  output(`在飞书里给它发 /config 添加模型服务商（已经在电脑上登录过就不用），然后直接说话；发「菜单」看全部功能。\n`);
+  output(`在飞书里直接给它发消息就能用，它用的是电脑上 agent 现有的登录和模型；发「菜单」看全部功能。\n`);
 }

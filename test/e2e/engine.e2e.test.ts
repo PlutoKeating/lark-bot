@@ -110,24 +110,20 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     await rm(root, { recursive: true, force: true });
   });
 
-  it('adds a provider from the menus of the card with nothing but a key, and talks to its model', async () => {
+  it('starts with the first agent, and switches agent and model from the cards', async () => {
     const since = shown.length;
-    await say('/config');
-    await choose(await appears('添加服务商', since), '添加服务商');
-    await choose(await appears('用哪家的模型？', since), 'DeepSeek');
-    const form = await appears('"cmd":"secret-submit"', since);
-    await press(form, (value) => value.cmd === 'secret-submit', { secret: 'right-key' });
-    await appears('已添加 DeepSeek', since);
-    expect(shown.join('\n')).not.toContain('right-key');
+    await say('hello');
+    await appears('tok0 tok1 tok2', since);
+    expect(model.offered.at(-1)).toContain('bash');
+    await say('/agent default opencode');
+    await appears('OpenCode', since);
 
     const again = shown.length;
     await say('/model');
-    await choose(await appears('切换模型', again), 'brand-new');
-    const asked = model.keys.length;
+    await choose(await appears('切换模型', again), 'other');
     await say('use it');
     await appears('tok0 tok1 tok2', again);
-    expect(model.keys.slice(asked)).toContain('Bearer right-key');
-    expect(model.keys.slice(asked)).not.toContain('Bearer x');
+    expect(model.models.at(-1)).toBe('other');
   }, 60_000);
 
   it('answers a message', async () => {

@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parse, type ParseError } from 'jsonc-parser';
 import { agentEnvironment } from '../kit/command.js';
 import type { AgentAdapterOptions, AgentSafeMode } from '../types.js';
 import { OpenCodeAdapter } from './adapter.js';
-import { configDirectory } from './config-file.js';
 
 type Config = Record<string, unknown>;
 
@@ -13,6 +13,10 @@ type Config = Record<string, unknown>;
 const MODEL_SETTINGS = ['model', 'small_model', 'enabled_providers', 'disabled_providers'];
 /** Written out per provider, by the files together. */
 const PROVIDER_SETTINGS = ['providers', 'provider'];
+
+function configDirectory(environment: NodeJS.ProcessEnv): string {
+  return environment.OPENCODE_CONFIG_DIR || join(environment.XDG_CONFIG_HOME || join(environment.HOME ?? homedir(), '.config'), 'opencode');
+}
 
 /** What people wrote for every project, in the order OpenCode reads it. */
 function userConfigTexts(env: NodeJS.ProcessEnv): string[] {
@@ -83,7 +87,7 @@ export function safeMode(options: AgentAdapterOptions): AgentSafeMode {
         config,
       });
       try {
-        if ((await adapter.providers.listProviders()).every(({ models }) => models.length === 0)) throw new Error('no model service is connected');
+        if ((await adapter.listModels()).providers.every(({ models }) => models.length === 0)) throw new Error('no model service is connected');
       } catch (error) {
         await adapter.dispose();
         throw error;

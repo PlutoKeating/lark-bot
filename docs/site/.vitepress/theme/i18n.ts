@@ -47,8 +47,8 @@ const zh = {
     title: '一个机器人，接所有 agent',
     lead: '我们要让每个 coding agent 和 working agent 都退到后台，你只用飞书。现在接好了两个，其余陆续接入。换 agent，用法不变。',
     cells: [
-      { title: 'Ultra Code · 已支持', text: '基于 OpenCode 的 coding agent。直接用 OpenCode 2 也一样。', href: '/guide/agents' },
       { title: 'DeepSeek Harness · 已支持', text: 'DeepSeek 官方的 coding agent，命令是 dsh。', href: '/guide/agents' },
+      { title: 'Ultra Code · 已支持', text: '基于 OpenCode 的 coding agent。直接用 OpenCode 2 也一样。', href: '/guide/agents' },
       { title: '更多 agent · 计划中', text: '目标是所有 coding agent，以及处理文档和日常事务的 working agent。接口公开，你也可以来接。', href: '/guide/agents' },
     ] satisfies Cell[],
   },
@@ -75,7 +75,7 @@ const zh = {
     lead: '本项目没有服务器，也不要求注册账号。消息经飞书送达，代码留在本机，模型用你自己的。',
     cells: [
       { title: '不用公网', text: '本机主动连接飞书。不需要域名、服务器或内网穿透。', href: '/guide/quickstart' },
-      { title: '填个 key 就能用', text: '在飞书卡片里选服务商、粘贴 API key。当场试用，自动选最新的模型。', href: '/guide/quickstart' },
+      { title: '接上就能用', text: '直接用你电脑上 agent 现有的登录和模型，不用再填 key。', href: '/guide/quickstart' },
       { title: '代码公开', text: '以 AGPL-3.0 许可证开源。每一行都能查看、修改和自己构建。', href: '/about' },
     ] satisfies Cell[],
   },
@@ -123,8 +123,8 @@ const en: typeof zh = {
     title: 'One bot for every agent',
     lead: 'We want every coding agent and working agent to run in the background, with your chat as the only place you need. Two work today and more are on the way. Switch agents and nothing changes for you.',
     cells: [
-      { title: 'Ultra Code · supported', text: 'A coding agent built on OpenCode. Plain OpenCode 2 works just as well.', href: '/guide/agents' },
       { title: 'DeepSeek Harness · supported', text: 'The coding agent from DeepSeek. Its command is dsh.', href: '/guide/agents' },
+      { title: 'Ultra Code · supported', text: 'A coding agent built on OpenCode. Plain OpenCode 2 works just as well.', href: '/guide/agents' },
       { title: 'More agents · planned', text: 'The goal is every coding agent, and working agents for documents and daily chores. The interface is public, so you can add one too.', href: '/guide/agents' },
     ],
   },
@@ -151,7 +151,7 @@ const en: typeof zh = {
     lead: 'This project has no servers and no accounts. Messages travel through Feishu or Lark, your code stays on your machine, and the model is your own.',
     cells: [
       { title: 'No public address', text: 'Your computer connects out to Feishu or Lark. You need no domain, server or tunnel.', href: '/guide/quickstart' },
-      { title: 'One key and you are set', text: 'Pick a provider and paste an API key in a chat card. It is tried at once, and the newest model is chosen for you.', href: '/guide/quickstart' },
+      { title: 'Nothing to set up twice', text: 'It uses the sign-in and the models the agent on your computer already has. No key to enter again.', href: '/guide/quickstart' },
       { title: 'Open code', text: 'Licensed under AGPL-3.0. Read it, change it, and build it yourself.', href: '/about' },
     ],
   },

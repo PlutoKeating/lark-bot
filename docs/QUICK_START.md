@@ -4,8 +4,7 @@
 
 - Node.js `^24.22.3` 或 `>=26.13.1`
 - 一个飞书 / Lark 账号
-- 至少一个支持的 agent：[Ultra Code](https://ultracode.plutokeating.beer)、[OpenCode](https://opencode.ai) 2.x 或 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）
-- 一个模型服务商的 API key，例如 DeepSeek；电脑上的 agent 已经能对话就不需要
+- 至少一个支持的 agent，在电脑上已经登录、能对话：[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）、[Ultra Code](https://ultracode.plutokeating.beer) 或 [OpenCode](https://opencode.ai) 2.x
 
 ## 2. 安装并扫码
 
@@ -28,7 +27,7 @@ npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret> --tenant feishu
 
 这时应用的所有者是管理员。
 
-装了不止一个 agent 时，默认用找到的第一个；加 `--agent <opencode|dsh>` 指定，之后随时用 `/agent` 换。
+装了不止一个 agent 时，默认用找到的第一个；加 `--agent <dsh|opencode>` 指定，之后随时用 `/agent` 换。
 
 重复运行 `setup` 是安全的：凭据保留，程序换成这次的版本。
 
@@ -36,8 +35,8 @@ npx lark-bot@latest setup --app-id cli_xxx --app-secret <secret> --tenant feishu
 
 ## 3. 开始使用
 
-1. 给机器人发 `/config`，在「管理模型和密钥」里选「添加服务商」，选一家，填 API key，再从下拉里选模型。
-2. 直接说要做什么，或发「菜单」看全部功能。
+1. 直接说要做什么，或发「菜单」看全部功能。
+2. 想换模型就发 `/model`，列出来的就是 agent 现在能用的。
 3. 发 `/open ~/projects/app` 给项目建一个群，在里面说话不用 @。
 4. 装了不止一个 agent 时，发 `/agent` 选这个会话用哪个。
 5. agent 要改文件或执行命令时先发计划等你批准，再逐个发审批卡，点「允许」或「拒绝」。
