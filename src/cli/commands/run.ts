@@ -619,6 +619,8 @@ export async function startBridgeEngine(
           ...worker,
           speakers,
           handedOver: selected.every((message) => message.handedOver === true),
+          // JellIt has been told how it ended and would have to hand it over again.
+          ...(jellit.handed(first.messageId) ? {} : { retryIds: ledgerMessageIds }),
           onStarted: (started) => {
             run = started;
             task.started();

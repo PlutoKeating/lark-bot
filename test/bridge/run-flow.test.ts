@@ -941,7 +941,8 @@ describe('runAgentBatch', () => {
     expect(lastCard).not.toContain('思考中');
   });
 
-  it('does not fall back when a resumed run errors after real activity', async () => {
+  it.each([undefined, ['om_1', 'om_2']])('does not fall back when a resumed run errors after real activity (kept as %s)', async (retryIds) => {
+    const sendCard = vi.fn(async (_chatId: string, _card: object) => 'om_card');
     const calls: Array<{ sessionId: string | undefined }> = [];
     const adapter: AgentAdapter = {
       ...agentStub(),
@@ -982,10 +983,18 @@ describe('runAgentBatch', () => {
       sessions,
       workspaces: new WorkspaceStore(':memory:'),
       activeRuns: new ActiveRuns(),
-      channel: fake.channel,
+      channel: { ...fake.channel, sendCard },
       defaultWorkspace: '/tmp/project',
+      ...(retryIds ? { retryIds } : {}),
     });
 
+    if (retryIds) {
+      const card = JSON.stringify(sendCard.mock.calls[0]![1]);
+      expect(card).toContain('upstream provider failed mid-task');
+      expect(card).toContain('"line":"/jobs retry om_1 om_2"');
+      expect(fake.messages).toEqual(['working…']);
+      return;
+    }
     // Only one attempt: a mid-task failure is not a session-level problem.
     expect(calls).toHaveLength(1);
     // What was already said stays, and the reason is not hidden.

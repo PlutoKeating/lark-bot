@@ -141,6 +141,10 @@ export class JellitLink {
     return task;
   }
 
+  handed(messageId: string): boolean {
+    return this.taskOf(messageId) !== undefined;
+  }
+
   /** Whether the work on this message was called off before it began. */
   calledOff(messageId: string): boolean {
     const task = this.taskOf(messageId);

@@ -13,6 +13,8 @@ export interface FakeModel {
   readonly systems: string[];
   /** Names of the tools every request offered. */
   readonly offered: string[][];
+  /** While set, every request is refused. */
+  refusing: boolean;
   close(): Promise<void>;
 }
 
@@ -166,6 +168,7 @@ export async function startFakeModel({ shellTool = 'shell', shellArgument = 'com
   const systems: string[] = [];
   const offered: string[][] = [];
   const models: string[] = [];
+  const state = { refusing: false };
   const server: Server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
@@ -192,6 +195,7 @@ export async function startFakeModel({ shellTool = 'shell', shellArgument = 'com
         const last = messages[messages.length - 1]!;
         const text = asText(last.content);
         seen.push(text);
+        if (state.refusing) return void response.writeHead(400, { 'content-type': 'application/json' }).end('{"error":{"message":"refused for now","type":"invalid_request_error"}}');
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         const voice = path.endsWith('/messages') ? anthropicVoice(response, model)
           : path.endsWith('/responses') ? responsesVoice(response, model) : chatVoice(response);
@@ -224,16 +228,16 @@ export async function startFakeModel({ shellTool = 'shell', shellArgument = 'com
     });
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  return {
+  return Object.assign(state, {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     seen,
     keys,
     models,
     systems,
     offered,
-    close: () => new Promise((resolve) => {
+    close: () => new Promise<void>((resolve) => {
       server.closeAllConnections();
       server.close(() => resolve());
     }),
-  };
+  });
 }

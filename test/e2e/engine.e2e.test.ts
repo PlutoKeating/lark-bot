@@ -134,6 +134,21 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     expect(model.seen.some((text) => text.includes('hello there'))).toBe(true);
   }, 30_000);
 
+  it('keeps a message that failed, and one tap tries it again', async () => {
+    const since = shown.length;
+    model.refusing = true;
+    await say('the word is lapwing');
+    const card = await appears('/jobs retry ', since);
+    expect(card).toContain('refused for now');
+    model.refusing = false;
+    const asked = model.seen.length;
+    await vi.waitFor(async () => {
+      await press(card, ({ line }) => typeof line === 'string' && line.startsWith('/jobs retry '));
+      await appears('tok0 tok1 tok2', since);
+    }, { timeout: 20_000 });
+    expect(model.seen.slice(asked).filter((text) => text.includes('lapwing'))).toHaveLength(1);
+  }, 60_000);
+
   it('does what somebody approved in JellIt once they say so here too, and tells JellIt how it went', async () => {
     const jellit = jellitSide();
     const real = globalThis.fetch;

@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { openSync } from 'node:fs';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,7 +44,10 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
     const found = entries.find(({ content }) => JSON.stringify(content ?? '').includes(text));
     if (!found) throw new Error(`"${text}" is not in the chat:\n${JSON.stringify(entries).slice(-2_000)}`);
     return found;
-  }, timeout);
+  }, timeout).catch(async (error: Error) => {
+    const log = await readFile(join(root, 'guardian.log'), 'utf8').catch(() => '');
+    throw new Error(`${error.message}\n${log.slice(-6_000)}`);
+  });
   const guardianMode = async (): Promise<string> => (await json<{ mode: string }>(paths.root, 'guardian.json')).mode;
   /** Ask for the update in the chat and confirm it on the card. */
   const update = async (): Promise<number> => {
@@ -101,7 +105,8 @@ describe.runIf(process.env.LARK_BOT_E2E === '1' && process.platform === 'linux')
   }, 60_000);
 
   it('hands Feishu to the guardian while the bot hangs, and takes it back afterwards', async () => {
-    guardian = spawn(process.execPath, [appCli(paths), 'guardian', 'run', '--profile', profile], { env, stdio: 'ignore' });
+    const guardianLog = openSync(join(root, 'guardian.log'), 'a');
+    guardian = spawn(process.execPath, [appCli(paths), 'guardian', 'run', '--profile', profile], { env, stdio: ['ignore', guardianLog, guardianLog] });
     const pid = await enginePid();
     await until(async () => expect((await json<{ profileSeenUp: boolean }>(paths.root, 'guardian.json')).profileSeenUp).toBe(true));
     process.kill(pid, 'SIGSTOP');

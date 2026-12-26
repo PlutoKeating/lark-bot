@@ -1033,6 +1033,8 @@ describe('command router', () => {
 
     await tryHandleCommand('/jobs retry job-a', ctx);
     expect(requeueJob).toHaveBeenCalledWith('job-a', 'chat-a', '/tmp/default');
+    await tryHandleCommand('/jobs retry job-a job-b', ctx);
+    expect(requeueJob).toHaveBeenLastCalledWith('job-b', 'chat-a', '/tmp/default');
     expect(jobs.counts('chat-a', '/tmp/default').queued).toBe(1);
   });
 });

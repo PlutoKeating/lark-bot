@@ -22,7 +22,7 @@ import type {
   SteerInput,
   SteerReceipt,
 } from '../types.js';
-import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
+import { OpenCodeClient, OpenCodeError, Unresponsive, type OpenCodeEvent } from './client.js';
 import { startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
@@ -79,6 +79,17 @@ function attachments(images: readonly string[] | undefined): { files?: Array<{ u
 }
 
 /** One contiguous busy interval of a session and its subagents, shown to the user as one run. */
+async function within<T>(work: Promise<T>, limitMs: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Unresponsive()), limitMs);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 class Activity extends RunActivity {
   private readonly translator = new EventTranslator();
   /** Until the prompt is delivered, the session may still be finishing something older. */
@@ -177,6 +188,8 @@ class Activity extends RunActivity {
 
 /** A session the bridge opened on the running server. */
 class Session {
+  /** Whether the server at work knows this session. */
+  opened = false;
   activity: Activity | undefined;
   model: AgentModelRoute | undefined;
   private opening: Promise<void> | undefined;
@@ -194,6 +207,7 @@ class Session {
 
   /** A command and a message can need the same session at once; it is opened only one time. */
   open(fresh: boolean): Promise<void> {
+    this.opened = true;
     this.opening ??= this.load(fresh).catch((error: unknown) => {
       this.opening = undefined;
       throw error;
@@ -337,11 +351,14 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly contextWindows = new Map<string, number>();
   private readonly closing = new AbortController();
   private connection: Promise<Connection> | undefined;
+  /** A server that did not respond and is being replaced; what waits for it goes on with the next one. */
+  private readonly replaced = new WeakSet<OpenCodeServer>();
 
   constructor(
     private readonly options: AgentAdapterOptions,
     private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
     extraEnv: Readonly<Record<string, string>> = {},
+    private readonly loadTimeoutMs = LOAD_TIMEOUT_MS,
   ) {
     this.command = options.command ?? 'opencode';
     this.environment = { ...agentEnvironment(), ...extraEnv };
@@ -441,6 +458,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async start(activity: Activity, options: AgentRunOptions, fresh: boolean): Promise<void> {
     const { session } = activity;
     await this.location(options.cwd!);
+    if (activity.stopRequested) return;
     try {
       await session.open(fresh);
     } catch (error) {
@@ -482,6 +500,8 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async stop(activity: Activity): Promise<void> {
     if (!activity.active) return;
     activity.stopRequested = true;
+    // Nothing was handed over yet, so there is nothing to wait for.
+    if (!activity.session.opened) return activity.complete('interrupted');
     await activity.started;
     if (!activity.active) return;
     await Promise.all([activity.session.id, ...activity.working].map((id) => activity.session.interrupt(id)));
@@ -509,16 +529,21 @@ export class OpenCodeAdapter implements AgentAdapter {
     const ended = new AbortController();
     void server.exited.then(() => {
       ended.abort();
-      this.connection = undefined;
+      if (this.replaced.has(server)) return;
       const sessions = [...this.sessions.values()];
       this.sessions.clear();
-      this.announced.clear();
-      this.loaded.clear();
-      this.releaseWatchers();
+      this.forgetServer();
       for (const { activity } of sessions) if (activity) this.failed(activity, SERVER_LOST);
       for (const asking of this.asking.values()) asking.abort();
     });
-    await new Promise<void>((ready) => { void this.listen(client, AbortSignal.any([ended.signal, this.closing.signal]), ready); });
+    const listening = new Promise<void>((ready) => { void this.listen(client, AbortSignal.any([ended.signal, this.closing.signal]), ready); });
+    try {
+      await within(listening, this.loadTimeoutMs);
+    } catch (error) {
+      this.replaced.add(server);
+      await server.stop();
+      throw error;
+    }
     return { server, client };
   }
 
@@ -769,25 +794,51 @@ export class OpenCodeAdapter implements AgentAdapter {
    * OpenCode offers its own free models and knows neither the user's providers nor their rules.
    */
   private async location(directory: string): Promise<string> {
-    await this.connect();
     const where = locationQuery(directory);
-    const load = async (): Promise<void> => {
+    for (let fresh = false; ; fresh = true) {
+      let connection: Connection | undefined;
+      try {
+        connection = await this.connect();
+        await this.load(directory, where);
+        return where;
+      } catch (error) {
+        const gone = connection !== undefined && this.replaced.has(connection.server);
+        if (this.closing.signal.aborted || !(error instanceof Unresponsive || gone)) throw error;
+        log.warn('opencode', 'unresponsive', { directory, fresh });
+        if (connection && !gone) await this.replace(connection);
+        if (fresh) throw new Unresponsive();
+      }
+    }
+  }
+
+  private load(directory: string, where: string): Promise<void> {
+    const loading = this.loaded.get(directory) ?? within((async () => {
       const loaded = this.announced.has(directory) ? undefined : this.next(() => this.announced.has(directory));
       await this.api('GET', `/api/model?${where}`);
-      const late = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error(`OpenCode did not finish loading ${directory}`)), LOAD_TIMEOUT_MS).unref();
-      });
-      await Promise.race([loaded, late]);
+      await loaded;
       await this.models(where);
-    };
-    const loading = this.loaded.get(directory) ?? load();
+    })(), this.loadTimeoutMs);
     this.loaded.set(directory, loading);
-    try {
-      await loading;
-    } catch (error) {
-      this.loaded.delete(directory);
+    return loading.catch((error: unknown) => {
+      if (this.loaded.get(directory) === loading) this.loaded.delete(directory);
       throw error;
-    }
-    return where;
+    });
+  }
+
+  /** Left alone it would keep every later message waiting too. It stays while it works for somebody else. */
+  private async replace({ server }: Connection): Promise<void> {
+    const sessions = [...this.sessions.values()];
+    if (sessions.some(({ activity, opened }) => activity && opened)) return;
+    this.replaced.add(server);
+    for (const { id, opened } of sessions) if (opened) this.sessions.delete(id);
+    this.forgetServer();
+    await server.stop();
+  }
+
+  private forgetServer(): void {
+    this.connection = undefined;
+    this.announced.clear();
+    this.loaded.clear();
+    this.releaseWatchers();
   }
 }

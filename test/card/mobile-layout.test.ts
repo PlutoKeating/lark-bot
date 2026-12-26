@@ -4,6 +4,7 @@ import { CONSOLE_PAGES, renderConsoleCard } from '../../src/card/console-card.js
 import { renderApprovalCard } from '../../src/card/approval-card.js';
 import { modelChoices, renderModelCard, renderModelPicker } from '../../src/card/model-card.js';
 import { renderExperienceCard } from '../../src/card/experience-card.js';
+import { renderRunFailedCard } from '../../src/card/run-failed-card.js';
 import { renderHandedTaskCard, renderMemoryCard, renderPairedCard } from '../../src/card/jellit-card.js';
 import { renderSecretCard } from '../../src/card/secret-card.js';
 import { renderConfigureCard } from '../../src/card/configure-card.js';
@@ -53,6 +54,7 @@ const cards: Record<string, object> = {
     task, id: 'c', scope: 'oc', description: 'why', commands: [agentCommand('/permission bypass')!, agentCommand('/density detailed')!],
   }),
   update: renderUpdateCard({ scope: 'oc', actorId: 'ou', offerId: 'o', current: '1.0.0', latest: '1.1.0' }),
+  'run failed': renderRunFailedCard('OpenCode 没有反应', ['om_1', 'om_2'], 'oc'),
   'handed task': renderHandedTaskCard({ id: 't', title: 'T', what: 'w' }, { scope: 'oc', agent: 'A', cwd: '/work/shop', from: 'JellIt' }),
   paired: renderPairedCard({ name: 'JellIt', host: 'example.test', scope: 'oc' }),
   memory: renderMemoryCard({ installed: true, scope: 'oc', homepage: 'https://example.test' }),

@@ -58,6 +58,7 @@ Make the terminal window larger so that the whole code is visible, then run it a
 - If the card says it is waiting, look for a question or approval you have not answered.
 - A task stops by itself after a while without progress, 5 minutes by default. You can raise this in Settings in the console.
 - After a restart or crash, tasks that had not started continue automatically. Tasks that had started are marked as interrupted and the bot tells you. Send “continue” to carry on, or `/jobs` to see and retry them.
+- When a task fails your message is kept: press “Try again” on the card that says so.
 
 ## The model returns an error
 

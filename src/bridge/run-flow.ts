@@ -99,6 +99,8 @@ export interface RunFlowInput {
   /** Called once the run can be steered. */
   onStarted?: (run: ActiveRunHandle) => void;
   onEvent?: (event: AgentEvent) => void;
+  /** The messages as the job ledger knows them, so that a failed run can be tried again with one tap. */
+  retryIds?: readonly string[];
   /** Visible member identity when the group uses member-isolated scopes. */
   scopeOwner?: string;
   /** Trusted peer identities available for an explicit lark_notify handoff. */
@@ -388,6 +390,7 @@ async function followRun(
     sendOptions: replyOptions,
     ...(input.quoteOnce ? { quoteOnce: true } : {}),
     ...(input.scopeOwner ? { owner: input.scopeOwner } : {}),
+    ...(input.retryIds ? { retryIds: input.retryIds } : {}),
     ...(input.cardDelayMs === undefined ? {} : { cardDelayMs: input.cardDelayMs }),
     ...(input.deliverFinalReply
       ? {

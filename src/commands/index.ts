@@ -539,7 +539,7 @@ async function handleJobs(args: string, ctx: CommandContext): Promise<void> {
     return;
   }
   const cwd = ctx.workspaces.cwdFor(ctx.scope) ?? ctx.defaultWorkspace;
-  const [sub, id] = args.trim().split(/\s+/, 2);
+  const [sub, id, ...others] = args.trim().split(/\s+/);
   const records = ctx.jobs.list(ctx.scope, cwd, 20);
 
   if (sub === 'retry') {
@@ -547,7 +547,9 @@ async function handleJobs(args: string, ctx: CommandContext): Promise<void> {
       await reply(ctx, '用法：`/jobs retry <消息ID>`', 'Usage: `/jobs retry <message-id>`');
       return;
     }
-    const queued = await ctx.requeueJob?.(id, ctx.scope, cwd);
+    // Messages that were answered together are tried again together.
+    let queued = false;
+    for (const each of [id, ...others]) queued = await ctx.requeueJob?.(each, ctx.scope, cwd) === true || queued;
     await reply(
       ctx,
       queued
