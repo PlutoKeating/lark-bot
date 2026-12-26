@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { providersStub } from '../fixtures/agent.js';
+import { LISTING } from '../fixtures/agent.js';
 import type {
   LarkChannel,
   LarkChannelOptions,
@@ -91,7 +91,7 @@ const idleAgent: Omit<AgentAdapter, 'checkAvailability' | 'run'> = {
   toolCallSession: () => undefined,
   onFollowUp: () => {},
   refreshPermissions: async () => {},
-  providers: providersStub(),
+  listModels: async () => LISTING,
   selectModel: async () => false,
   dispose: async () => {},
 };

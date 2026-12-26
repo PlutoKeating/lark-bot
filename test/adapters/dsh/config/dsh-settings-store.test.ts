@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { stringify } from 'yaml';
 import { modelRows } from '../../../../src/adapters/dsh/managed-profile.js';
 import { DshSettingsStore } from '../../../../src/adapters/dsh/config/dsh-settings-store.js';
 
@@ -29,6 +29,7 @@ async function writeProfilePatch(profile: string, text: string, modifiedSeconds 
   await utimes(file, modifiedSeconds, modifiedSeconds);
 }
 
+const homePatch = () => join(dshHome, 'cordis.patch.yml');
 const selectedModel = () => store.effective()['agent-default-model']?.model;
 
 describe('DshSettingsStore', () => {
@@ -41,7 +42,7 @@ describe('DshSettingsStore', () => {
     await writeProfilePatch('web', defaultModelRow('from-web'));
     expect(selectedModel()).toBe('from-web');
 
-    await writeFile(store.homePatch, defaultModelRow('from-home'));
+    await writeFile(homePatch(), defaultModelRow('from-home'));
     expect(selectedModel()).toBe('from-home');
     // The home layer applies to managed profiles by itself.
     expect(store.inherited()['agent-default-model']?.model).toBe('from-web');
@@ -56,43 +57,35 @@ describe('DshSettingsStore', () => {
 
   it('replaces a whole row instead of merging fields across layers', async () => {
     await writeProfilePatch('web', '- id: llm-deepseek\n  config:\n    baseURL: https://web.example\n    apiKeyEnv: WEB_KEY\n');
-    await store.write('llm-deepseek', { baseURL: 'https://home.example' });
+    await writeFile(homePatch(), '- id: llm-deepseek\n  config:\n    baseURL: https://home.example\n');
     expect(store.effective()['llm-deepseek']).toEqual({ baseURL: 'https://home.example' });
   });
 
-  it('treats an empty patch as no overrides and starts a list on the first write', async () => {
-    await writeFile(store.homePatch, '[]\n');
+  it('treats an empty patch as no overrides and names a broken one', async () => {
+    await writeFile(homePatch(), '[]\n');
     expect(store.effective()).toEqual({});
-    await store.write('agent-default-model', { provider: 'p', model: 'm' });
-    expect(parse(await readFile(store.homePatch, 'utf8'))).toEqual([
+    await writeFile(homePatch(), '- id: [unclosed\n');
+    expect(() => store.effective()).toThrow(homePatch());
+  });
+
+  it('knows the default model and which variables hold the keys', async () => {
+    expect(store.defaultModel()).toEqual({ provider: 'deepseek-official', model: 'deepseek-flash' });
+    expect(store.keyVariables()).toEqual([]);
+    await writeProfilePatch('web', stringify([
       { id: 'agent-default-model', config: { provider: 'p', model: 'm' } },
-    ]);
-  });
-
-  it('drops a cleared row, or hides the value a weaker layer still supplies', async () => {
-    await store.write('llm-pi-ai', { providers: {} });
-    await store.clear('llm-pi-ai');
-    expect(parse(await readFile(store.homePatch, 'utf8'))).toEqual([]);
-
-    await writeProfilePatch('web', '- id: llm-pi-ai\n  config:\n    providers:\n      gateway: {}\n');
-    await store.clear('llm-pi-ai');
-    expect(store.effective()['llm-pi-ai']).toEqual({});
-  });
-
-  it('refuses to edit a broken or unexpected home patch and leaves the file alone', async () => {
-    for (const text of ['- id: [unclosed\n', 'llm-deepseek: {}\n']) {
-      await writeFile(store.homePatch, text);
-      await expect(store.write('llm-deepseek', {})).rejects.toThrow(store.homePatch);
-      expect(await readFile(store.homePatch, 'utf8')).toBe(text);
-    }
+      { id: 'llm-deepseek', config: { apiKeyEnv: 'MINE' } },
+      { id: 'llm-pi-ai', config: { providers: { gateway: { apiKeyEnv: 'GATEWAY' }, open: {} } } },
+    ]));
+    expect(store.defaultModel()).toEqual({ provider: 'p', model: 'm' });
+    expect(store.keyVariables()).toEqual(['MINE', 'GATEWAY']);
   });
 
   it('changes its revision only when the effective settings change', async () => {
-    await writeFile(store.homePatch, defaultModelRow('home'));
+    await writeFile(homePatch(), defaultModelRow('home'));
     const before = store.revision();
     await writeProfilePatch('web', defaultModelRow('hidden-by-home'));
     expect(store.revision()).toBe(before);
-    await store.write('agent-default-model', { provider: 'p', model: 'next' });
+    await writeFile(homePatch(), defaultModelRow('next'));
     expect(store.revision()).not.toBe(before);
   });
 

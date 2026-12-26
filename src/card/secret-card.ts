@@ -1,27 +1,24 @@
-import type { SecretRequestView } from '../secret/registry.js';
+import type { SecretRequest } from '../secret/registry.js';
 import { localizedCard, type CardLocale } from './i18n.js';
 import { body, button, form, header, input as textInput, md, note } from './kit.js';
-import { agentText, projectName, reminderLine, type TaskContext } from './task-context.js';
 
-/** `task` is left out when the person opened the form themselves. */
-export function renderSecretCard(input: SecretRequestView, task?: TaskContext): object {
+export function renderSecretCard({ id, scope }: SecretRequest): object {
   const variant = (locale: CardLocale) => {
     const zh = locale === 'zh_cn';
-    const title = zh ? '填写密钥' : 'Enter a secret';
+    const title = zh ? '更换 App Secret' : 'Replace the App Secret';
     return {
-      summary: `${task ? `${projectName(task)} · ` : ''}${title} · ${input.reference}`,
-      header: header(title, 'orange', task && projectName(task)),
+      summary: title,
+      header: header(title, 'orange'),
       body: body(
-        ...(task ? reminderLine(task, locale) : []),
-        md([`**${input.reference}**`, agentText(input.purpose)].join('\n')),
+        md(zh
+          ? '机器人用它连接飞书。在飞书开放平台打开这个应用，从「凭证与基础信息」复制'
+          : 'The bot connects to Feishu/Lark with it. Copy it from “Credentials & Basic Info” of this app on the open platform'),
         form(
-          `form-${input.id}`,
+          `form-${id}`,
           textInput('secret', zh ? '粘贴到这里' : 'Paste it here', { input_type: 'password' }),
-          button(zh ? '保存' : 'Save', { cmd: 'secret-submit', id: input.id, scope: input.scope }, {
-            type: 'primary', submitAs: `submit-${input.id}`,
-          }),
+          button(zh ? '保存' : 'Save', { cmd: 'secret-submit', id, scope }, { type: 'primary', submitAs: `submit-${id}` }),
         ),
-        button(zh ? '取消' : 'Cancel', { cmd: 'secret-cancel', id: input.id, scope: input.scope }),
+        button(zh ? '取消' : 'Cancel', { cmd: 'secret-cancel', id, scope }),
         note(zh ? '只保存在你的电脑，不会发给 agent' : 'Stays on your computer; never sent to the agent'),
       ),
     };

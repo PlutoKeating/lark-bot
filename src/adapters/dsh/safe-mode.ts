@@ -1,8 +1,8 @@
 import { homedir } from 'node:os';
 import type { AgentAdapterOptions, AgentSafeMode } from '../types.js';
 import { DshAdapter } from './adapter.js';
-import { DshProviderManager } from './config/dsh-config.js';
 import { resolveDshHome } from './config/dsh-runtime.js';
+import { DshSettingsStore } from './config/dsh-settings-store.js';
 import { readUserPlugins } from './config/dsh-user-plugins.js';
 import { resolveManagedLaunch } from './managed-profile.js';
 import { ensureSafeProfile, probeSafeProfile, safeProfileName } from './safe-profile.js';
@@ -27,7 +27,7 @@ export function safeMode({ command }: AgentAdapterOptions): AgentSafeMode {
         return {
           adapter: new SdkDshAdapter({
             launch: () => resolveSdkLaunch(sdk),
-            providers: () => new DshProviderManager({ home }),
+            defaultRoute: () => new DshSettingsStore(resolveDshHome(home)).defaultModel(),
             bridgeServer: false,
           }),
         };
@@ -50,7 +50,7 @@ export function safeMode({ command }: AgentAdapterOptions): AgentSafeMode {
 export function serviceEnv(env: NodeJS.ProcessEnv): string[] {
   const usual = ['DEEPSEEK_API_KEY', 'DSH_HOME'];
   try {
-    return [...usual, ...new DshProviderManager({ env, home: env.HOME ?? homedir() }).referencedCredentials()];
+    return [...usual, ...new DshSettingsStore(resolveDshHome(env.HOME ?? homedir(), env)).keyVariables()];
   } catch {
     // dsh reports a malformed settings file itself; the service can still be installed with the usual keys.
     return usual;

@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'cross-spawn';
 import { resolveDshHome } from './config/dsh-runtime.js';
-import type { RuntimeLaunchSpec } from './managed-profile.js';
+import { modelRows, type RuntimeLaunchSpec } from './managed-profile.js';
+import { writeFileAtomic } from '../../platform/atomic-write.js';
 
 /**
  * Core-only "safe mode" dsh profile provisioning.
@@ -51,9 +52,18 @@ export function safeProfileRoot(
   return join(resolveDshHome(home, env), 'profiles', safeProfileName(dshProfile));
 }
 
+function safeRows(dshHome: string): string {
+  try {
+    return modelRows(dshHome);
+  } catch {
+    // A configuration that cannot be read is what safe mode may have to repair.
+    return '[]\n';
+  }
+}
+
 /**
- * Create the safe profile files when missing (existing files are never
- * overwritten, so a manually adjusted safe profile keeps working). Returns
+ * Create the safe profile files when missing (only the models are
+ * written every time, so a manually adjusted safe profile keeps working). Returns
  * the profile root and whether anything was created.
  */
 export async function ensureSafeProfile(
@@ -97,13 +107,8 @@ export async function ensureSafeProfile(
     created = true;
   }
 
-  const userPatch = join(root, 'cordis.patch.yml');
-  if (!existsSync(userPatch)) {
-    // Deliberately empty: safe mode mounts only the core bundles, no
-    // third-party rows and no bridge plugin.
-    await writeFile(userPatch, '[]\n', 'utf8');
-    created = true;
-  }
+  // The models people set up in dsh, and nothing else of their profiles. Private endpoints may be among them.
+  await writeFileAtomic(join(root, 'cordis.patch.yml'), safeRows(resolveDshHome(options.home, options.env)), { mode: 0o600 });
 
   const workspace = join(root, 'pnpm-workspace.yaml');
   if (!existsSync(workspace)) {

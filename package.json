@@ -1,7 +1,7 @@
 {
   "name": "lark-bot",
-  "version": "0.2.1",
-  "description": "把飞书 / Lark 变成所有 agent 的界面，现已支持 Ultra Code、OpenCode 与 DeepSeek Harness。| Feishu / Lark as the interface of every agent: Ultra Code, OpenCode and DeepSeek Harness today.",
+  "version": "0.3.0",
+  "description": "把飞书 / Lark 变成所有 agent 的界面，现已支持 DeepSeek Harness、Ultra Code 与 OpenCode。| Feishu / Lark as the interface of every agent: DeepSeek Harness, Ultra Code and OpenCode today.",
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "bin": {
@@ -27,7 +27,6 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "ci:local": "git diff --check && pnpm typecheck && pnpm test && pnpm build && node bin/lark-bot.mjs --version",
-    "refresh:makers": "node scripts/refresh-model-makers.mjs",
     "release:checksums": "node scripts/generate-release-checksums.mjs",
     "prepare": "pnpm build",
     "prepublishOnly": "pnpm typecheck"

@@ -21,12 +21,9 @@ export async function useOpenCodeHome(root: string, modelUrl: string): Promise<v
         name: 'Fake', npm: '@ai-sdk/openai-compatible',
         options: { baseURL: modelUrl, apiKey: 'x' }, models: { fake: { name: 'Fake', limit: { context: 200_000, output: 1_000 } }, other: { name: 'Other' } },
       },
-      // A service of the public catalog that has no key yet, answered by the same stand-in.
-      deepseek: { options: { baseURL: modelUrl } },
     },
   }));
   vi.stubEnv('HOME', join(root, 'home'));
   vi.stubEnv('OPENCODE_DISABLE_MODELS_FETCH', '1');
-  vi.stubEnv('LARK_BOT_MODEL_CATALOG_URL', 'http://127.0.0.1:9/');
   for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']) vi.stubEnv(key, undefined);
 }

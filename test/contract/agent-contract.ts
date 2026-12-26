@@ -80,9 +80,10 @@ export function describeAgentContract(name: string, agent: AgentUnderTest): void
 
     it('knows its version and its models', async () => {
       expect(await adapter.checkAvailability()).toEqual({ ok: true, error: undefined, version: expect.stringMatching(/\d+\.\d+/u) });
-      const offered = (await adapter.providers.listProviders()).find(({ id }) => id === agent.model.provider);
+      const listing = await adapter.listModels();
+      const offered = listing.providers.find(({ id }) => id === agent.model.provider);
       expect(offered?.models.map(({ id }) => id)).toEqual(expect.arrayContaining([agent.model.model, agent.otherModel.model]));
-      expect(await adapter.providers.defaultModelSelection()).toEqual(agent.model);
+      expect(listing.default).toEqual(agent.model);
     }, 60_000);
 
     it('says so when it is not installed', async () => {

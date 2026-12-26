@@ -10,12 +10,12 @@ import type {
   AgentRunOptions,
   FollowUpRun,
   McpEndpoint,
+  ModelListing,
   NativeCommandResult,
-  ProviderManager,
 } from '../types.js';
 import type { SdkLaunchSpec } from './sdk-runtime.js';
 import { versionProblem } from './config/dsh-compat.js';
-import { LARK_MODELS, SESSION_META, type LarkModelsRequest, type LarkModelsResult } from './sdk-extension.js';
+import { LARK_MODELS, SESSION_META } from './sdk-extension.js';
 import { SdkRuntime } from './sdk-session.js';
 
 /** A cold dsh boot composes the whole profile; slow disks need far more than the SDK's 10 s. */
@@ -24,8 +24,8 @@ const INITIALIZE_TIMEOUT_MS = 90_000;
 export interface SdkAdapterOptions {
   /** How to start the SDK runtime subprocess now; someone may install dsh while the bot runs. */
   launch: () => SdkLaunchSpec;
-  /** Manages what dsh is configured with; `listModels` asks dsh itself. */
-  providers: (listModels: SdkDshAdapter['listModels']) => ProviderManager;
+  /** The model of a run that names none, for a profile that cannot be asked; otherwise dsh says it. */
+  defaultRoute?: () => AgentModelRoute;
   /** Where dsh finds the tools of the bot; read when a process starts. */
   tools?: () => McpEndpoint | undefined;
   /** False when the profile runs dsh's official SDK server without the bridge extension. */
@@ -70,9 +70,8 @@ function launchClient(
  * steering, per-turn cancellation and live assistant output.
  */
 export class SdkDshAdapter implements AgentAdapter {
-  readonly providers: ProviderManager;
-
   private readonly launch: () => SdkLaunchSpec;
+  private readonly standard: (() => AgentModelRoute) | undefined;
   private readonly tools: () => McpEndpoint | undefined;
   private readonly bridgeServer: boolean;
   private readonly revision: () => string;
@@ -87,7 +86,7 @@ export class SdkDshAdapter implements AgentAdapter {
 
   constructor(options: SdkAdapterOptions) {
     this.launch = options.launch;
-    this.providers = options.providers((request, fresh) => this.listModels(request, fresh));
+    this.standard = options.defaultRoute;
     this.tools = options.tools ?? (() => undefined);
     this.bridgeServer = options.bridgeServer ?? true;
     this.revision = options.revision ?? (() => '');
@@ -106,14 +105,14 @@ export class SdkDshAdapter implements AgentAdapter {
   }
 
   /** Ask a process that already runs with the current configuration, or a short-lived one. */
-  async listModels(request: LarkModelsRequest, fresh = false): Promise<LarkModelsResult> {
+  async listModels(): Promise<ModelListing> {
     const revision = this.revision();
-    const running = fresh ? undefined : [...this.runtimes.values()].find((runtime) => runtime.serving && runtime.revision === revision);
-    if (running) return running.listModels(request);
+    const running = [...this.runtimes.values()].find((runtime) => runtime.serving && runtime.revision === revision);
+    if (running) return running.listModels();
     await this.prepare();
     const client = this.clientFactory(process.cwd(), {});
     try {
-      return await client.request(LARK_MODELS, { ...request }, INITIALIZE_TIMEOUT_MS) as LarkModelsResult;
+      return await client.request(LARK_MODELS, {}, INITIALIZE_TIMEOUT_MS) as ModelListing;
     } finally {
       await client.close();
     }
@@ -128,7 +127,7 @@ export class SdkDshAdapter implements AgentAdapter {
   }
 
   private async defaultRoute(): Promise<AgentModelRoute> {
-    const route = await this.providers.defaultModelSelection();
+    const route = this.standard?.() ?? (await this.listModels()).default;
     if (!route) throw new Error('DeepSeek Harness has no default model. Choose one with /model.');
     return route;
   }

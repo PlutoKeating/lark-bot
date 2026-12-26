@@ -14,7 +14,7 @@ import { buildConfigureHandler } from '../../src/notify/configure-handler.js';
 import { SessionStore } from '../../src/session/store.js';
 import { WorkspaceStore } from '../../src/workspace/store.js';
 import { PlanApprovalRegistry } from '../../src/bot/plan-approvals.js';
-import { agentStub, hubOf, providersStub, withAgent } from '../fixtures/agent.js';
+import { agentStub, hubOf, withAgent } from '../fixtures/agent.js';
 import { channelStubs } from '../fixtures/channel.js';
 
 const SCOPE = 'chat-a';
@@ -35,7 +35,7 @@ async function setup(policy: PermissionPolicy) {
   });
   const channel = channelStubs();
   const working = withAgent(agentStub({
-    providers: providersStub([{ id: 'p', displayName: 'P', managed: true, models: [{ id: 'standard' }, { id: 'large' }] }]),
+    listModels: async () => ({ providers: [{ id: 'p', displayName: 'P', models: [{ id: 'standard' }, { id: 'large' }] }], default: { provider: 'p', model: 'standard' } }),
   }));
   const { models } = working.agent;
   const executionModes = new ExecutionModeStore(':memory:');

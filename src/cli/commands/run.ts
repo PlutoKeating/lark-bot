@@ -12,7 +12,6 @@ import { RunningTasks, taskOf } from '../../bot/running-tasks.js';
 import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
 import { DensityStore } from '../../bot/density-store.js';
-import { WizardStore } from '../../bot/wizard-store.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
 import { PlanApprovalRegistry } from '../../bot/plan-approvals.js';
 import { QuestionRegistry } from '../../bot/questions.js';
@@ -43,7 +42,6 @@ import { ToolServer } from '../../notify/tool-server.js';
 import { bridgeTools, resolveNotifyDestination, type ToolHandlers } from '../../notify/tools.js';
 import { buildAskHandler } from '../../notify/ask-handler.js';
 import { buildPlanHandler } from '../../notify/plan-handler.js';
-import { buildSecretHandler } from '../../notify/secret-handler.js';
 import { buildFileHandler } from '../../notify/file-handler.js';
 import { NotificationDispatcher } from '../../notify/notification-dispatcher.js';
 import { NotificationChannelStore, OutboundSinkRegistry } from '../../notify/sinks/index.js';
@@ -79,7 +77,6 @@ import {
   knownSecretsFromEnv,
 } from '../../diagnostics/bundle.js';
 import { SecretRequestRegistry } from '../../secret/registry.js';
-import { SecretTargetManager } from '../../secret/targets.js';
 import { appOwner } from '../../onboard/app-owner.js';
 import { startHeartbeat } from '../../guardian/heartbeat.js';
 import { GuardianUpdateHandoff } from '../../guardian/update-handoff.js';
@@ -303,8 +300,10 @@ export async function startBridgeEngine(
   });
   const densityStore = new DensityStore();
   const chatBubbles = new ChatBubbles();
-  const wizardStore = new WizardStore();
-  const secretRequests = new SecretRequestRegistry(new SecretTargetManager({ agents, profiles: configStore, profileName }));
+  const secretRequests = new SecretRequestRegistry({
+    configured: () => Boolean(configStore.getProfile(profileName)?.accounts.appSecret),
+    set: (value) => configStore.setAppSecret(profileName, value),
+  });
   const accessManager = new AccessManager(configStore, profileName);
   /** Everyone whose messages the latest turn of a session worked on, its starter first. */
   const sessionSpeakers = new Map<string, Set<string>>();
@@ -374,16 +373,6 @@ export async function startBridgeEngine(
         updateCard: async (messageId, card) => liveChannel().updateCard(messageId, card),
       },
     }),
-    secret: buildSecretHandler({
-      sessions,
-      tasks,
-      scopes: scopeDirectory,
-      requests: secretRequests,
-      agentForSession: (sessionId) => sessions.agentForSession(sessionId),
-      actorForSession: (sessionId) => sessionSpeakers.get(sessionId)?.values().next().value,
-      isAdmin: (actor) => accessManager.isAdmin(actor),
-      sendCard: async (chatId, card, options) => liveChannel().sendCard(chatId, card, options),
-    }),
     file: buildFileHandler({
       sessions,
       scopeDirectory,
@@ -418,7 +407,7 @@ export async function startBridgeEngine(
         // The turn goes on with the agent it started with, whichever one the next message goes to.
         if (sessions.agentForSession(sessionId) !== agent.id) return undefined;
         const model = agent.models.get(scope) ?? await defaultModelFor(scope);
-        const route = model ? await agent.providers.resolveRuntimeModelRoute(model) : undefined;
+        const route = model ? await agent.catalog.route(model) : undefined;
         return route && await agent.adapter.selectModel(sessionId, route)
           ? routeText(route)
           : undefined;
@@ -451,14 +440,14 @@ export async function startBridgeEngine(
 
   /** The model a scope uses when none was chosen in it. */
   const defaultModelFor = async (scope: string): Promise<string | undefined> => {
-    const { providers, models } = agents.forScope(scope);
+    const { catalog, models } = agents.forScope(scope);
     const ofRole = roleStore.roleForScope(scope)?.model;
     // A role can be used with every agent, but the provider of its model may only exist for some.
     // A bare name has to be listed: an agent may otherwise try any name with its default provider.
-    if (ofRole && await (ofRole.includes('/') ? providers.routeOf(ofRole) : providers.resolveModelRoute(ofRole)).catch(() => undefined)) return ofRole;
+    if (ofRole && await catalog.route(ofRole).catch(() => undefined)) return ofRole;
     const chosen = models.default();
     if (chosen) return chosen;
-    const route = await providers.defaultModelSelection().catch(() => undefined);
+    const route = await catalog.default().catch(() => undefined);
     return route && routeText(route);
   };
 
@@ -494,18 +483,18 @@ export async function startBridgeEngine(
     if (!model) return { agent };
     let route: AgentModelRoute | undefined;
     try {
-      route = await agent.providers.resolveRuntimeModelRoute(model);
+      route = await agent.catalog.route(model);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return explain(
-        `⚠️ 读取 ${agent.name} 的配置失败，无法确定模型 \`${model}\` 走哪个服务商：${reason}`,
-        `⚠️ Could not read the configuration of ${agent.name} to route model \`${model}\`: ${reason}`,
+        `⚠️ 问不到 ${agent.name} 有哪些模型，无法确定 \`${model}\` 走哪个服务商：${reason}`,
+        `⚠️ ${agent.name} did not say which models it has, so there is no route for model \`${model}\`: ${reason}`,
       );
     }
     if (!route) {
       return explain(
-        `⚠️ ${agent.name} 没有任何已配置的服务商提供模型 \`${model}\`。发「菜单」打开控制台，在「模型」里换一个。`,
-        `⚠️ No configured provider of ${agent.name} offers model \`${model}\`. Send “menu” to open the console and pick another model.`,
+        `⚠️ ${agent.name} 里没有模型 \`${model}\`。发 \`/model\` 换一个。`,
+        `⚠️ ${agent.name} does not have the model \`${model}\`. Send \`/model\` to pick another one.`,
       );
     }
     return { agent, ...route };
@@ -565,7 +554,6 @@ export async function startBridgeEngine(
         adapter: agent.id,
         tools: tools.map(({ name }) => `lark_${name}`),
         language: languagePolicies.get(),
-        secretCollection: 'available',
       },
     };
   };
@@ -746,7 +734,6 @@ export async function startBridgeEngine(
     plans,
     secretRequests,
     densityStore,
-    wizardStore,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
     resolveDefaultModel: defaultModelFor,
     accessManager,
@@ -859,7 +846,7 @@ export async function startBridgeEngine(
   }
   // The first card that lists models should not have to wait for the agent to start.
   void agents.check()
-    .then((found) => found.some(({ agent, ok }) => ok && agent === agents.default()) ? agents.default().providers.listProviders() : undefined)
+    .then((found) => found.some(({ agent, ok }) => ok && agent === agents.default()) ? agents.default().catalog.listing() : undefined)
     .catch((error: unknown) => log.warn('agents', 'warm-up-failed', { error }));
   commandContextFor = bridge.commandContextFor;
   if (typeof bridge.channel.getBotIdentity === 'function') {
