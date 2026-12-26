@@ -42,7 +42,7 @@ npx lark-bot@latest setup
 
 ## 模型和登录
 
-lark-bot 只负责接到飞书。agent 的账号、服务商、API key 和配置都在 agent 自己那里设置，lark-bot 只读它提供的模型列表，不保存也不修改这些内容。
+lark-bot 只负责接到飞书。agent 的账号、服务商、API key 和配置都在 agent 自己那里设置，lark-bot 不改它们，只向 agent 要它现在能用的模型。
 
 发 `/model` 列出 agent 现在能用的模型，可以切换当前会话，或设为机器人的默认。
 

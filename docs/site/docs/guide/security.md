@@ -74,7 +74,7 @@ agent 自己改机器人设置时也按这个权限来：每次询问时先发�
 | --- | --- |
 | 飞书或 Lark 应用密钥 | `~/.lark-bot` |
 | 其他应用的通知凭据 | `~/.lark-bot` |
-| 模型的 API key | 由 agent 自己保存，lark-bot 不读也不存 |
+| 模型的 API key | 由 agent 自己保存。写在终端环境变量里的 `*_API_KEY`，安装时会随后台服务的环境存到 `~/.lark-bot/service`，否则后台的 agent 读不到 |
 
 在 Linux 和 macOS 上，这些文件只允许你的系统账号读取。
 

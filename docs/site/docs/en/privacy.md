@@ -10,7 +10,7 @@ lark-bot is an open source tool that runs on your own computer and is maintained
 
 ## What stays on your computer
 
-The program keeps the data it needs on your computer, in `~/.lark-bot` by default. This includes bot credentials, session and task records, settings, archives and logs. The agent keeps its own data in its own directory, including model sign-ins and API keys, which lark-bot does not read. You control these files, and deleting the directory removes them.
+The program keeps the data it needs on your computer, in `~/.lark-bot` by default. This includes bot credentials, session and task records, settings, archives and logs. The agent keeps its own data in its own directory, including model sign-ins and API keys. API keys set in your terminal are saved in `~/.lark-bot` with the environment of the background service. You control these files, and deleting the directory removes them.
 
 ## Services the program connects to
 

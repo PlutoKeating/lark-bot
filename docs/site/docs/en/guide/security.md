@@ -74,7 +74,7 @@ If you installed with an existing app and scanned nothing, the owner of that app
 | --- | --- |
 | Feishu or Lark app secret | `~/.lark-bot` |
 | Credentials for notifications to other apps | `~/.lark-bot` |
-| Model API keys | Kept by the agent itself. lark-bot neither reads nor stores them |
+| Model API keys | Kept by the agent itself. An `*_API_KEY` set in your terminal is saved with the environment of the background service in `~/.lark-bot/service`, because the agent could not see it there otherwise |
 
 On Linux and macOS, only your system account can read these files.
 

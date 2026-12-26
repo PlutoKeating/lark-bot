@@ -42,7 +42,7 @@ Send `/help` in Feishu for every command.
 
 ## Models and sign-in
 
-lark-bot only connects agents to Feishu. Accounts, providers, API keys and settings of an agent are managed in the agent itself; lark-bot reads the list of models it offers and neither stores nor changes the rest.
+lark-bot only connects agents to Feishu. Accounts, providers, API keys and settings of an agent are managed in the agent itself; lark-bot does not change them and only asks the agent which models it can use now.
 
 Send `/model` to see what the agent can use now, switch this conversation, or set the default of the bot.
 
