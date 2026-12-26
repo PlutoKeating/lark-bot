@@ -74,9 +74,33 @@ describe('JellitLink', () => {
     await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting', 'working', 'stopped']));
   });
 
+  it('stops work that was called off while it was being prepared, the moment it starts', async () => {
+    const { jellit, deps, link } = await setup();
+    jellit.put(task('t1'));
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting']));
+    await link.decide('t1', true, 'ou_me');
+    jellit.put({ type: 'stop', task: 't1' });
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting', 'working', 'stopped']));
+    expect(deps.stop).not.toHaveBeenCalled();
+    await link.started('om_1', { runId: 'r1', workspaceCwd: '/x', stop: async () => undefined });
+    expect(deps.stop).toHaveBeenCalledWith('r1', expect.objectContaining(chat));
+  });
+
+  it('does not begin what ran out before the person answered', async () => {
+    let now = Date.now();
+    const { jellit, deps, link } = await setup({ now: () => now });
+    jellit.put(task('t1'));
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting']));
+    now += 120_000;
+    expect(await link.decide('t1', true, 'ou_me')).toMatchObject({ state: 'stopped' });
+    expect(deps.begin).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting', 'stopped']));
+  });
+
   it('takes a task once, refuses expired, malformed and foreign ones and more than a few at a time', async () => {
     const { jellit, deps } = await setup();
     jellit.putRaw({ id: 'x', box: Buffer.alloc(60).toString('base64url') });
+    jellit.putRaw({ id: 'y', box: 7 } as never);
     jellit.put(task('long', { what: 'x'.repeat(4001) }));
     jellit.put(task('old', { expires_at: '2020-01-01T00:00:00Z' }));
     for (const id of ['a', 'a', 'b', 'c', 'd', 'e', 'f']) jellit.put(task(id));

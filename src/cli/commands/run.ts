@@ -50,6 +50,7 @@ import { buildAskHandler } from '../../notify/ask-handler.js';
 import { buildFileHandler } from '../../notify/file-handler.js';
 import { NotificationDispatcher } from '../../notify/notification-dispatcher.js';
 import { NotificationChannelStore, OutboundSinkRegistry } from '../../notify/sinks/index.js';
+import { turnBatch } from '../../bridge/turn-batch.js';
 import { ReplyDispatcher } from '../../bridge/reply-dispatcher.js';
 import type { StartOptions } from '../../cli.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
@@ -584,14 +585,9 @@ export async function startBridgeEngine(
       let run: ActiveRunHandle | undefined;
       const task = steering.prepareTask(scope, first.workspaceCwd);
       try {
-        // Merge only messages captured for the same workspace. Messages for a
-        // different project keep their immutable snapshot and return to the
-        // queue for the next run instead of being dropped or cross-routed.
-        const selected = batch.filter((message) => message.workspaceCwd === first.workspaceCwd);
+        const { selected, deferred } = turnBatch([first, ...batch.slice(1)], (messageId) => jellit.handed(messageId));
         ledgerMessageIds = selected.map((message) => message.messageId);
-        for (const deferred of batch) {
-          if (deferred.workspaceCwd !== first.workspaceCwd) pending.push(scope, deferred);
-        }
+        for (const message of deferred) pending.push(scope, message);
         await activeRuns.whenBelow(scope, concurrencyStore.get(scope) ?? defaultScopeConcurrency);
         ledgerClaimed = await claimJobDispatch({
           jobs,
@@ -624,7 +620,7 @@ export async function startBridgeEngine(
           onStarted: (started) => {
             run = started;
             task.started();
-            jellit.started(first.messageId, started);
+            void jellit.started(first.messageId, started).catch((error: unknown) => log.fail('jellit', error, { step: 'stop' }));
           },
           onEvent: (event) => {
             jellit.step(first.messageId, event, (name, input) => toolGlance(name, input, languagePolicies.get().plain === 'en' ? 'en_us' : 'zh_cn'));

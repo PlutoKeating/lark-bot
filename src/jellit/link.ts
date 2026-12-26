@@ -160,8 +160,11 @@ export class JellitLink {
     return task !== undefined && OVER.has(task.state);
   }
 
-  started(messageId: string, run: ActiveRunHandle): void {
-    if (this.taskOf(messageId)) this.runs.set(messageId, run.runId);
+  /** Work that was called off while it was being prepared ends here. */
+  async started(messageId: string, run: ActiveRunHandle): Promise<void> {
+    if (!this.pairing || !this.taskOf(messageId)) return;
+    this.runs.set(messageId, run.runId);
+    if (this.calledOff(messageId)) await this.deps.stop(run.runId, this.pairing);
   }
 
   /** A line about each step, not more often than somebody could read. */

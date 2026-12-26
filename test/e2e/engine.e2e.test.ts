@@ -176,9 +176,45 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('the bot with the real agent', 
     expect(model.seen.some((text) => text.includes('kingfisher'))).toBe(true);
     expect(model.seen.some((text) => text.includes('ostrich'))).toBe(false);
     expect(jellit.stored.join()).not.toContain('kingfisher');
+
+    // Two at once are two turns, each reported by itself, and a message written meanwhile joins neither.
+    since = shown.length;
+    task('first', 'the word is plover');
+    task('second', 'the word is dunlin');
+    const cards = [await appears('the word is plover', since), await appears('the word is dunlin', since)];
+    await Promise.all([press(cards[0]!, ({ line }) => line === '/jellit do first'), press(cards[1]!, ({ line }) => line === '/jellit do second')]);
+    await vi.waitFor(() => expect([states('first').at(-1), states('second').at(-1)]).toEqual(['done', 'done']), { timeout: 30_000 });
+    expect(model.seen.some((text) => text.includes('plover') && text.includes('dunlin'))).toBe(false);
+
+    // Called off while it waits for its turn, it is never begun.
+    await say('/concurrency 1');
+    since = shown.length;
+    await say('SLOW');
+    await vi.waitFor(() => expect(model.seen.at(-1)).toContain('SLOW'), { timeout: 15_000 });
+    task('late', 'the word is whimbrel');
+    await press(await appears('the word is whimbrel', since), ({ line }) => line === '/jellit do late');
+    jellit.put({ type: 'stop', task: 'late' });
+    await vi.waitFor(() => expect(states('late').at(-1)).toBe('stopped'), { timeout: 10_000 });
+    const called = shown.length;
+    await appears('tok39', since);
+    await say('the word is curlew');
+    await vi.waitFor(() => expect(model.seen.some((text) => text.includes('curlew'))).toBe(true), { timeout: 20_000 });
+    await appears('tok0 tok1 tok2', called);
+    expect(model.seen.some((text) => text.includes('whimbrel'))).toBe(false);
+    expect(shown.slice(called).filter((entry) => entry.includes('whimbrel'))).toEqual([]);
+    await say('/concurrency default');
+
+    // JellIt has been told that it failed, so there is nothing to try again here.
+    since = shown.length;
+    task('bad', 'the word is godwit');
+    await press(await appears('the word is godwit', since), ({ line }) => line === '/jellit do bad');
+    model.refusing = true;
+    await vi.waitFor(() => expect(states('bad').at(-1)).toBe('failed'), { timeout: 20_000 });
+    model.refusing = false;
+    expect(await appears('refused for now', since)).not.toContain('/jobs retry');
     await say('/jellit off');
     vi.unstubAllGlobals();
-  }, 60_000);
+  }, 120_000);
 
   it('asks in the chat what the agent asks, and no more once the rest of the turn is allowed', async () => {
     const make = (file: string) => `CALL shell {"command":"echo made > ${file}","description":"write"} END`;
