@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  AgentEvent,
   AgentRun,
   AgentRunOptions,
   NativeCommandResult,
@@ -97,6 +98,7 @@ export interface RunFlowInput {
   quoteOnce?: boolean;
   /** Called once the run can be steered. */
   onStarted?: (run: ActiveRunHandle) => void;
+  onEvent?: (event: AgentEvent) => void;
   /** Visible member identity when the group uses member-isolated scopes. */
   scopeOwner?: string;
   /** Trusted peer identities available for an explicit lark_notify handoff. */
@@ -491,6 +493,7 @@ async function followRun(
       }
       presenter.handle(event);
       nudges?.handle(event);
+      input.onEvent?.(event);
     }
   };
 

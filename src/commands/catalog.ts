@@ -200,6 +200,24 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: ['', 'show'] },
   },
   {
+    names: ['/memory'],
+    area: 'configuration', zh: '`[connect]` — 接上 GleanIt，让 agent 记得你（接上需管理员）', en: '`[connect]` — connect GleanIt so that the agent remembers you (admin to connect)',
+    title: { zh: '让 agent 记得你', en: 'Memory' },
+    agent: { direct: [''], guarded: true },
+  },
+  {
+    names: ['/jellit'],
+    area: 'configuration', zh: '`[<JellIt 给的内容>|off]` — 接手你在 JellIt 里点过头的事（私聊，管理员）', en: '`[<text from JellIt>|off]` — take over what you approved in JellIt (private chat, admin)',
+    title: { zh: '接上 JellIt', en: 'JellIt' },
+    agent: false,
+  },
+  {
+    names: ['/experience'],
+    area: 'communication', zh: '说说用得怎么样', en: 'tell us how it feels',
+    title: { zh: '说说用得怎么样', en: 'Tell us how it feels' },
+    agent: false,
+  },
+  {
     names: ['/ask'],
     area: 'communication', zh: '`<问题>` — 发送结构化问答卡', en: '`<question>` — send a structured question card',
     title: { zh: '提问', en: 'Question' },

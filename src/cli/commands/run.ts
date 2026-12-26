@@ -12,6 +12,10 @@ import { RunningTasks, taskOf } from '../../bot/running-tasks.js';
 import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
 import { chatLink } from '../../workspace/project-groups.js';
+import { JellitLink } from '../../jellit/link.js';
+import { handedTaskText, renderHandedTaskCard } from '../../card/jellit-card.js';
+import { settleCard } from '../../card/settled-card.js';
+import { toolGlance } from '../../card/tool-text.js';
 import { DensityStore } from '../../bot/density-store.js';
 import { ScopeSettings } from '../../bot/scope-settings.js';
 import { StepNudgeStore } from '../../bot/step-nudge-store.js';
@@ -30,7 +34,7 @@ import {
 } from '../../bot/notification-preference-store.js';
 import { ReplyPolicyStore } from '../../bot/reply-policy-store.js';
 import { defaultLanguagePolicy, LanguagePolicyStore } from '../../bot/language-policy-store.js';
-import { startChannel, type BridgeChannel, type QueuedMessage } from '../../bridge/channel.js';
+import { durableMessageFor, startChannel, type BridgeChannel, type QueuedMessage } from '../../bridge/channel.js';
 import { adaptLarkChannel } from '../../bridge/lark-channel.js';
 import { presentFollowUp, runAgentBatch, runNativeCommand, type RunFlowInput } from '../../bridge/run-flow.js';
 import { ChatBubbles } from '../../bridge/chat-bubbles.js';
@@ -546,7 +550,28 @@ export async function startBridgeEngine(
     };
   };
 
-  const pending = new PendingQueue<QueuedMessage>(
+  const jellit: JellitLink = new JellitLink({
+    file: paths.profilePath(profileName, 'jellit.json'),
+    ask: (task, { chatId, scope }) => liveChannel().sendCard(chatId, renderHandedTaskCard(task, {
+      scope, agent: agents.forScope(scope).name, cwd: workspaces.cwdFor(scope) ?? defaultWorkspace, from: jellit.paired!.name,
+    })),
+    settle: async (task) => { await settleCard(liveChannel(), task.messageId, handedTaskText(task)); },
+    begin: async (task, { person, chatId, scope }) => {
+      const message: QueuedMessage = {
+        messageId: task.messageId!, chatId, chatType: 'p2p', chatMode: 'p2p', senderId: person, senderType: 'user',
+        content: `${task.title}\n\n${task.what}`, rawContentType: 'text', resources: [], mentions: [], mentionAll: false, mentionedBot: true,
+        createTime: Date.now(), workspaceCwd: workspaces.cwdFor(scope) ?? defaultWorkspace, handedOver: true,
+      };
+      await jobs.enqueue(durableMessageFor(message, scope));
+      pending.push(scope, message);
+    },
+    stop: async (runId, { scope }) => { await activeRuns.interruptRun(scope, runId); },
+    onUnpaired: async ({ chatId }) => {
+      await liveChannel().sendMarkdown(chatId, bilingualMarkdown('JellIt 那边断开了，不会再有事交过来。', 'JellIt has disconnected and will hand over nothing more.'));
+    },
+  });
+
+  const pending: PendingQueue<QueuedMessage> = new PendingQueue<QueuedMessage>(
     DEBOUNCE_MS,
     async (scope, batch) => {
       if (!streaming) return;
@@ -576,6 +601,10 @@ export async function startBridgeEngine(
           channel: streaming,
         });
         if (!ledgerClaimed) return;
+        if (jellit.calledOff(first.messageId)) {
+          ledgerState = 'interrupted';
+          return;
+        }
         for (const message of selected) void reactions.set(message.messageId, 'Typing');
         const prepared = await Promise.all(selected.map(prepareMessage));
         const speakers = new Set(selected.map(({ senderId }) => senderId ?? ''));
@@ -593,6 +622,10 @@ export async function startBridgeEngine(
           onStarted: (started) => {
             run = started;
             task.started();
+            jellit.started(first.messageId, started);
+          },
+          onEvent: (event) => {
+            jellit.step(first.messageId, event, (name, input) => toolGlance(name, input, languagePolicies.get().plain === 'en' ? 'en_us' : 'zh_cn'));
           },
           onCheckpoint: (checkpoint) => {
             if (checkpoint.nativeSessionId) {
@@ -630,6 +663,7 @@ export async function startBridgeEngine(
         );
       } finally {
         task.ended();
+        await jellit.ended(first.messageId, ledgerState, ledgerError ?? run?.lastSaid?.());
         for (const messageId of ledgerMessageIds) void reactions.clear(messageId);
         if (ledgerClaimed) {
           await persistJobTerminalAndNotify({
@@ -734,6 +768,7 @@ export async function startBridgeEngine(
     handoffGuard,
     channelUpdates,
     restarts,
+    jellit,
     pauseGoals: (scopes) => agents.pauseGoals((sessionId) => scopes.includes(sessions.scopeForSession(sessionId) ?? '')),
     nativeCommand: async (target, line, { create }) => {
       const worker = await resolveAgent(target.scope, target);
@@ -856,6 +891,10 @@ export async function startBridgeEngine(
     });
   }
   await recoverDurableJobs(jobRecovery, jobs, pending, streaming, sessions);
+  await jellit.start((messageId) => {
+    const state = jobs.stateOf(messageId);
+    return state === 'completed' ? 'done' : state === 'queued' || state === 'running' ? undefined : state === 'interrupted' ? 'stopped' : 'failed';
+  });
   const heartbeat = startHeartbeat(
     paths.profilePath(profileName, 'guardian', 'heartbeat.json'),
     process.pid,
@@ -947,6 +986,7 @@ export async function startBridgeEngine(
       heartbeat.stop();
       clearInterval(updateResultTimer);
       updateNotifier.stop();
+      jellit.stop();
       await toolServer.stop();
       await bridge.disconnect();
       await agents.dispose();

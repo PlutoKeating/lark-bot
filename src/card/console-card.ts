@@ -5,6 +5,7 @@ import type { CardDensity } from './density.js';
 import type { ProjectActivity, WaitingFor } from '../bot/project-activity.js';
 import { taskReminder } from './task-context.js';
 import type { KnownProject } from '../workspace/store.js';
+import { experienceUrl } from '../platform/experience.js';
 import { localizedCard, type CardLocale } from './i18n.js';
 import {
   body, button, field, form, header, input as textInput, link, md, note, select, shortPath, type ButtonOptions,
@@ -157,6 +158,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
         ['settings', t('设置', 'Settings')],
         ['session', t('会话与归档', 'Sessions and archives')],
         ['role', t('角色', 'Role')],
+        ['/memory', t('让 agent 记得你', 'Memory')],
         ['/status', t('状态', 'Status')],
         ['/jobs', t('任务记录', 'Jobs')],
         ['maintenance', t('更新与诊断', 'Updates and diagnostics')],
@@ -327,6 +329,7 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
           button(t('重启机器人', 'Restart the bot'), run({ line: '/restart' })),
           button(t('导出诊断包', 'Export diagnostics'), run({ line: '/doctor' })),
           button(t('通知渠道', 'Notification channels'), run({ line: '/channels list' })),
+          link(t('说说用得怎么样', 'Tell us how it feels'), experienceUrl(), 'default'),
           button(t('全部命令', 'All commands'), run({ line: '/help' })),
           back,
         ],

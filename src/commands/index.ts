@@ -62,6 +62,9 @@ import { renderUpdateCard, updateProgressText } from '../card/update-card.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
 import { handleMenu } from './console.js';
 import { handleOpen } from './open.js';
+import { handleJellit, handleMemory } from './companions.js';
+import { renderExperienceCard } from '../card/experience-card.js';
+import type { JellitLink } from '../jellit/link.js';
 import type { ProjectActivities } from '../bot/project-activity.js';
 import type { ProjectOverview } from '../bridge/project-overview.js';
 import type { ProjectGroups } from '../workspace/project-groups.js';
@@ -155,6 +158,7 @@ export interface CommandContext {
   /** Replace the App Secret of the bot on a form that only the sender can submit. */
   appSecret?: { configured(): boolean; request(ownerId: string): Promise<void> };
   channelUpdates?: Pick<ChannelUpdate, 'check'>;
+  jellit?: Pick<JellitLink, 'paired' | 'pair' | 'unpair' | 'decide'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start'>;
   /** Pause the goals of these scopes, also between two of their turns. */
   pauseGoals?: (scopes: readonly string[]) => Promise<number>;
@@ -971,6 +975,10 @@ async function requireAdmin(ctx: CommandContext): Promise<boolean> {
   return true;
 }
 
+async function handleExperience(_args: string, ctx: CommandContext): Promise<void> {
+  await ctx.channel.sendCard(ctx.chatId, renderExperienceCard(), { replyTo: ctx.messageId });
+}
+
 async function handleHelp(_args: string, ctx: CommandContext): Promise<void> {
   await reply(ctx, renderCommandHelp('zh'), renderCommandHelp('en'));
 }
@@ -1045,6 +1053,9 @@ const handlers: Record<string, Handler> = {
   '/retention': handleRetention,
   '/archive': handleArchive,
   '/steps': handleSteps,
+  '/memory': (args, ctx) => handleMemory(args, ctx),
+  '/jellit': handleJellit,
+  '/experience': handleExperience,
   '/density': handleDensity,
   '/agent': handleAgent,
   '/model': handleModel,

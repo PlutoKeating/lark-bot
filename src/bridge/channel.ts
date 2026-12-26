@@ -37,6 +37,7 @@ import type { SessionArchive } from '../session/archive.js';
 import type { Project, WorkspaceStore } from '../workspace/store.js';
 import type { ChatBubbles } from './chat-bubbles.js';
 import type { MessageReactions } from './message-reactions.js';
+import { isJellitInvitation } from '../commands/companions.js';
 import { consoleCard, handleConsoleAction, isConsoleRequest } from '../commands/console.js';
 import { COMMAND_CATALOG } from '../commands/catalog.js';
 import { syncQuickCommands } from '../onboard/quick-commands.js';
@@ -123,6 +124,7 @@ export interface StartChannelDeps {
   secretRequests?: SecretRequestRegistry;
   channelUpdates?: Pick<ChannelUpdate, 'check' | 'decide'>;
   restarts?: Pick<ChannelRestart, 'profile' | 'installed' | 'offer' | 'start' | 'decide'>;
+  jellit?: CommandContext['jellit'];
   pauseGoals?: (scopes: readonly string[]) => Promise<number>;
   nativeCommand?: (
     target: Pick<CommandContext, 'scope' | 'chatId' | 'messageId' | 'chatMode' | 'senderId'>,
@@ -371,6 +373,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         : {}),
       ...(deps.channelUpdates ? { channelUpdates: deps.channelUpdates } : {}),
       ...(deps.restarts ? { restarts: deps.restarts } : {}),
+      ...(deps.jellit ? { jellit: deps.jellit } : {}),
       ...(deps.pauseGoals ? { pauseGoals: deps.pauseGoals } : {}),
       ...(deps.nativeCommand
         ? { nativeCommand: (line: string, options: { create: boolean }) => deps.nativeCommand!(target, line, options) }
@@ -506,7 +509,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         return;
       }
     }
-    const request = isConsoleRequest(msg.content) ? '/menu' : msg.content;
+    const request = isConsoleRequest(msg.content) ? '/menu' : isJellitInvitation(msg.content) ? `/jellit ${msg.content.trim()}` : msg.content;
     const handled = botSender ? false : await tryHandleCommand(request, context).catch(async (error: unknown) => {
       // A failing command must surface to the user, not be silently
       // forwarded to the agent (which would reply with an unrelated agent
