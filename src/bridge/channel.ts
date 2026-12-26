@@ -886,6 +886,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           return toast('error', '操作失败，请重试', 'That failed; try again');
         }
       }
+      return toast('error', '此卡片已失效，请重新打开', 'This card is out of date; open it again');
     }),
     botAdded: (event) => {
       if (!mayUseBot('group', event.chatId, event.operator.openId)) return;

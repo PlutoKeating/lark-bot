@@ -15,13 +15,13 @@ export const MAX_LISTED_MODELS = 60;
 /**
  * The Feishu SDK drops a repeated identical action on one message, comparing
  * the first 128 characters. Cards here are replaced in place, so every version
- * needs values of its own.
+ * needs values of its own. The agent is in them because another one may work here by the time of the tap.
  */
 type Action = (name: string, extra?: Record<string, unknown>) => object;
 
-function actionsOfOneCard(): Action {
+function actionsOfOneCard(agent: string): Action {
   const version = randomUUID().slice(0, 8);
-  return (name, extra = {}) => ({ cmd: 'model', version, action: name, ...extra });
+  return (name, extra = {}) => ({ cmd: 'model', version, agent, action: name, ...extra });
 }
 
 interface Choice {
@@ -57,7 +57,7 @@ function bothLanguages(variant: (zh: boolean) => object): object {
 }
 
 export interface ModelCardInput {
-  agent: string;
+  agent: { id: string; name: string };
   listing: ModelListing;
   /** What this conversation uses; undefined when the agent decides. */
   current: AgentModelRoute | undefined;
@@ -72,7 +72,7 @@ export function renderModelCard({ agent, listing, ...routes }: ModelCardInput): 
   const rank = ({ selection, provider }: Choice) => selection === current ? 0 : provider === routes.current?.provider ? 1 : 2;
   const choices = [...all].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_LISTED_MODELS);
   const usable = current === undefined || all.some(({ provider }) => provider === routes.current?.provider);
-  const action = actionsOfOneCard();
+  const action = actionsOfOneCard(agent.id);
   return bothLanguages((zh) => {
     const title = zh ? '切换模型' : 'Switch model';
     return {
@@ -80,7 +80,7 @@ export function renderModelCard({ agent, listing, ...routes }: ModelCardInput): 
       header: header(title, 'blue', current),
       body: body(
         ...(all.length === 0
-          ? [md(zh ? `⚠️ ${agent} 现在没有能用的模型。在电脑上打开 ${agent} 登录或填好密钥，再回来选` : `⚠️ ${agent} has no model it can use. Sign in or set a key in ${agent} on the computer, then come back`)]
+          ? [md(zh ? `⚠️ ${agent.name} 现在没有能用的模型。在电脑上打开 ${agent.name} 登录或填好密钥，再回来选` : `⚠️ ${agent.name} has no model it can use. Sign in or set a key in ${agent.name} on the computer, then come back`)]
           : usable ? [] : [md(zh ? '⚠️ 当前模型用不了，请换一个' : '⚠️ The current model cannot be used; pick another')]),
         ...(all.length > 0 ? [modelSelect(choices, action('use'), zh, { current, standard })] : []),
         ...(all.length > choices.length
@@ -93,9 +93,14 @@ export function renderModelCard({ agent, listing, ...routes }: ModelCardInput): 
   });
 }
 
-/** A list that fits on a card is shown at once; a longer one is narrowed down with a few letters first. */
-export function renderModelPicker(choices: readonly Choice[], purpose: ModelPurpose, nothingFound = false): object {
-  const action = actionsOfOneCard();
+/**
+ * A list that fits on a card is shown at once; a longer one is narrowed down with a few letters first.
+ * `choices` are what those letters found once somebody `searched`.
+ */
+export function renderModelPicker(agent: string, choices: readonly Choice[], purpose: ModelPurpose, searched = false): object {
+  const action = actionsOfOneCard(agent);
+  const shown = choices.slice(0, MAX_LISTED_MODELS);
+  const more = choices.length > shown.length;
   return bothLanguages((zh) => {
     const title = purpose === 'default'
       ? zh ? '设默认模型' : 'Set the default model'
@@ -104,14 +109,18 @@ export function renderModelPicker(choices: readonly Choice[], purpose: ModelPurp
       summary: title,
       header: header(title, 'blue'),
       body: body(
-        ...(nothingFound ? [md(zh ? '⚠️ 没有匹配的模型，换几个字母试试' : '⚠️ No model matches; try other letters')] : []),
-        choices.length <= MAX_LISTED_MODELS && choices.length > 0
-          ? modelSelect(choices, action(purpose), zh)
-          : form(
-              'form-model-search',
-              textInput('letters', zh ? '模型名称里的几个字母' : 'A few letters of the model name', { required: true }),
-              button(zh ? '查找' : 'Find', action('search', { purpose }), { type: 'primary', submitAs: 'submit-model-search' }),
-            ),
+        ...(searched && choices.length === 0 ? [md(zh ? '⚠️ 没有匹配的模型，换几个字母试试' : '⚠️ No model matches; try other letters')] : []),
+        ...(searched && more ? [md(zh
+          ? `找到 ${String(choices.length)} 个，这里是前 ${String(shown.length)} 个。没有想要的，就多写几个字母再找`
+          : `${String(choices.length)} models match; these are the first ${String(shown.length)}. Search again with more letters if yours is missing`)] : []),
+        ...(shown.length > 0 && (searched || !more) ? [modelSelect(shown, action(purpose), zh)] : []),
+        ...(shown.length === 0 || more ? [
+          form(
+            'form-model-search',
+            textInput('letters', zh ? '模型名称里的几个字母' : 'A few letters of the model name', { required: true }),
+            button(zh ? '查找' : 'Find', action('search', { purpose }), { type: 'primary', submitAs: 'submit-model-search' }),
+          ),
+        ] : []),
         button(zh ? '返回' : 'Back', action('show'), { type: 'text' }),
       ),
     };

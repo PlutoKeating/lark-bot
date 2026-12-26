@@ -2,7 +2,7 @@ import type { AgentModelRoute, ModelListing } from '../adapters/types.js';
 import { errorMessage } from '../adapters/kit/errors.js';
 import { routeText } from '../agents/models.js';
 import { bilingualMarkdown } from '../card/i18n.js';
-import { MAX_LISTED_MODELS, modelChoices, renderModelCard, renderModelPicker, type ModelPurpose } from '../card/model-card.js';
+import { modelChoices, renderModelCard, renderModelPicker, type ModelPurpose } from '../card/model-card.js';
 import type { LocalizedText } from '../card/settled-card.js';
 import { log } from '../core/logger.js';
 import type { CommandContext } from './index.js';
@@ -42,7 +42,7 @@ async function modelCard(ctx: CommandContext, listing: ModelListing): Promise<ob
     selection === undefined ? undefined : ctx.agent.catalog.route(selection);
   const standard = await ctx.resolveDefaultModel();
   return renderModelCard({
-    agent: ctx.agent.name,
+    agent: ctx.agent,
     listing,
     current: await routeOf(ctx.agent.models.get(ctx.scope) ?? standard),
     standard: await routeOf(standard),
@@ -94,6 +94,10 @@ export async function handleModelAction(
   };
   const purpose: ModelPurpose = value.purpose === 'default' ? 'default' : 'use';
   let result: LocalizedText | undefined;
+  if (value.agent !== ctx.agent.id) {
+    await show(await modelCard(ctx, await ctx.agent.catalog.listing()));
+    return { zh: `现在由 ${ctx.agent.name} 来做，请重新选`, en: `${ctx.agent.name} does the work now; choose again` };
+  }
   switch (value.action) {
     case 'find':
     case 'search': {
@@ -101,8 +105,7 @@ export async function handleModelAction(
       const all = modelChoices(await ctx.agent.catalog.listing());
       const letters = typeof answer.letters === 'string' ? answer.letters.trim().toLowerCase() : '';
       const found = all.filter(({ selection }) => selection.toLowerCase().includes(letters));
-      // Letters that still match too many show the best of them rather than the same question again.
-      await show(renderModelPicker(letters === '' ? found : found.slice(0, MAX_LISTED_MODELS), purpose, letters !== '' && found.length === 0));
+      await show(renderModelPicker(ctx.agent.id, found, purpose, letters !== ''));
       return undefined;
     }
     case 'use':
@@ -113,6 +116,11 @@ export async function handleModelAction(
       result = await useDefault(ctx);
       break;
   }
-  await show(await modelCard(ctx, await ctx.agent.catalog.listing()));
+  try {
+    await show(await modelCard(ctx, await ctx.agent.catalog.listing()));
+  } catch (error) {
+    // What was chosen is saved all the same; only the next card is missing.
+    if (result === undefined) throw error;
+  }
   return result;
 }

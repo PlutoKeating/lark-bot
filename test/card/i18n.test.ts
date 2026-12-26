@@ -101,7 +101,7 @@ describe('card i18n', () => {
         ],
       }),
       renderPlanApprovalCard({ task: { cwd: '/repo' }, summary: 's', id: 'p1', actionScope: 'chat-1' }),
-      renderModelCard({ agent: 'A', listing: { providers: [] }, current: { provider: 'p', model: 'm' }, standard: undefined }),
+      renderModelCard({ agent: { id: 'a', name: 'A' }, listing: { providers: [] }, current: { provider: 'p', model: 'm' }, standard: undefined }),
     ] as Array<Record<string, any>>;
 
     for (const card of cards) {

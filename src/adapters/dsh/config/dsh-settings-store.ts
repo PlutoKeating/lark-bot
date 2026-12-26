@@ -10,10 +10,11 @@ export type ModelSettings = Partial<Record<ModelRow, Record<string, unknown>>>;
 
 /** Profiles that lark-bot and dsh-lark-bot generate; what is in them only repeats these settings. */
 export const MANAGED_PROFILES: readonly string[] = [
-  'lark-bot-sdk', 'lark-bot-safe-sdk', 'dsh-lark-sdk', 'dsh-lark-safe-sdk', 'dsh-lark-acp',
+  'lark-bot-sdk', 'lark-bot-safe-sdk', 'lark-bot-safe', 'dsh-lark-sdk', 'dsh-lark-safe-sdk', 'dsh-lark-acp',
 ];
 
-const SHIPPED_DEFAULT: AgentModelRoute = { provider: 'deepseek-official', model: 'deepseek-flash' };
+/** What dsh uses as it is shipped. */
+export const SHIPPED_DEFAULT: AgentModelRoute = { provider: 'deepseek-official', model: 'deepseek-flash' };
 
 /** A `!!js` value, which dsh evaluates when it loads the row; the bridge only carries it. */
 class JsExpression {
@@ -163,10 +164,10 @@ export class DshSettingsStore {
     return JSON.stringify(this.effective());
   }
 
-  /** The default model as configured, or the one dsh is shipped with. */
-  defaultModel(): AgentModelRoute {
+  /** The default model somebody set; undefined when dsh decides. */
+  defaultModel(): AgentModelRoute | undefined {
     const { provider, model } = this.effective()['agent-default-model'] ?? {};
-    return typeof provider === 'string' && typeof model === 'string' ? { provider, model } : SHIPPED_DEFAULT;
+    return typeof provider === 'string' && typeof model === 'string' ? { provider, model } : undefined;
   }
 
   /** Names of the environment variables the configured providers take their keys from. */

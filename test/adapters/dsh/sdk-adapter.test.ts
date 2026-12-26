@@ -21,7 +21,7 @@ function setup(
   const created: Created[] = [];
   const adapter = new SdkDshAdapter({
     launch: () => ({ command: 'node', args: ['bin.js', '--profile', 'p'], profile: 'p' }),
-    defaultRoute: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-flash' }),
+    defaultRoute: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
     clientFactory: (cwd, options) => {
       const client = new FakeHarnessClient();
       configure(client, created.length);

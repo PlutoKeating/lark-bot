@@ -31,7 +31,7 @@ export class ModelCatalog {
 
   /** The model the agent uses when none was chosen in the chat. */
   async default(): Promise<AgentModelRoute | undefined> {
-    return (await this.latest()).default;
+    return (await this.listing()).default;
   }
 
   /** The model someone asks for, `provider/model` or its name alone, among those that can be chosen now. */

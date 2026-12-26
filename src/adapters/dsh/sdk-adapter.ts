@@ -25,7 +25,9 @@ export interface SdkAdapterOptions {
   /** How to start the SDK runtime subprocess now; someone may install dsh while the bot runs. */
   launch: () => SdkLaunchSpec;
   /** The model of a run that names none, for a profile that cannot be asked; otherwise dsh says it. */
-  defaultRoute?: () => AgentModelRoute;
+  defaultRoute?: AgentModelRoute;
+  /** Told which model dsh uses by default, whenever it was asked. */
+  onDefault?: (route: AgentModelRoute) => Promise<void>;
   /** Where dsh finds the tools of the bot; read when a process starts. */
   tools?: () => McpEndpoint | undefined;
   /** False when the profile runs dsh's official SDK server without the bridge extension. */
@@ -71,7 +73,8 @@ function launchClient(
  */
 export class SdkDshAdapter implements AgentAdapter {
   private readonly launch: () => SdkLaunchSpec;
-  private readonly standard: (() => AgentModelRoute) | undefined;
+  private readonly standard: AgentModelRoute | undefined;
+  private readonly onDefault: NonNullable<SdkAdapterOptions['onDefault']>;
   private readonly tools: () => McpEndpoint | undefined;
   private readonly bridgeServer: boolean;
   private readonly revision: () => string;
@@ -87,6 +90,7 @@ export class SdkDshAdapter implements AgentAdapter {
   constructor(options: SdkAdapterOptions) {
     this.launch = options.launch;
     this.standard = options.defaultRoute;
+    this.onDefault = options.onDefault ?? (() => Promise.resolve());
     this.tools = options.tools ?? (() => undefined);
     this.bridgeServer = options.bridgeServer ?? true;
     this.revision = options.revision ?? (() => '');
@@ -106,6 +110,12 @@ export class SdkDshAdapter implements AgentAdapter {
 
   /** Ask a process that already runs with the current configuration, or a short-lived one. */
   async listModels(): Promise<ModelListing> {
+    const listing = await this.askForModels();
+    if (listing.default) await this.onDefault(listing.default);
+    return listing;
+  }
+
+  private async askForModels(): Promise<ModelListing> {
     const revision = this.revision();
     const running = [...this.runtimes.values()].find((runtime) => runtime.serving && runtime.revision === revision);
     if (running) return running.listModels();
@@ -127,7 +137,7 @@ export class SdkDshAdapter implements AgentAdapter {
   }
 
   private async defaultRoute(): Promise<AgentModelRoute> {
-    const route = this.standard?.() ?? (await this.listModels()).default;
+    const route = this.standard ?? (await this.listModels()).default;
     if (!route) throw new Error('DeepSeek Harness has no default model. Choose one with /model.');
     return route;
   }

@@ -48,6 +48,16 @@ describe('ModelCatalog', () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it('uses the new default of the agent as soon as somebody changed it there', async () => {
+    let now = 0;
+    const ask = vi.fn(async (): Promise<ModelListing> => LISTING);
+    const catalog = new ModelCatalog(ask, () => now);
+    await catalog.default();
+    now = 61_000;
+    ask.mockResolvedValueOnce({ ...LISTING, default: { provider: 'one', model: 'shared' } });
+    expect(await catalog.default()).toEqual({ provider: 'one', model: 'shared' });
+  });
+
   it('shows the last list when a new one fails', async () => {
     let now = 0;
     const ask = vi.fn(async (): Promise<ModelListing> => LISTING);

@@ -52,6 +52,7 @@ describe('DshSettingsStore', () => {
     await writeProfilePatch('a-newer', defaultModelRow('newer'), 3_000);
     await writeProfilePatch('z-older', defaultModelRow('older'), 2_000);
     await writeProfilePatch('dsh-lark-sdk', defaultModelRow('generated'), 9_000);
+    await writeProfilePatch('lark-bot-safe', defaultModelRow('generated'), 9_000);
     expect(selectedModel()).toBe('newer');
   });
 
@@ -69,7 +70,7 @@ describe('DshSettingsStore', () => {
   });
 
   it('knows the default model and which variables hold the keys', async () => {
-    expect(store.defaultModel()).toEqual({ provider: 'deepseek-official', model: 'deepseek-flash' });
+    expect(store.defaultModel()).toBeUndefined();
     expect(store.keyVariables()).toEqual([]);
     await writeProfilePatch('web', stringify([
       { id: 'agent-default-model', config: { provider: 'p', model: 'm' } },

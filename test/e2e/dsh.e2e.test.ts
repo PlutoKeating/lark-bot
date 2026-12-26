@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -119,6 +119,24 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('DeepSeek Harness adapter', () 
     expect(await collect(headless.run(options('hello')))).toMatchObject([
       { type: 'system' }, { type: 'final_text', content: 'tok0 tok1 tok2' }, { type: 'done', terminationReason: 'normal' },
     ]);
+  }, 60_000);
+
+  it('works in safe mode without a default of the user, on the one dsh found usable', async () => {
+    const patch = dshFile('profiles', 'web', 'cordis.patch.yml');
+    const before = await readFile(patch, 'utf8');
+    // Like an account sign-in: the model dsh is shipped with, but not from the provider it is shipped with.
+    await writeFile(patch, stringify([{ id: 'llm-pi-ai', config: { providers: { signedIn: {
+      displayName: 'Signed in', api: 'openai-completions', baseURL: model.url, headers: { authorization: 'Bearer x' },
+      models: [{ id: 'deepseek-flash', name: 'Flash', contextWindow: 200_000, maxTokens: 1_000 }],
+    } } } }]));
+    try {
+      expect((await adapter.listModels()).default).toEqual({ provider: 'signedIn', model: 'deepseek-flash' });
+      const { adapter: repair } = await dsh.safeMode!({ command, stateDir: join(root, 'state') }).start();
+      expect(textOf(await collect(repair.run(asUsual('hello'))))).toContain('tok0 tok1 tok2');
+      await repair.dispose();
+    } finally {
+      await writeFile(patch, before);
+    }
   }, 60_000);
 
   it('starts from the package as it is published', async () => {

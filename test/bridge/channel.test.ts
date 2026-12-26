@@ -1125,10 +1125,12 @@ describe('startChannel', () => {
     const tap = (value: object, extra: object = {}) => (fake.handlers.cardAction as (event: unknown) => Promise<unknown>)({
       chatId: 'chat-1', messageId: 'om_card', operator: { openId: 'ou_admin' }, action: { value, ...extra },
     });
-    expect(JSON.stringify(await tap({ cmd: 'model', action: 'find', purpose: 'default' }))).toContain('设默认模型');
-    const switched = await tap({ cmd: 'model', action: 'use' }, { option: 'gateway/model-a' });
+    expect(JSON.stringify(await tap({ cmd: 'model', agent: 'test', action: 'find', purpose: 'default' }))).toContain('设默认模型');
+    const switched = await tap({ cmd: 'model', agent: 'test', action: 'use' }, { option: 'gateway/model-a' });
     expect(switched).toMatchObject({ toast: { type: 'info' } });
     expect(JSON.stringify(switched)).toContain('"initial_option":"gateway/model-a"');
+    // Cards of an earlier version have actions that no longer exist.
+    expect(await tap({ cmd: 'wizard', flow: 'provider-add' })).toMatchObject({ toast: { type: 'error' } });
   });
 
   it('reports a failing command instead of forwarding it to the agent', async () => {
