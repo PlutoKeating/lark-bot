@@ -24,9 +24,9 @@ Get the one for your system from the [download page](https://github.com/PlutoKea
 | macOS | `HailIt-<version>-arm64.pkg`, or `-x64.pkg` on Intel | Double-click to install, then open it from Applications |
 | Debian, Ubuntu | `HailIt-<version>-amd64.deb`, or `-arm64.deb` on ARM | Double-click to install, then open it from your apps |
 
-1. Open HailIt. A page appears in your browser; press Start.
+1. Open HailIt. A page appears in your browser; press “Scan with Feishu”.
 2. Scan the code with the Feishu or Lark app, then create or choose a bot app. The person who scans becomes an admin.
-3. Once the page says it runs in the background, you can close it. Open HailIt again to stop it, export everything or leave.
+3. Once the page says “Running”, you can close it. Open HailIt again to stop it, export everything or remove it.
 
 ## In a terminal
 
@@ -78,4 +78,4 @@ Restarting interrupts running tasks. The bot tells you which ones; send “conti
 npx hailit@latest leave
 ```
 
-You can also press Leave on the HailIt page and remove the app like any other. Sessions and settings stay in `~/.lark-bot`. Delete that folder when you no longer need them.
+You can also press “Remove from this computer” on the HailIt page and remove the app like any other. Sessions and settings stay in `~/.lark-bot`. Delete that folder when you no longer need them.

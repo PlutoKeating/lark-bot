@@ -15,7 +15,7 @@ HailIt（原名 lark-bot）是运行在用户自己电脑上的独立程序，�
 
 ## 安装
 
-1. 打开安装包（Windows `.exe`、macOS `.pkg`、Debian/Ubuntu `.deb`，自带 Node），在弹出的网页里点“开始”；或在终端运行 `npx hailit@latest setup`，需要 Node.js `^24.22.3 || >=26.13.1`
+1. 打开安装包（Windows `.exe`、macOS `.pkg`、Debian/Ubuntu `.deb`，自带 Node），在弹出的网页里点“用飞书扫码”；或在终端运行 `npx hailit@latest setup`，需要 Node.js `^24.22.3 || >=26.13.1`
 2. 用飞书或 Lark App 扫描二维码，创建或选择机器人应用，然后打开和机器人的私聊。扫码的人成为管理员。机器人已在后台运行。
 3. 在私聊里直接说要做什么。换模型发 `/model`。
 

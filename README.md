@@ -30,7 +30,7 @@ HailIt 不改 agent 的做事方式：不加提示词规矩，不替它定计划
 
 准备好一个飞书 / Lark 账号，和上面任意一个在电脑上已经能对话的 agent。
 
-- **不想碰终端**：从[下载页](https://github.com/PlutoKeating/lark-bot/releases/latest)取你系统的安装包，打开它，在弹出的网页里点「开始」，用飞书扫码。安装包自带运行所需的一切。
+- **不想碰终端**：从[下载页](https://github.com/PlutoKeating/lark-bot/releases/latest)取你系统的安装包，打开它，在弹出的网页里点「用飞书扫码」。安装包自带运行所需的一切。
 - **习惯终端**：`npx hailit@latest setup`，需要 Node.js `^24.22.3` 或 `>=26.13.1`。
 
 装好后它在后台运行，崩溃或电脑重启后会自己起来。原来装着 lark-bot 的，在飞书里发 `/upgrade` 就会换成 HailIt，会话、设置和旧命令都在。
