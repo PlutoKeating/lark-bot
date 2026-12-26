@@ -117,9 +117,45 @@ describe('JellitLink', () => {
     await link.ended('om_1', 'completed', 'the letter is written');
     const { tasks } = JSON.parse(await readFile(deps.file, 'utf8')) as { tasks: HandedTask[] };
     expect(tasks).toMatchObject([
-      { id: 'yes', state: 'done', seq: 3, end: { result: 'the letter is written' } },
-      { id: 'no', state: 'declined', seq: 2, end: { at: expect.any(String) as string } },
+      { id: 'yes', state: 'done', seq: 3, last: { result: 'the letter is written' } },
+      { id: 'no', state: 'declined', seq: 2, last: { at: expect.any(String) as string } },
     ]);
+  });
+
+  it('says the latest again when asked, without asking the person or working again', async () => {
+    const { jellit, link, deps, make } = await setup();
+    jellit.put(task('t1'));
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting']));
+    jellit.put({ type: 'report', task: 't1' });
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting', 'waiting']));
+    await link.decide('t1', true, 'ou_me');
+    await link.ended('om_1', 'completed', 'the letter is written');
+    await vi.waitFor(() => expect(states(jellit.updates, 't1').at(-1)).toBe('done'));
+    link.stop();
+    await make().start(() => undefined);
+    const since = jellit.updates.length;
+    for (const id of ['t1', 't1', 'never', 7]) jellit.put({ type: 'report', task: id });
+    await vi.waitFor(() => expect(jellit.updates).toHaveLength(since + 3));
+    const [first, second, unknown] = jellit.updates.slice(since);
+    expect(first).toEqual(jellit.updates[since - 1]);
+    expect(first).toMatchObject({ seq: 3, state: 'done', result: 'the letter is written' });
+    expect(second).toEqual(first);
+    expect(unknown).toEqual({ type: 'unknown', task: 'never' });
+    expect(deps.ask).toHaveBeenCalledTimes(1);
+    expect(deps.begin).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not keep asking a relay that is turned off, and still hears a stop there', async () => {
+    const { jellit, link, deps } = await setup({ retryMs: [100] });
+    jellit.put(task('t1'));
+    await vi.waitFor(() => expect(states(jellit.updates, 't1')).toEqual(['waiting']));
+    jellit.close();
+    const before = jellit.checks;
+    await new Promise((resolve) => { setTimeout(resolve, 350); });
+    expect(jellit.checks - before).toBeLessThan(6);
+    jellit.put({ type: 'stop', task: 't1' });
+    await vi.waitFor(() => expect(deps.settle).toHaveBeenCalled());
+    expect(link.paired).toBeDefined();
   });
 
   it('forgets everything when either side ends it', async () => {

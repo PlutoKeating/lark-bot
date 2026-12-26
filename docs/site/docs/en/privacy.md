@@ -20,7 +20,7 @@ The program connects to the services below directly from your computer. The data
 - **The model service you choose**: to process your messages and the file contents the agent reads for a task.
 - **npm**: to look up new versions, and to download one after you confirm an upgrade.
 - **Connectors for Claude Code and Codex**: downloaded from npm the first time you use one.
-- **JellIt**: only after you connect it yourself. Tasks, progress and results pass through the relay of JellIt, encrypted with keys known only to your JellIt and this computer. The relay cannot read them, deletes them on delivery, and keeps them for 24 hours at most. `/jellit off` disconnects.
+- **JellIt**: only after you connect it yourself. Tasks, progress and results pass through the relay of JellIt, encrypted with keys known only to your JellIt and this computer. The relay cannot read them, deletes them on delivery, and keeps them for 24 hours at most. The tasks and how they ended are also kept on your computer until you disconnect. `/jellit off` disconnects.
 - **Notification channels you turn on**: such as Telegram, WeCom, WeChat or QQ. The program sends notifications there only after you configure them. A notification holds the project folder name, a short excerpt of the request and of the result, with recognizable secrets removed.
 
 The agent itself uses the network, for example to read a public model catalog, and commands it runs for a task may do so too, depending on the task and your permission settings. Each service handles data under its own privacy policy.

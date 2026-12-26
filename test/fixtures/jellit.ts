@@ -13,6 +13,8 @@ export function jellitSide() {
   let seal: Seal | undefined;
   let gone = false;
   let down = false;
+  let closed = false;
+  let checks = 0;
   const wrong: number[] = [];
   let wake = (): void => {};
   const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -32,7 +34,8 @@ export function jellitSide() {
       return new Response('');
     }
     if (route === 'GET /inbox') {
-      while (inbox.length === 0 && !init?.signal?.aborted && !gone && wrong.length === 0) {
+      checks += 1;
+      while (!closed && inbox.length === 0 && !init?.signal?.aborted && !gone && wrong.length === 0) {
         await new Promise<void>((resolve) => { wake = resolve; init!.signal!.addEventListener('abort', () => resolve(), { once: true }); });
       }
       init?.signal?.throwIfAborted();
@@ -56,6 +59,9 @@ export function jellitSide() {
     end: () => { gone = true; wake(); },
     /** Answers the next requests with these instead, whatever they ask. */
     mistake: (...answers: number[]) => { wrong.push(...answers); wake(); },
+    /** Turned off for everybody: letters come at once or not at all. */
+    close: () => { closed = true; wake(); },
+    get checks() { return checks; },
     setDown: (value: boolean) => { down = value; },
   };
 }

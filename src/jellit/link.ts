@@ -11,6 +11,8 @@ import { Relay, RelayError } from './relay.js';
 
 export type TaskState = 'waiting' | 'declined' | 'working' | 'done' | 'failed' | 'stopped';
 
+interface News { at: string; step?: string; result?: string }
+
 export interface HandedTask {
   id: string;
   title: string;
@@ -18,8 +20,8 @@ export interface HandedTask {
   expiresAt: number;
   state: TaskState;
   seq: number;
-  /** How it ended, kept because JellIt holds on to a letter for one day only. */
-  end?: { at: string; result?: string };
+  /** The latest news of it, kept because the letter that brought it stays with the relay for one day only. */
+  last?: News;
   /** The card that asks about it; the work answers there. */
   messageId?: string;
 }
@@ -69,6 +71,8 @@ const REFUSALS = 5;
 function text(value: unknown, max: number): string | undefined {
   return typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : undefined;
 }
+
+const newsOf = ({ id, seq, state, last }: HandedTask): object => ({ type: 'update', task: id, seq, state, ...last });
 
 /** Takes tasks somebody approved in JellIt, asks again on the phone and tells JellIt how they go. */
 export class JellitLink {
@@ -194,18 +198,28 @@ export class JellitLink {
   }
 
   /** Once something is over, nothing that comes later changes it. */
-  private async report(task: HandedTask, state: TaskState, more: { step?: string; result?: string } = {}): Promise<void> {
+  private async report(task: HandedTask, state: TaskState, more: Omit<News, 'at'> = {}): Promise<void> {
     if (!this.pairing || OVER.has(task.state)) return;
     task.state = state;
     task.seq += 1;
-    const at = new Date(this.now()).toISOString();
+    task.last = { at: new Date(this.now()).toISOString(), ...more };
     if (OVER.has(state)) {
-      task.end = { at, ...(more.result === undefined ? {} : { result: more.result }) };
       clearTimeout(this.steps.get(task.id)?.timer);
       this.steps.delete(task.id);
     }
     // A step nobody has fetched yet is replaced by the next one on the other side, by its number.
-    this.pairing.unsent.push(this.sealOf(this.pairing).close('to-jellit', { type: 'update', task: task.id, seq: task.seq, state, at, ...more }));
+    await this.tell(this.pairing, newsOf(task));
+  }
+
+  /** Says the latest again. It changes nothing and asks nobody. */
+  private async repeat(id: unknown, pairing: Pairing): Promise<void> {
+    if (!text(id, 64)) return;
+    const task = pairing.tasks.find((candidate) => candidate.id === id);
+    await this.tell(pairing, task ? newsOf(task) : { type: 'unknown', task: id });
+  }
+
+  private async tell(pairing: Pairing, content: object): Promise<void> {
+    pairing.unsent.push(this.sealOf(pairing).close('to-jellit', content));
     await this.save();
     this.sending ??= this.deliver().finally(() => { this.sending = undefined; });
   }
@@ -237,11 +251,15 @@ export class JellitLink {
     const seal = this.sealOf(pairing);
     for (let attempt = 0, refused = 0; !signal.aborted;) {
       try {
-        for (const envelope of await relay.receive(signal)) {
+        const since = Date.now();
+        const letters = await relay.receive(signal);
+        for (const envelope of letters) {
           await this.accept(seal.open('to-hailit', envelope), pairing);
           await relay.done(envelope.id);
         }
         attempt = refused = 0;
+        // While JellIt has this turned off for everybody, the relay does not wait before it says that there is nothing.
+        if (letters.length === 0 && Date.now() - since < 1_000) await this.rest(this.retries[Math.min(2, this.retries.length - 1)]!);
       } catch (error) {
         if (signal.aborted) return;
         refused = error instanceof RelayError && error.over ? refused + 1 : 0;
@@ -257,8 +275,14 @@ export class JellitLink {
 
   private async pause(error: unknown, attempt: number): Promise<void> {
     log.warn('jellit', 'relay-unreachable', { error, attempt });
-    const retries = this.deps.retryMs ?? RETRY_MS;
-    const wait = (error instanceof RelayError ? error.retryAfterMs : undefined) ?? retries[Math.min(attempt, retries.length - 1)]!;
+    await this.rest((error instanceof RelayError ? error.retryAfterMs : undefined) ?? this.retries[Math.min(attempt, this.retries.length - 1)]!);
+  }
+
+  private get retries(): readonly number[] {
+    return this.deps.retryMs ?? RETRY_MS;
+  }
+
+  private async rest(wait: number): Promise<void> {
     const { signal } = this.ending;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, wait);
@@ -274,6 +298,7 @@ export class JellitLink {
     const message = content as { type?: unknown; task?: unknown };
     if (message.type === 'task') await this.take(message.task as Record<string, unknown> | undefined, pairing);
     else if (message.type === 'stop') await this.callOff(message.task, pairing);
+    else if (message.type === 'report') await this.repeat(message.task, pairing);
   }
 
   private async take(input: Record<string, unknown> | undefined, pairing: Pairing): Promise<void> {
