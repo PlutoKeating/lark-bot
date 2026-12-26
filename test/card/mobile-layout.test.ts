@@ -32,7 +32,7 @@ const cards: Record<string, object> = {
       current: 'a', inherits: false, default: 'a',
     },
     permission: { current: 'allow', inherits: false, global: 'ask' }, busyMode: 'steer',
-    density: 'standard', notifications: 'off', language: 'zh', isolation: 'topic', concurrency: 6, timeoutMinutes: 5,
+    density: 'standard', steps: 'on', notifications: 'off', language: 'zh', isolation: 'topic', concurrency: 6, timeoutMinutes: 5,
     projects: [{ name: 'web', cwd: '/web' }], roles: [{ id: 'r', name: 'R' }], role: 'R',
   })]))),
   process: renderProcessCard({

@@ -164,6 +164,12 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: ['list'] },
   },
   {
+    names: ['/steps'],
+    area: 'communication', zh: '`[on|off]` — 每做一步，手机轻轻提醒一下', en: '`[on|off]` — feel each step as a light notification',
+    title: { zh: '每步轻提醒', en: 'Step nudges' },
+    agent: { direct: [''] },
+  },
+  {
     names: ['/density'],
     area: 'configuration', zh: '`[compact|standard|detailed]` — 卡片密度', en: '`[compact|standard|detailed]` — card density',
     title: { zh: '步骤详情', en: 'Step details' },

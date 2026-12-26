@@ -17,6 +17,8 @@ export const APP_ADDONS = {
       'im:chat.members:read',
       // Move a group that waits for someone to the top of the chat list.
       'im:datasync.feed_card.time_sensitive:write',
+      // Let people feel each step of the work without a message for it.
+      'im:app_feed_card:write',
     ],
   },
 };

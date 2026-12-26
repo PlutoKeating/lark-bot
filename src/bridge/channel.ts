@@ -10,6 +10,7 @@ import type { AgentHub } from '../agents/hub.js';
 import type { ActiveRuns } from '../bot/active-runs.js';
 import { ChannelHealthMonitor, type ChannelHealth } from './channel-health.js';
 import type { ApprovalRegistry } from '../bot/approvals.js';
+import type { StepNudgeStore } from '../bot/step-nudge-store.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { ConcurrencyStore } from '../bot/concurrency-store.js';
 import type { PendingQueue } from '../bot/pending-queue.js';
@@ -102,6 +103,7 @@ export interface StartChannelDeps {
   approvals?: ApprovalRegistry;
   questions?: QuestionRegistry;
   densityStore?: DensityStore;
+  stepNudgeStore?: StepNudgeStore;
   permissionPolicies?: PermissionPolicyStore;
   permissions?: PermissionControl;
   chatBubbles?: ChatBubbles;
@@ -328,6 +330,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       approvals: deps.approvals,
       questions: deps.questions,
       densityStore: deps.densityStore,
+      ...(deps.stepNudgeStore ? { stepNudgeStore: deps.stepNudgeStore } : {}),
       ...(deps.permissions ? { permissions: deps.permissions } : {}),
       ...(deps.notificationPreferences ? { notificationPreferences: deps.notificationPreferences } : {}),
       ...(deps.defaultNotificationPreference

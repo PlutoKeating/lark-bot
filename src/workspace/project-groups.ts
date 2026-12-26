@@ -25,6 +25,12 @@ interface Opened {
   created: boolean;
 }
 
+/** Feishu opens the chat itself from this address. */
+export function chatLink(tenant: LarkTenant, chatId: string): string {
+  const host = tenant === 'lark' ? 'applink.larksuite.com' : 'applink.feishu.cn';
+  return `https://${host}/client/chat/open?openChatId=${encodeURIComponent(chatId)}`;
+}
+
 /** One group per project directory, created the first time someone opens it. */
 export class ProjectGroups {
   private readonly opening = new Map<string, Promise<Opened | undefined>>();
@@ -43,10 +49,8 @@ export class ProjectGroups {
     return opening;
   }
 
-  /** Feishu opens the group itself from this address. */
   linkTo(chatId: string): string {
-    const host = this.deps.tenant === 'lark' ? 'applink.larksuite.com' : 'applink.feishu.cn';
-    return `https://${host}/client/chat/open?openChatId=${encodeURIComponent(chatId)}`;
+    return chatLink(this.deps.tenant, chatId);
   }
 
   /** Learn who is in these groups now: people come and go without telling the bot. */

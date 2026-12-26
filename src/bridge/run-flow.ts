@@ -9,7 +9,7 @@ import type {
 import type { Agent } from '../agents/hub.js';
 import type { ActiveRunHandle, ActiveRuns } from '../bot/active-runs.js';
 import { taskOf } from '../bot/running-tasks.js';
-import { lastRemark, type TaskContext } from '../card/task-context.js';
+import { lastRemark, projectName, type TaskContext } from '../card/task-context.js';
 import { ApprovalRegistry } from '../bot/approvals.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
@@ -33,6 +33,7 @@ import { formatDuration, type ProcessOutcome } from '../card/process-card.js';
 import { redactSecrets, truncateUtf8Safe } from '../config/security.js';
 import type { StreamingChannel } from './types.js';
 import type { ChatBubbles } from './chat-bubbles.js';
+import type { StepNudges } from '../notify/step-nudges.js';
 import { RunPresenter } from './run-presenter.js';
 import type { ApprovalDecision, ApprovalOutcome, ApprovalRequest } from '../adapters/types.js';
 import type { QuestionCardInput } from '../card/question-card.js';
@@ -65,6 +66,7 @@ export interface RunFlowInput {
   onApprovalWaiting?: (scope: string, toolName: string, task: TaskContext) => () => void;
   questions?: QuestionRegistry;
   densityStore?: DensityStore;
+  stepNudges?: Pick<StepNudges, 'watch'>;
   /** Everyone whose messages the run works on; people who join in later are added. */
   speakers?: Set<string>;
   /** An agent in another conversation wrote the messages. */
@@ -424,6 +426,13 @@ async function followRun(
       input.questions?.pendingCount(input.scope, owner),
     ));
   const timeoutMs = (): number => input.runPolicies?.get(input.scope) ?? input.runTimeoutMs ?? 0;
+  const nudges = input.handedOver ? undefined : input.stepNudges?.watch({
+    scope: input.scope,
+    chatId: input.chatId,
+    people: () => handle.speakers ?? [],
+    title: projectName(taskOf(handle)),
+    waiting: waitingForHuman,
+  });
   const watchdog = new IdleWatchdog(timeoutMs, waitingForHuman);
   const rearm = (owner: string | undefined): void => {
     if (owner === runId || owner === activeSessionId) watchdog.touch();
@@ -481,6 +490,7 @@ async function followRun(
         });
       }
       presenter.handle(event);
+      nudges?.handle(event);
     }
   };
 
@@ -531,6 +541,7 @@ async function followRun(
     );
     return { outcome, resumeFailed: false };
   } finally {
+    void nudges?.finish(outcomeOf(outcome));
     watchdog.stop();
     stopWatchingChat?.();
     for (const off of unsubscribe) off?.();

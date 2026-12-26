@@ -32,6 +32,7 @@ export interface ConsoleCardInput {
   permission: { current: PermissionPolicy; inherits: boolean; global: PermissionPolicy };
   busyMode: BusyMode;
   density: CardDensity;
+  steps: 'off' | 'on';
   notifications: 'off' | 'on';
   language: 'bilingual' | 'zh' | 'en';
   isolation: 'group' | 'topic' | 'member';
@@ -236,6 +237,10 @@ export function renderConsoleCard(input: ConsoleCardInput): object {
             ['steer', t('马上告诉它', 'Tell it now')],
             ['queue', t('做完再说', 'Wait')],
             ['interrupt', t('打断它', 'Interrupt')],
+          ])),
+          field(t('每步轻提醒', 'Nudge at each step'), choose('/steps', input.steps, [
+            ['on', t('开', 'On')],
+            ['off', t('关', 'Off')],
           ])),
           field(t('完成提醒', 'Notify when done'), choose('/notifications', input.notifications, [
             ['off', t('关', 'Off')],

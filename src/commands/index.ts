@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { ActiveRuns } from '../bot/active-runs.js';
 import type { ApprovalRegistry } from '../bot/approvals.js';
+import type { StepNudgeStore } from '../bot/step-nudge-store.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { PermissionControl } from '../bot/permission-control.js';
 import { isPermissionPolicy, type PermissionPolicy } from '../bot/permission-policy-store.js';
@@ -127,6 +128,7 @@ export interface CommandContext {
   approvals: ApprovalRegistry | undefined;
   questions: QuestionRegistry | undefined;
   densityStore: DensityStore | undefined;
+  stepNudgeStore?: StepNudgeStore;
   permissions?: PermissionControl;
   notificationPreferences?: NotificationPreferenceStore;
   defaultNotificationPreference?: NotificationPreference;
@@ -804,6 +806,25 @@ async function handlePermission(args: string, ctx: CommandContext): Promise<void
   );
 }
 
+async function handleSteps(args: string, ctx: CommandContext): Promise<void> {
+  const choice = args.trim().toLowerCase();
+  const { stepNudgeStore: store, scope } = ctx;
+  if (!store || !['', 'on', 'off'].includes(choice)) {
+    await reply(ctx, '用法：`/steps [on|off]`', 'Usage: `/steps [on|off]`');
+    return;
+  }
+  if (choice) await store.set(scope, choice === 'on');
+  if (store.get(scope)) {
+    await reply(
+      ctx,
+      '每步轻提醒：**开**。agent 每做一步，消息列表里的进度就更新一次，手机轻轻提醒一下；挨得很近的几步只提醒一次。用 `/steps off` 关掉。',
+      'Step nudges: **on**. With each step of the agent the progress in your message list changes and the phone notifies lightly; steps close together count as one. Turn it off with `/steps off`.',
+    );
+  } else {
+    await reply(ctx, '每步轻提醒：**关**。用 `/steps on` 打开。', 'Step nudges: **off**. Turn them on with `/steps on`.');
+  }
+}
+
 async function handleDensity(args: string, ctx: CommandContext): Promise<void> {
   const input = args.trim().toLowerCase();
   if (!input) {
@@ -1023,6 +1044,7 @@ const handlers: Record<string, Handler> = {
   '/replies': handleReplies,
   '/retention': handleRetention,
   '/archive': handleArchive,
+  '/steps': handleSteps,
   '/density': handleDensity,
   '/agent': handleAgent,
   '/model': handleModel,

@@ -11,7 +11,10 @@ import { ActiveRuns, type ActiveRunHandle } from '../../bot/active-runs.js';
 import { RunningTasks, taskOf } from '../../bot/running-tasks.js';
 import { ApprovalRegistry } from '../../bot/approvals.js';
 import { ConcurrencyStore } from '../../bot/concurrency-store.js';
+import { chatLink } from '../../workspace/project-groups.js';
 import { DensityStore } from '../../bot/density-store.js';
+import { StepNudgeStore } from '../../bot/step-nudge-store.js';
+import { StepNudges } from '../../notify/step-nudges.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
 import { QuestionRegistry } from '../../bot/questions.js';
 import { RetentionStore } from '../../bot/retention-store.js';
@@ -229,6 +232,7 @@ export async function startBridgeEngine(
     env.permissionDefault,
   );
   const notificationPreferences = new NotificationPreferenceStore(paths.notificationPreferencesFile(profileName));
+  const stepNudgeStore = new StepNudgeStore(paths.stepNudgesFile(profileName));
   const notificationChannels = new NotificationChannelStore(paths.notificationChannelsFile(profileName));
   const notificationSinks = new OutboundSinkRegistry(notificationChannels);
   const replyPolicies = new ReplyPolicyStore(paths.replyPoliciesFile(profileName));
@@ -269,6 +273,7 @@ export async function startBridgeEngine(
     isolationStore.load(),
     permissionPolicies.load(),
     notificationPreferences.load(),
+    stepNudgeStore.load(),
     notificationChannels.load(),
     replyPolicies.load(),
     languagePolicies.load(),
@@ -310,6 +315,12 @@ export async function startBridgeEngine(
     return streaming;
   };
   let larkChannel: LarkChannel | undefined;
+  const stepNudges = new StepNudges({
+    request: (options) => larkChannel!.rawClient.request(options),
+    wanted: stepNudgeStore,
+    locale: () => languagePolicies.get().plain === 'en' ? 'en_us' : 'zh_cn',
+    linkTo: (chatId) => chatLink(activeProfile.tenant, chatId),
+  });
   let commandContextFor: BridgeChannel['commandContextFor'] = () => undefined;
   const notificationDispatcher = new NotificationDispatcher({
     preferences: notificationPreferences,
@@ -509,6 +520,7 @@ export async function startBridgeEngine(
         notificationDispatcher.scheduleApprovalReminder(approvalScope, toolName, task),
       questions,
       densityStore,
+      stepNudges,
       channel: streaming,
       chatBubbles,
       defaultWorkspace,
@@ -703,6 +715,7 @@ export async function startBridgeEngine(
     questions,
     secretRequests,
     densityStore,
+    stepNudgeStore,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
     resolveDefaultModel: defaultModelFor,
     accessManager,
