@@ -11,7 +11,7 @@ const t = useText();
 <template>
   <section class="site-hero" data-skel="hero">
     <img class="site-hero-icon" src="/logo.svg" alt="" width="112" height="112" data-skel="hero-icon">
-    <h1 class="site-h1" data-skel="hero-title"><template v-for="part in t.hero.title" :key="part"><span class="phrase">{{ part }}</span>{{ ' ' }}</template></h1>
+    <h1 class="site-h1" data-skel="hero-title"><template v-for="part in t.hero.title" :key="part"><span class="phrase">{{ part }}</span>{{ t.prefix ? ' ' : '' }}</template></h1>
     <p class="site-lead" data-skel="hero-sub">{{ t.hero.lead }}</p>
     <div class="site-actions is-center">
       <a class="site-btn" :href="`${t.prefix}/download`" data-skel="btn-primary">{{ t.hero.download }}</a>
@@ -59,7 +59,7 @@ const t = useText();
   <section id="start" class="site-start" data-skel="band">
     <div class="site-start-text">
       <p class="site-eyebrow">{{ t.start.eyebrow }}</p>
-      <h2 class="site-start-title" data-skel="band-title"><template v-for="part in t.start.title" :key="part"><span class="phrase">{{ part }}</span>{{ ' ' }}</template></h2>
+      <h2 class="site-start-title" data-skel="band-title"><template v-for="part in t.start.title" :key="part"><span class="phrase">{{ part }}</span>{{ t.prefix ? ' ' : '' }}</template></h2>
       <p class="site-start-sub">{{ t.start.text }}</p>
       <div class="site-actions">
         <a class="site-btn" :href="`${t.prefix}/download`">{{ t.hero.download }}</a>

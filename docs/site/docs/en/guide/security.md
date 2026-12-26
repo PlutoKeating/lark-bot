@@ -22,10 +22,6 @@ What to ask about is up to the agent and the settings you made there. Here you c
 
 To be asked more or less often, change the settings of the agent itself. To be asked more, make editing files and running commands ask first.
 
-::: warning If you come from an earlier version
-Up to 0.2, HailIt asked you before risky actions. From 0.4.0 on it follows the settings of the agent alone, and what the agent is set to do without asking, it does. After the update the bot tells its owner once, in private.
-:::
-
 The agent follows the same setting when it changes the bot’s settings. As the agent is set: it sends a card first. Auto-allow: it changes them directly, except permissions, the allowlist and notification channels, which still need your approval. Bypass: it never asks. Always deny: it can’t change anything. Settings reserved for admins still need an admin.
 
 The matching commands are `/permission ask`, `allow`, `deny` and `bypass`. Add `global` to change the global default. `/permission default` makes this conversation follow the global default again.

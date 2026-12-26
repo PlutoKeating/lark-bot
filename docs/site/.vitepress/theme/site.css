@@ -33,7 +33,7 @@ code, pre { font-family: var(--mono); font-variant-ligatures: none; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 .arrow { flex: none; }
-.phrase { display: inline-block; }
+.phrase { display: inline-block; word-break: keep-all; }
 
 /* ── Example conversation ── */
 .stage { width: 100%; max-width: 760px; margin: 0 auto; text-align: left; }

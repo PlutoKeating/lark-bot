@@ -64,7 +64,7 @@ Send “menu” to open the console, where the common actions live. To change th
 
 ## Update
 
-Coming from 0.2 or earlier, first see [what changed about permissions](/en/guide/security#four-permission-levels). An admin can send `/upgrade` in chat and confirm. The bot updates and restarts itself. You can also update from a terminal:
+An admin can send `/upgrade` in chat and confirm. The bot updates and restarts itself. You can also update from a terminal:
 
 ```bash
 npx hailit@latest upgrade --restart

@@ -12,7 +12,7 @@ Direct the agent on your computer from Feishu or Lark on your phone. HailIt conn
 
 We’re Causally Inc. We develop and run HailIt. You can reach us at <MailLink />.
 
-HailIt is free and its source is public, under the [MIT + NO CLAUDE license (MITNC-1.0)](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE). It used to be called lark-bot. An older version becomes HailIt with one update and keeps its conversations and settings.
+HailIt is free and its source is public, under the [MIT + NO CLAUDE license (MITNC-1.0)](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE).
 
 ## Your content
 

@@ -12,7 +12,7 @@ description: HailIt 由 Causally Inc. 开发和运营，免费，源码公开。
 
 我们是 Causally Inc.，负责开发和运营 HailIt。你可以通过 <MailLink /> 联系我们。
 
-HailIt 免费，源码公开，许可证是 [MIT + NO CLAUDE（MITNC-1.0）](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE)。它原名 lark-bot，装着旧版的，更新一次就成了 HailIt，会话和设置都在。
+HailIt 免费，源码公开，许可证是 [MIT + NO CLAUDE（MITNC-1.0）](https://github.com/PlutoKeating/lark-bot/blob/main/LICENSE)。
 
 ## 你的内容
 
