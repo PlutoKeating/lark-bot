@@ -14,8 +14,8 @@ const { createServer } = require('node:http');
 const { appendFileSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const note = (line) => appendFileSync(join(__dirname, 'log'), line + '\n');
-note('start');
-const starts = readFileSync(join(__dirname, 'log'), 'utf8').split('\n').filter((line) => line === 'start').length;
+note(process.env.OPENCODE_DISABLE_FILEWATCHER ? 'start unwatched' : 'start');
+const starts = readFileSync(join(__dirname, 'log'), 'utf8').split('\n').filter((line) => line.startsWith('start')).length;
 const [hangs, only = ''] = (readFileSync(join(__dirname, 'hang'), 'utf8').split('\n')[starts - 1] ?? '').split(' ');
 let stream;
 const send = (type, data, location) => stream.write('data: ' + JSON.stringify({ type, data, location }) + '\n\n');
@@ -71,7 +71,7 @@ beforeEach(async () => {
   const command = join(root, 'opencode');
   await writeFile(command, SERVER);
   await chmod(command, 0o755);
-  adapter = new OpenCodeAdapter({ command, stateDir: join(root, 'state') }, undefined, undefined, LIMIT_MS);
+  adapter = new OpenCodeAdapter({ command, stateDir: join(root, 'state') }, undefined, undefined, [LIMIT_MS, LIMIT_MS]);
 });
 
 afterEach(async () => {
@@ -82,7 +82,7 @@ afterEach(async () => {
 it.each(['/api/event', '/api/model'])('starts OpenCode once more when it never answers %s, and the message still gets there once', async (path) => {
   await hang(path);
   expect((await all(say('hello'))).at(-1)).toMatchObject({ type: 'done', terminationReason: 'normal' });
-  expect(await logged()).toEqual(['start', 'start', 'prompt hello']);
+  expect(await logged()).toEqual(['start', 'start unwatched', 'prompt hello']);
 }, 20_000);
 
 it('says so when it stays silent, and the next message gets a new start', async () => {
@@ -91,14 +91,14 @@ it('says so when it stays silent, and the next message gets a new start', async 
   expect((await all(say('hello'))).at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('OpenCode 没有反应') as string });
   expect(Date.now() - since).toBeLessThan(10 * LIMIT_MS);
   expect((await all(say('again'))).at(-1)).toMatchObject({ type: 'done' });
-  expect(await logged()).toEqual(['start', 'start', 'start', 'prompt again']);
+  expect(await logged()).toEqual(['start', 'start unwatched', 'start unwatched', 'prompt again']);
 }, 20_000);
 
 it('gets every message there that waited for the same start', async () => {
   await hang('/api/model');
   const ends = await Promise.all(['one', 'two', 'three'].map(async (prompt) => (await all(say(prompt))).at(-1)));
   expect(ends).toEqual(ends.map(() => expect.objectContaining({ type: 'done', terminationReason: 'normal' }) as unknown));
-  expect((await logged()).sort()).toEqual(['prompt one', 'prompt three', 'prompt two', 'start', 'start']);
+  expect((await logged()).sort()).toEqual(['prompt one', 'prompt three', 'prompt two', 'start', 'start unwatched']);
 }, 20_000);
 
 it('does not take OpenCode away from work that is going on', async () => {

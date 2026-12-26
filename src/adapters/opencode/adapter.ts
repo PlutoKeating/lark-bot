@@ -40,7 +40,12 @@ function matches(pattern: string, value: string): boolean {
 /** Whoever sets this wants no limits at all, the agent's own included. */
 const ASK_NEVER: readonly Rule[] = [{ action: '*', resource: '*', effect: 'allow' }];
 
-const LOAD_TIMEOUT_MS = 60_000;
+/**
+ * How long OpenCode may take to answer at first, and after a fresh start. When the system has no file watch left to give
+ * (128 per user on many Linux systems, shared by editors, builds and agents) OpenCode never comes back to its first request.
+ * It then starts anew without watching files; a project that really is slow to load gets the longer time.
+ */
+const LOAD_LIMITS_MS: readonly [number, number] = [10_000, 60_000];
 const SERVER_LOST = 'OpenCode stopped unexpectedly';
 const RECONNECT_DELAY_MS = 250;
 const DEFAULT_STOP_GRACE_MS = 5_000;
@@ -351,6 +356,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   private readonly contextWindows = new Map<string, number>();
   private readonly closing = new AbortController();
   private connection: Promise<Connection> | undefined;
+  private withoutWatcher = false;
   /** A server that did not respond and is being replaced; what waits for it goes on with the next one. */
   private readonly replaced = new WeakSet<OpenCodeServer>();
 
@@ -358,7 +364,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     private readonly options: AgentAdapterOptions,
     private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
     extraEnv: Readonly<Record<string, string>> = {},
-    private readonly loadTimeoutMs = LOAD_TIMEOUT_MS,
+    private readonly loadLimitsMs = LOAD_LIMITS_MS,
   ) {
     this.command = options.command ?? 'opencode';
     this.environment = { ...agentEnvironment(), ...extraEnv };
@@ -441,8 +447,8 @@ export class OpenCodeAdapter implements AgentAdapter {
     await connection?.server.stop();
   }
 
-  private readonly api: OpenCodeClient['request'] = async (method, path, body) =>
-    (await this.connect()).client.request(method, path, body);
+  private readonly api: OpenCodeClient['request'] = async (method, path, body, timeoutMs) =>
+    (await this.connect()).client.request(method, path, body, timeoutMs);
 
   private sessionFor(id: string, options: AgentRunOptions): Session {
     const existing = this.sessions.get(id);
@@ -508,22 +514,24 @@ export class OpenCodeAdapter implements AgentAdapter {
     if (!await activity.settledWithin(this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS)) activity.complete('interrupted');
   }
 
-  private connect(): Promise<Connection> {
-    this.connection ??= this.launch().catch((error: unknown) => {
+  private connect(limitMs = this.loadLimitsMs[1]): Promise<Connection> {
+    this.connection ??= this.launch(limitMs).catch((error: unknown) => {
       this.connection = undefined;
       throw error;
     });
     return this.connection;
   }
 
-  private async launch(): Promise<Connection> {
+  private async launch(limitMs: number): Promise<Connection> {
     this.closing.signal.throwIfAborted();
     await mkdir(this.options.stateDir, { recursive: true });
     const mcp = this.options.mcp?.();
     const authorizationFile = join(this.options.stateDir, 'mcp-authorization');
     if (mcp) await writeFileAtomic(authorizationFile, `Bearer ${mcp.token}`, { mode: 0o600 });
     const server = await startServer({
-      command: this.command, ...this.launchWith, mcp: mcp && { url: mcp.url, authorizationFile },
+      command: this.command, ...this.launchWith,
+      env: { ...this.launchWith.env, ...(this.withoutWatcher ? { OPENCODE_DISABLE_FILEWATCHER: '1' } : {}) },
+      mcp: mcp && { url: mcp.url, authorizationFile },
     });
     const client = new OpenCodeClient(server.url, server.password);
     const ended = new AbortController();
@@ -538,10 +546,10 @@ export class OpenCodeAdapter implements AgentAdapter {
     });
     const listening = new Promise<void>((ready) => { void this.listen(client, AbortSignal.any([ended.signal, this.closing.signal]), ready); });
     try {
-      await within(listening, this.loadTimeoutMs);
+      await within(listening, limitMs);
     } catch (error) {
       this.replaced.add(server);
-      await server.stop();
+      await server.stop(0);
       throw error;
     }
     return { server, client };
@@ -796,28 +804,30 @@ export class OpenCodeAdapter implements AgentAdapter {
   private async location(directory: string): Promise<string> {
     const where = locationQuery(directory);
     for (let fresh = false; ; fresh = true) {
+      const limitMs = this.loadLimitsMs[fresh ? 1 : 0];
       let connection: Connection | undefined;
       try {
-        connection = await this.connect();
-        await this.load(directory, where);
+        connection = await this.connect(limitMs);
+        await this.load(directory, where, limitMs);
         return where;
       } catch (error) {
         const gone = connection !== undefined && this.replaced.has(connection.server);
         if (this.closing.signal.aborted || !(error instanceof Unresponsive || gone)) throw error;
         log.warn('opencode', 'unresponsive', { directory, fresh });
+        this.withoutWatcher = true;
         if (connection && !gone) await this.replace(connection);
         if (fresh) throw new Unresponsive();
       }
     }
   }
 
-  private load(directory: string, where: string): Promise<void> {
+  private load(directory: string, where: string, limitMs: number): Promise<void> {
     const loading = this.loaded.get(directory) ?? within((async () => {
       const loaded = this.announced.has(directory) ? undefined : this.next(() => this.announced.has(directory));
-      await this.api('GET', `/api/model?${where}`);
+      await this.api('GET', `/api/model?${where}`, undefined, limitMs);
       await loaded;
       await this.models(where);
-    })(), this.loadTimeoutMs);
+    })(), limitMs);
     this.loaded.set(directory, loading);
     return loading.catch((error: unknown) => {
       if (this.loaded.get(directory) === loading) this.loaded.delete(directory);
@@ -832,7 +842,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     this.replaced.add(server);
     for (const { id, opened } of sessions) if (opened) this.sessions.delete(id);
     this.forgetServer();
-    await server.stop();
+    await server.stop(0);
   }
 
   private forgetServer(): void {

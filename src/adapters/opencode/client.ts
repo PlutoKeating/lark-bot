@@ -28,7 +28,7 @@ export class OpenCodeClient {
     this.authorization = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
   }
 
-  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     const response = await fetch(this.url + path, {
       method,
       headers: {
@@ -36,7 +36,7 @@ export class OpenCodeClient {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     }).catch(unresponsive);
     const text = await response.text().catch(unresponsive);
     if (!response.ok) throw new OpenCodeError(response.status, errorText(text) ?? `opencode answered ${response.status}`);

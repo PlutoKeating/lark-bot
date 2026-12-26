@@ -23,7 +23,7 @@ export interface OpenCodeServer {
   readonly url: string;
   readonly password: string;
   readonly exited: Promise<void>;
-  stop(): Promise<void>;
+  stop(graceMs?: number): Promise<void>;
 }
 
 /** Name of the MCP server; the agent sees its tools as `lark_<tool>`. */
@@ -72,10 +72,10 @@ export function startServer(options: OpenCodeServerOptions): Promise<OpenCodeSer
     child.once('exit', () => resolve());
     child.once('error', () => resolve());
   });
-  const stop = async (): Promise<void> => {
+  const stop = async (graceMs = STOP_GRACE_MS): Promise<void> => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill('SIGTERM');
-    const timer = setTimeout(() => child.kill('SIGKILL'), STOP_GRACE_MS);
+    const timer = setTimeout(() => child.kill('SIGKILL'), graceMs);
     await exited;
     clearTimeout(timer);
   };
