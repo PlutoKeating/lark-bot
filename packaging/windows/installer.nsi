@@ -37,7 +37,7 @@ Section
 SectionEnd
 
 Section Uninstall
-  nsExec::Exec '"$INSTDIR\node-${NODE}\node.exe" "$INSTDIR\app\node_modules\hailit\bin\hailit.mjs" leave'
+  nsExec::Exec '"$INSTDIR\node-${NODE}\node.exe" "$INSTDIR\app\node_modules\hailit\bin\hailit.mjs" leave --packaged'
   Delete "$SMPROGRAMS\HailIt.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${KEY}"

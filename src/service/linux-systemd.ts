@@ -1,8 +1,9 @@
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { writeFileAtomic } from '../platform/atomic-write.js';
 import { posixServiceCommand, runCommand } from './command.js';
+import { Linger } from './linger.js';
 import type {
   CommandRunner,
   ServiceController,
@@ -110,7 +111,7 @@ export class SystemdServiceController implements ServiceController {
     const reload = await this.run('systemctl', ['--user', 'daemon-reload']);
     if (reload.code !== 0) throw new Error(reload.stderr.trim() || 'systemd daemon-reload failed');
     // Up from the start of the computer, not from the first login. A system without logind works as before.
-    await this.run('loginctl', ['enable-linger']);
+    await new Linger(dirname(spec.envFile), this.run).enable().catch(() => {});
     const name = this.unitName(spec);
     if (await this.isActive(name)) {
       const result = await this.run('systemctl', ['--user', 'restart', name]);

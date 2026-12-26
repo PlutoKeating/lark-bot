@@ -63,6 +63,14 @@ describe('installApp', () => {
     expect(execFileSync(process.execPath, [join(former, 'dist', 'cli.js')], { encoding: 'utf8' })).toBe('led here\n');
   });
 
+  it('goes on from the copy that was put aside when the computer went off in the middle of a swap', async () => {
+    const paths = await home();
+    await writePackage(`${paths.appDir}.previous`, '0.1.0');
+    await writePackage(`${paths.appDir}.next`, '0.2.0');
+    await expect(installApp(paths, 'hailit@0.2.0', { run: fakeNpm('0.2.0', Array(3).fill('npm error code ETARGET')), env: {} })).rejects.toThrow();
+    expect(installedVersion(paths)).toBe('0.1.0');
+  });
+
   it('goes back to a version from before the rename under its former name', () => {
     expect(packageSpec('0.2.1')).toBe('lark-bot@0.2.1');
     expect(packageSpec('0.4.0')).toBe('hailit@0.4.0');

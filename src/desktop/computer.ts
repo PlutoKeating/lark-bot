@@ -2,7 +2,7 @@ import { toDataURL } from 'qrcode';
 import { findAgents } from '../cli/commands/doctor.js';
 import { runSetup } from '../cli/commands/setup.js';
 import { takeIn } from '../cli/commands/transfer.js';
-import { uninstallGuardianCommand } from '../cli/commands/guardian.js';
+import { runLeave } from '../cli/commands/leave.js';
 import { runUpgrade } from '../cli/commands/upgrade.js';
 import { BotFleetStore } from '../bot/fleet-store.js';
 import { resolveAppPaths, type AppPaths } from '../config/app-paths.js';
@@ -58,10 +58,6 @@ export function thisComputer(env: NodeJS.ProcessEnv = process.env, paths: AppPat
     async imported(data, replace) {
       await takeIn(data, { replace }, { paths, setup: (profile) => runSetup({ profile }, { env, output: silent }) });
     },
-    async leave() {
-      for (const profile of await installedProfiles(paths)) await service(profile).uninstall();
-      await uninstallGuardianCommand();
-      if (process.platform === 'darwin' && await beforeLogin().enabled()) await beforeLogin().disable();
-    },
+    leave: () => runLeave({}, { paths, service }),
   };
 }

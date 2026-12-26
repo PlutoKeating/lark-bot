@@ -80,6 +80,8 @@ async function install(paths: AppPaths, spec: string, deps: InstallDeps): Promis
   const { command, prefix } = npmCommand();
   const deadline = Date.now() + (deps.timeoutMs ?? INSTALL_TIMEOUT_MS);
   let failure: InstallError | undefined;
+  // The computer went off in the middle of a swap.
+  if (!existsSync(paths.appDir) && existsSync(previous)) await rename(previous, paths.appDir);
   const bundle = spec === packageSpec(ownPackageInfo().version) ? deps.bundle ?? bundledApp() : undefined;
   if (bundle !== undefined) {
     await rm(next, { recursive: true, force: true });

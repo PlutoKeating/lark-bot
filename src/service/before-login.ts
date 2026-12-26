@@ -7,7 +7,9 @@ import { resolveAppPaths, type AppPaths } from '../config/app-paths.js';
 import { writeFileAtomic } from '../platform/atomic-write.js';
 import { nodeLaunchCommand } from '../platform/path.js';
 import { appCli } from '../upgrade/app-install.js';
+import { placeServiceEntry, serviceEntry } from '../upgrade/service-entry.js';
 import { runCommand, serviceCliArgs, serviceNameFor } from './command.js';
+import { Linger, must } from './linger.js';
 import { xmlEscape } from './macos-launchd.js';
 import { ServiceManager } from './manager.js';
 import type { CommandRunner } from './types.js';
@@ -33,34 +35,12 @@ export function beforeLogin(
 ): BeforeLogin {
   if (platform === 'darwin') return new LaunchDaemon(paths, run);
   if (platform === 'win32') return new StartupTasks(paths, run);
-  return new Linger(run);
-}
-
-async function must(run: ReturnType<CommandRunner>): Promise<void> {
-  const { code, stderr, stdout } = await run;
-  if (code !== 0) throw new Error(stderr.trim() || stdout.trim() || `exit ${code}`);
-}
-
-class Linger implements BeforeLogin {
-  constructor(private readonly run: CommandRunner) {}
-
-  async enabled(): Promise<boolean> {
-    const { code, stdout } = await this.run('loginctl', ['show-user', userInfo().username, '--property=Linger', '--value']);
-    return code === 0 && stdout.trim() === 'yes';
-  }
-
-  enable(): Promise<void> {
-    return must(this.run('loginctl', ['enable-linger']));
-  }
-
-  disable(): Promise<void> {
-    return must(this.run('loginctl', ['disable-linger']));
-  }
+  return new Linger(paths.serviceDir, run);
 }
 
 /** Runs the bots from the start of the Mac until the user signs in; from then on their own agents do. */
 export function buildLaunchDaemon(paths: AppPaths, user: string, home: string, nodePath: string): string {
-  const argument = [...nodeLaunchCommand(nodePath), appCli(paths), 'before-login', 'run'];
+  const argument = [...nodeLaunchCommand(nodePath), serviceEntry(paths), 'before-login', 'run'];
   const log = join(paths.serviceDir, 'before-login.log');
   const text = (value: string): string => `<string>${xmlEscape(value)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -102,6 +82,7 @@ class LaunchDaemon implements BeforeLogin {
 
   async enable(): Promise<void> {
     const { username, homedir } = userInfo();
+    await placeServiceEntry(this.paths);
     const draft = join(tmpdir(), `${LAUNCH_DAEMON_LABEL}.${process.pid}.plist`);
     await writeFileAtomic(draft, buildLaunchDaemon(this.paths, username, homedir, process.execPath));
     try {

@@ -10,6 +10,7 @@ import type { RuntimeEnv } from '../config/env.js';
 import { captureOutput } from '../platform/capture-output.js';
 import { ownPackageInfo } from '../platform/own-package.js';
 import { appCli } from '../upgrade/app-install.js';
+import { placeServiceEntry } from '../upgrade/service-entry.js';
 import { GUARDIAN_LABEL, GUARDIAN_LAUNCHD_LABEL } from './process.js';
 import {
   guardianStatePath,
@@ -46,9 +47,9 @@ export interface InstallResult {
 }
 
 /**
- * Resolve the CLI entry the guardian service should run. Prefers the installed
+ * Resolve the CLI the guardian starts bots with. Prefers the installed
  * copy — a stable path that survives npm cache pruning. An `npx`-bootstrapped
- * install would otherwise point the service at `~/.npm/_npx/<hash>/...`, which
+ * install would otherwise point it at `~/.npm/_npx/<hash>/...`, which
  * breaks the moment the npm cache is cleaned. Falls back to the currently
  * running package.
  */
@@ -190,7 +191,7 @@ export async function installGuardian(
     return { ok: true, messages };
   }
 
-  const cliEntry = resolveGuardianCliEntry(paths);
+  const cliEntry = existsSync(appCli(paths)) ? await placeServiceEntry(paths) : resolveGuardianCliEntry(paths);
   const [envCommand = '', ...node] = nodeLaunchCommand(process.execPath);
   const command = [envCommand, `LARK_BOT_HOME=${paths.root}`, ...node, cliEntry, 'guardian', 'run'];
   const directory = serviceDirectory(process.platform, root);

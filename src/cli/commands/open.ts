@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { resolveAppPaths } from '../../config/app-paths.js';
 import { thisComputer } from '../../desktop/computer.js';
 import { startDesktop } from '../../desktop/server.js';
+import { fromInstaller, INSTALLER_ENV } from '../../platform/bundle.js';
 import { withLoginPath } from '../../platform/login-path.js';
 import { openBrowser } from '../../platform/open-browser.js';
 import { ownPackageInfo } from '../../platform/own-package.js';
@@ -14,7 +15,9 @@ export async function runOpen({ browser = true }: { browser?: boolean } = {}): P
   const installed = installedVersion(paths);
   // The bots update themselves; an installer from some time ago then opens the page of the version they run.
   if (installed !== undefined && compareVersions(installed, ownPackageInfo().version) > 0) {
-    const child = spawn(process.execPath, [appCli(paths), 'open', ...(browser ? [] : ['--no-browser'])], { stdio: 'inherit', windowsHide: true });
+    const child = spawn(process.execPath, [appCli(paths), 'open', ...(browser ? [] : ['--no-browser'])], {
+      stdio: 'inherit', windowsHide: true, env: { ...process.env, ...(fromInstaller(process.env) && { [INSTALLER_ENV]: '1' }) },
+    });
     process.exitCode = await new Promise<number>((resolve) => { child.once('close', (code) => { resolve(code ?? 1); }); });
     return;
   }

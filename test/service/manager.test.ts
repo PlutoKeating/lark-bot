@@ -101,7 +101,7 @@ describe('ServiceManager', () => {
       expect(controller.calls).toContain('install:default');
       expect(controller.lastSpec).toMatchObject({
         nodePath: process.execPath,
-        cliJsPath: join(root, 'app', 'node_modules', 'hailit', 'dist', 'cli.js'),
+        cliJsPath: join(root, 'hailit', 'dist', 'cli.js'),
         envFile: join(root, 'service', 'default.env'),
       });
       const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
@@ -119,6 +119,22 @@ describe('ServiceManager', () => {
       expect((await stat(join(root, 'service', 'default.json'))).mode & 0o777).toBe(0o600);
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('remembers which services an installer set up, whatever restarts or repairs them later', async () => {
+    for (const [first, then, packaged] of [['1', undefined, true], [undefined, '1', false]] as const) {
+      const root = await installedHome();
+      const install = (installer: string | undefined) => new ServiceManager({
+        profile: 'default', paths: resolveAppPaths(root), env: { HOME: root, HAILIT_INSTALLER: installer }, controller: new FakeController(),
+      }).install();
+      try {
+        await install(first);
+        await install(then);
+        expect(JSON.parse(await readFile(join(root, 'service', 'default.json'), 'utf8'))).toMatchObject({ packaged });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
     }
   });
 

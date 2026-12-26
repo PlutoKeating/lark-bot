@@ -22,13 +22,16 @@ const runner = (): ReturnType<typeof vi.fn<CommandRunner>> => vi.fn<CommandRunne
 
 describe('beforeLogin', () => {
   it('needs nothing but the user on Linux', async () => {
-    const run = runner();
+    let on = false;
+    const run = vi.fn<CommandRunner>(async (_command, [action]) => {
+      if (action !== 'show-user') on = action === 'enable-linger';
+      return { code: 0, stdout: on ? 'yes\n' : 'no\n', stderr: '' };
+    });
     const early = beforeLogin(paths, 'linux', run);
-    expect(await early.enabled()).toBe(true);
+    expect(await early.enabled()).toBe(false);
     await early.enable();
-    expect(run.mock.calls.map(([command, args]) => [command, ...args].join(' '))).toEqual([
-      `loginctl show-user ${userInfo().username} --property=Linger --value`, 'loginctl enable-linger',
-    ]);
+    expect(await early.enabled()).toBe(true);
+    expect(run.mock.calls[0]).toEqual(['loginctl', ['show-user', userInfo().username, '--property=Linger', '--value']]);
   });
 
   it('asks an administrator on macOS and runs as the user', async () => {

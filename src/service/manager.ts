@@ -6,6 +6,7 @@ import type { AppPaths } from '../config/app-paths.js';
 import { resolveAppPaths } from '../config/app-paths.js';
 import { writeFileAtomic } from '../platform/atomic-write.js';
 import { appCli } from '../upgrade/app-install.js';
+import { placeServiceEntry, serviceEntry } from '../upgrade/service-entry.js';
 import { serviceNameFor, launchdLabelFor } from './command.js';
 import {
   readServiceEnv,
@@ -29,6 +30,7 @@ import {
   matchGuardianProcess,
   type ProfileProcess,
 } from '../guardian/process.js';
+import { fromInstaller } from '../platform/bundle.js';
 import { ownPackageInfo } from '../platform/own-package.js';
 
 /** Longer than any lifecycle operation takes. */
@@ -48,6 +50,8 @@ export interface ServiceMetadata {
   platform: ServicePlatform;
   /** The version that installed or last restarted the service. */
   version: string;
+  /** Set up by an installer, whose removal takes it along. */
+  packaged?: boolean;
 }
 
 export interface ServiceIntent {
@@ -204,15 +208,15 @@ export class ServiceManager {
       label: launchdLabelFor(this.profile),
       profile: this.profile,
       nodePath: process.execPath,
-      cliJsPath: appCli(this.paths),
+      cliJsPath: serviceEntry(this.paths),
       envFile,
       logFile: this.paths.serviceLogFile(this.profile),
       env: snapshotServiceEnv(this.sourceEnv, agentKeys, inherited),
     };
   }
 
-  private requireApp(spec: ServiceSpec): void {
-    if (!existsSync(spec.cliJsPath)) {
+  private requireApp(): void {
+    if (!existsSync(appCli(this.paths))) {
       throw new Error(`还没有安装。请先运行 npx hailit@latest setup --profile ${this.profile}。`);
     }
   }
@@ -238,13 +242,18 @@ export class ServiceManager {
   }
 
   private async saveMetadata(platform: ServicePlatform): Promise<void> {
-    const metadata: ServiceMetadata = { profile: this.profile, platform, version: ownPackageInfo().version };
+    const before = await this.readMetadata();
+    const metadata: ServiceMetadata = {
+      profile: this.profile, platform, version: ownPackageInfo().version,
+      packaged: before ? before.packaged === true : fromInstaller(this.sourceEnv),
+    };
     await writeFileAtomic(this.metadataFile(), `${JSON.stringify(metadata)}\n`, { mode: 0o600 });
   }
 
   private async prepareFiles(spec: ServiceSpec, platform: ServicePlatform): Promise<void> {
     await mkdir(dirname(spec.logFile), { recursive: true });
     await mkdir(dirname(spec.envFile), { recursive: true });
+    await placeServiceEntry(this.paths);
     await writeServiceEnv(spec.envFile, spec.env);
     if (platform === 'win32-task') {
       try {
@@ -260,7 +269,7 @@ export class ServiceManager {
     return this.withLifecycleLock(async () => {
       const controller = await this.resolveController();
       const spec = await this.buildSpec();
-      this.requireApp(spec);
+      this.requireApp();
       await this.rejectUnmanagedDuplicate(controller, spec);
       await this.prepareFiles(spec, controller.platform);
       await controller.installAndStart(spec);

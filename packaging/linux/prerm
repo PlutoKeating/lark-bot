@@ -1,7 +1,13 @@
 #!/bin/sh
-# The bots run as their users; what starts them must not outlive the program.
+# The bots run as their users; what this package set up to start them must not outlive it. Bots from npm stay.
 [ "$1" = remove ] || exit 0
 getent passwd | while IFS=: read -r user _ uid _ _ home _; do
-  [ -d "$home/.lark-bot/service" ] || continue
-  runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" /opt/hailit/hailit leave </dev/null || true
+  service="$home/.lark-bot/service"
+  [ -d "$service" ] || continue
+  as_user() { runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" "$@" </dev/null; }
+  as_user /opt/hailit/hailit leave --packaged || true
+  # Outside their own desktop session users may not take this back themselves.
+  if [ -e "$service/linger" ] && ! find "$service" -name '*.json' ! -name '*.intent.json' | grep -q .; then
+    loginctl disable-linger "$user" && as_user rm -f "$service/linger" || true
+  fi
 done

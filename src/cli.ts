@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Command, Option } from 'commander';
 import { runExport, runImport } from './cli/commands/transfer.js';
 import { runOpen } from './cli/commands/open.js';
-import { thisComputer } from './desktop/computer.js';
+import { runLeave } from './cli/commands/leave.js';
 import { runDoctor } from './cli/commands/doctor.js';
 import { runBot } from './cli/commands/run.js';
 import { runSetup } from './cli/commands/setup.js';
@@ -205,8 +205,9 @@ export function buildProgram(): Command {
   program
     .command('leave')
     .description('Stop and remove the background services from this computer; conversations and settings stay')
-    .action(async () => {
-      await thisComputer().leave();
+    .option('--packaged', 'only what the installer set up; used when it is removed')
+    .action(async (opts: { packaged?: boolean }) => {
+      await runLeave(opts);
     });
   program
     .command('export [file]')

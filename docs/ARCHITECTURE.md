@@ -58,7 +58,7 @@
 
 ## 服务
 
-- 后台服务运行 `~/.lark-bot/app/node_modules/hailit/dist/cli.js`。从 lark-bot 升级上来的服务仍指向旧路径，那里留有一个转发入口，所以服务名、数据目录和环境变量都不用改。有 systemd 用户服务、launchd 或计划任务时，由它们负责崩溃重启与开机自启。
+- 后台服务从固定的入口 `~/.lark-bot/hailit/dist/cli.js` 启动 `~/.lark-bot/app` 里装好的那份；退回改名前的 lark-bot 版本，或更新换目录时断电，它都能找到能用的一份。从 lark-bot 升级上来的服务仍指向旧路径，那里留有一个转发入口，所以服务名、数据目录和环境变量都不用改。有 systemd 用户服务、launchd 或计划任务时，由它们负责崩溃重启与开机自启。
 - 没有 systemd 用户服务的 Linux（容器、WSL、OpenRC 等）由 `hailit service-supervise` 托管：进程退出后等 5 秒重启，连续失败时逐次加倍，最多等 30 秒；登录桌面时从 `~/.config/autostart` 自启。元数据记住装的是哪一种，之后一直用它。
 - 环境快照 `service/<名>.env` 收下 `LARK_BOT_*`、`PATH`、`HOME`，以及各 agent 用 `AgentDefinition.serviceEnv` 声明的变量。
 - `service stop` 把意图写进 `service/<名>.intent.json`，守护与更新都不会把停掉的机器人拉起来。
