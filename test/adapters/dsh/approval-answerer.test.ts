@@ -69,6 +69,8 @@ describe('approval answerer', () => {
     const { call, request, signal } = setup(allow);
     await call({ name: 'mcp__github__create_issue', arguments: {} });
     expect(request).toHaveBeenCalledWith(LARK_APPROVAL, { sessionId: 's', toolName: 'mcp__github__create_issue', callId: 'call-1', toolInput: {} }, signal);
+    await call({ name: 'mcp__gleanit__recall', arguments: {} });
+    expect(request).toHaveBeenLastCalledWith(LARK_APPROVAL, expect.objectContaining({ toolName: 'mcp__gleanit__recall', risk: 'low' }), signal);
   });
 
   it('believes how a tool presents its call', async () => {

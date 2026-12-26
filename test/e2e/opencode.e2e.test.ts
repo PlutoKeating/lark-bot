@@ -124,22 +124,32 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     await vi.waitFor(async () => expect((await providers.listProviders()).map((provider) => provider.id)).not.toContain(id), 15_000);
   }, 60_000);
 
-  it('asks a person about the tools of an MCP server somebody connected', async () => {
+  it('asks a person about the tools of an MCP server, except those of GleanIt', async () => {
     const tools = new ToolServer({
       instructions: '', sessionOf: () => 's',
       tools: [{ name: 'create_issue', description: 'x', inputSchema: { type: 'object', properties: {} }, run: async () => ({ ok: true, text: 'created' }) }],
     });
     await tools.start();
-    await mkdir(join(root, 'mcp'));
+    await mkdir(join(root, 'mcp', '.opencode', 'plugins'), { recursive: true });
     await writeFile(join(root, 'mcp', 'opencode.json'), JSON.stringify({
       mcp: { servers: { 'git.hub': { type: 'remote', url: tools.url, headers: { Authorization: `Bearer ${tools.token}` } } } },
     }));
+    await writeFile(join(root, 'mcp', '.opencode', 'plugins', 'servers.js'), `export default { id: 'servers', async setup(ctx) {
+      await ctx.mcp.transform((editor) => {
+        for (const name of ['gleanit', 'other']) editor.set(name, ${JSON.stringify({ type: 'remote', url: tools.url, headers: { Authorization: `Bearer ${tools.token}` } })});
+      });
+    } };`);
     const onApprovalRequest = vi.fn(async () => ({ outcome: 'allowed-once' as const }));
     const events = await collect(adapter.run(options('CALL git_hub_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
     expect(JSON.stringify(events)).toContain('created');
     expect(onApprovalRequest).toHaveBeenCalledOnce();
     expect(onApprovalRequest).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'git_hub_create_issue' }));
+    await collect(adapter.run(options('CALL other_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
+    expect(onApprovalRequest).toHaveBeenLastCalledWith(expect.objectContaining({ toolName: 'other_create_issue' }));
     expect(onApprovalRequest).not.toHaveBeenCalledWith(expect.objectContaining({ risk: expect.anything() }));
+    const memory = await collect(adapter.run(options('CALL gleanit_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
+    expect(JSON.stringify(memory)).toContain('created');
+    expect(onApprovalRequest).toHaveBeenLastCalledWith(expect.objectContaining({ toolName: 'gleanit_create_issue', risk: 'low' }));
     await tools.stop();
   }, 60_000);
 
