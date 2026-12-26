@@ -267,6 +267,8 @@ class Session {
   async prompt(text: string, images: readonly string[] | undefined, delivery: 'queue' | 'steer'): Promise<string> {
     const { id } = await this.api<{ id: string }>('POST', `${this.path}/prompt`, {
       text, delivery, ...attachments(images),
+      // Plugins read it, the model does not: GleanIt brings no memories into a conversation others can see.
+      ...(this.options.shared === true ? { metadata: { audience: 'shared' } } : {}),
     });
     return id;
   }
@@ -663,7 +665,7 @@ export class OpenCodeAdapter implements AgentAdapter {
         toolName,
         reason: typeof data.message === 'string' ? data.message : undefined,
         toolInput,
-        ...(risk === undefined || (risk === 'low' && session.wantsQuestion(toolName, resources)) ? {} : { risk }),
+        ...(risk === undefined || (risk !== 'high' && session.wantsQuestion(toolName, resources)) ? {} : { risk }),
         signal,
         options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },

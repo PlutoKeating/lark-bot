@@ -149,7 +149,7 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('OpenCode adapter', () => {
     expect(onApprovalRequest).not.toHaveBeenCalledWith(expect.objectContaining({ risk: expect.anything() }));
     const memory = await collect(adapter.run(options('CALL gleanit_create_issue {} END', { cwd: join(root, 'mcp'), onApprovalRequest })));
     expect(JSON.stringify(memory)).toContain('created');
-    expect(onApprovalRequest).toHaveBeenLastCalledWith(expect.objectContaining({ toolName: 'gleanit_create_issue', risk: 'low' }));
+    expect(onApprovalRequest).toHaveBeenLastCalledWith(expect.objectContaining({ toolName: 'gleanit_create_issue', risk: 'personal' }));
     await tools.stop();
   }, 60_000);
 

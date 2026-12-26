@@ -1,4 +1,4 @@
-import type { PolicyDenial } from '../adapters/types.js';
+import type { PolicyDenial, ToolRisk } from '../adapters/types.js';
 
 export interface PlanPolicyExecution {
   name: string;
@@ -10,8 +10,8 @@ export interface PlanPolicyExecution {
   mcpServer?: string | undefined;
 }
 
-/** GleanIt is the agent's own memory: it recalls and remembers without asking a person each time. */
-const TRUSTED_MCP_SERVERS = new Set(['gleanit']);
+/** GleanIt is the agent's own memory of the person it belongs to. */
+const MEMORY_MCP_SERVERS = new Set(['gleanit']);
 
 const READ_ONLY_SHELL_TOOLS = new Set(['bash', 'shell']);
 const READ_ONLY_COMMANDS = new Set([
@@ -86,11 +86,13 @@ export function isHighRiskTool(execution: PlanPolicyExecution): boolean {
 
 /**
  * The risk a tool call carries by itself; what the user's own configuration asks about goes to a person all the same.
+ * `personal` is harmless among the two of them, but may show others what the owner told the agent alone.
  * Undefined where only a person can tell: they are asked about the call, without a plan.
  */
-export function toolRisk(execution: PlanPolicyExecution): 'low' | 'high' | undefined {
+export function toolRisk(execution: PlanPolicyExecution): ToolRisk | undefined {
   if (isHighRiskTool(execution)) return 'high';
-  return execution.mcpServer === undefined || TRUSTED_MCP_SERVERS.has(execution.mcpServer) ? 'low' : undefined;
+  if (execution.mcpServer === undefined) return 'low';
+  return MEMORY_MCP_SERVERS.has(execution.mcpServer) ? 'personal' : undefined;
 }
 
 function isSimpleReadOnlyShellCommand(rawArguments: unknown): boolean {

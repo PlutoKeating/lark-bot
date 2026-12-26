@@ -152,6 +152,8 @@ export interface ApprovalOption {
   kind: ApprovalOptionKind;
 }
 
+export type ToolRisk = 'low' | 'personal' | 'high';
+
 export interface ApprovalRequest {
   id: string;
   /** Runtime tool-call identity shown for audit; card action uses the unique id above. */
@@ -165,10 +167,10 @@ export interface ApprovalRequest {
   guarded?: boolean;
   /**
    * `low` changes nothing and runs without asking, unless the conversation denies all tools. `high` waits
-   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`). Without it a person
-   * is asked about this one call.
+   * for an approved plan and is then decided like any other (`toolRisk` in `src/policy/`). `personal` is `low`
+   * in a private chat; where others read along, a person is asked. Without it a person is asked about this one call.
    */
-  risk?: 'low' | 'high';
+  risk?: ToolRisk;
   options: readonly ApprovalOption[];
   /** Aborted when the agent no longer waits for the answer. */
   signal?: AbortSignal;
@@ -207,6 +209,8 @@ export interface AgentRunOptions {
     scope: string;
     workspaceCwd: string;
   };
+  /** Whether others read this conversation too. What the agent knows about its owner should then not come up by itself. */
+  shared?: boolean;
   /** Whether to run without a sandbox and any approval prompt; read again whenever the policy changes. */
   bypassPermissions?: () => boolean;
   /**

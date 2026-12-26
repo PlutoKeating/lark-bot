@@ -1402,7 +1402,7 @@ describe('an approval in a turn the agent starts by itself', () => {
     const controller = new AbortController();
     const decision = approvalHandlerFor({
       approvals, channel: { ...channelStubs(), sendCard: vi.fn().mockResolvedValue('om_card') },
-      chatId: 'chat-a', scope: 'chat-a', task: () => ({ cwd: '/w' }),
+      chatId: 'chat-a', scope: 'chat-a', othersRead: false, task: () => ({ cwd: '/w' }),
     })({ id: 'call', sessionId: 's', toolName: 'bash', reason: undefined, options: [], signal: controller.signal });
     controller.abort();
     await expect(decision).resolves.toMatchObject({ outcome: 'cancelled' });
@@ -1411,12 +1411,30 @@ describe('an approval in a turn the agent starts by itself', () => {
 });
 
 describe('approvalHandlerFor', () => {
+  it('uses the memory of the agent freely in a private chat and asks where others read along', async () => {
+    const approvals = new ApprovalRegistry();
+    const channel = channelStubs();
+    const recall = { id: 'a', sessionId: 's', toolName: 'gleanit_recall', reason: undefined, options: [], risk: 'personal' as const };
+    const gate = (othersRead: boolean, policy = 'ask') => approvalHandlerFor({
+      approvals, channel, chatId: 'chat-a', scope: 'chat-a', othersRead, task: () => ({ cwd: '/work' }),
+      permissionPolicies: { get: () => policy } as unknown as PermissionPolicyStore,
+    });
+    await expect(gate(false)(recall)).resolves.toEqual({ outcome: 'allowed-once' });
+    expect(channel.sendCard).not.toHaveBeenCalled();
+    const asked = gate(true)(recall);
+    await vi.waitFor(() => expect(approvals.pendingCount('chat-a', 's')).toBe(1));
+    approvals.settleSession('chat-a', 's', 'rejected');
+    await expect(asked).resolves.toMatchObject({ outcome: 'rejected' });
+    expect(channel.sendCard).toHaveBeenCalledOnce();
+    await expect(gate(true, 'deny')(recall)).resolves.toMatchObject({ denial: { layer: 'permission-policy' } });
+  });
+
   it('holds high-risk actions until a plan was approved, for one action or for the rest of the turn', async () => {
     const plans = new PlanApprovalRegistry();
     const approvals = new ApprovalRegistry();
     const channel = channelStubs();
     const gate = (policy: string, registry = plans) => approvalHandlerFor({
-      approvals, plans: registry, channel, chatId: 'chat-a', scope: 'chat-a', task: () => ({ cwd: '/work' }),
+      approvals, plans: registry, channel, chatId: 'chat-a', scope: 'chat-a', othersRead: false, task: () => ({ cwd: '/work' }),
       permissionPolicies: { get: () => policy } as unknown as PermissionPolicyStore,
     });
     const edit = { id: 'a', sessionId: 's', toolName: 'edit', reason: undefined, options: [], risk: 'high' as const };
@@ -1459,12 +1477,14 @@ describe('approvalHandlerFor', () => {
     };
     const allow = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
+      othersRead: false,
       approvals: new ApprovalRegistry(), channel: { ...channelStubs(), sendCard, sendMarkdown }, chatId: 'chat-a', scope: 'chat-a',
       permissionPolicies: { get: () => 'allow' } as unknown as PermissionPolicyStore,
     });
     await expect(allow(request)).resolves.toMatchObject({ outcome: 'allowed-once' });
     const deny = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
+      othersRead: false,
       approvals: new ApprovalRegistry(), channel: { ...channelStubs(), sendCard, sendMarkdown }, chatId: 'chat-a', scope: 'chat-a',
       permissionPolicies: { get: () => 'deny' } as unknown as PermissionPolicyStore,
     });
@@ -1480,6 +1500,7 @@ describe('approvalHandlerFor', () => {
     const onApprovalWaiting = vi.fn(() => cancelReminder);
     const handler = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
+      othersRead: false,
       approvals,
       channel: { ...channelStubs(), sendCard },
       chatId: 'chat-a',
@@ -1515,6 +1536,7 @@ describe('approvalHandlerFor', () => {
     });
     const first = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
+      othersRead: false,
       approvals, channel: { ...channelStubs(), sendCard }, chatId: 'chat-a', scope: 'chat-a', ownerOf: () => 'run-a',
     })({
       id: 'same-call', sessionId: 's-a', toolName: 'bash', reason: 'A',
@@ -1522,6 +1544,7 @@ describe('approvalHandlerFor', () => {
     });
     const second = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
+      othersRead: false,
       approvals, channel: { ...channelStubs(), sendCard }, chatId: 'chat-a', scope: 'chat-a', ownerOf: () => 'run-b',
     })({
       id: 'same-call', sessionId: 's-b', toolName: 'bash', reason: 'B',
@@ -1540,6 +1563,7 @@ describe('approvalHandlerFor', () => {
   it('fails closed when no registry or card channel exists', async () => {
     const handler = approvalHandlerFor({
       task: () => ({ cwd: '/work/shop' }),
+      othersRead: false,
       approvals: undefined,
       channel: { ...channelStubs(),},
       chatId: 'chat-a',
