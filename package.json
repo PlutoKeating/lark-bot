@@ -19,7 +19,8 @@
     "README.md",
     "README_EN.md",
     "SECURITY.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "dev": "tsup --watch",
@@ -51,6 +52,7 @@
     "remote-coding",
     "typescript"
   ],
+  "author": "Causally Inc.",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"

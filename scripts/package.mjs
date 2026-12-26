@@ -55,14 +55,21 @@ async function placeNode(target) {
   }
 }
 
-/** The package with everything it needs, as npm would install it on that system. */
+/** The package with everything it needs for that system, in the versions of the lockfile that the tests ran with. */
 function placeApp(target) {
-  run('npm', ['pack', '--ignore-scripts', '--pack-destination', work], { cwd: repository, stdio: ['ignore', 'ignore', 'inherit'] });
-  mkdirSync(target, { recursive: true });
+  const dependencies = join(work, 'dependencies');
+  mkdirSync(dependencies);
+  for (const file of ['package.json', 'pnpm-lock.yaml', '.npmrc']) cpSync(join(repository, file), join(dependencies, file));
   const os = { linux: 'linux', macos: 'darwin', windows: 'win32' }[system];
-  run('npm', ['install', '--prefix', target, '--ignore-scripts', '--no-audit', '--no-fund', `--os=${os}`, `--cpu=${arch}`, join(work, `hailit-${version}.tgz`)]);
-  // The package must not remember the file it came from, or the next `npm install` there would look for it.
-  rmSync(join(target, 'package-lock.json'), { force: true });
+  run('npx', ['-y', JSON.parse(readFileSync(join(repository, 'package.json'), 'utf8')).packageManager, 'install', '--frozen-lockfile', '--prod', '--ignore-scripts',
+    '--node-linker=hoisted', '--package-import-method=copy', `--os=${os}`, `--cpu=${arch}`, '--libc=glibc'], { cwd: dependencies });
+  mkdirSync(target, { recursive: true });
+  renameSync(join(dependencies, 'node_modules'), join(target, 'node_modules'));
+  for (const own of ['.modules.yaml', '.pnpm-workspace-state-v1.json', '.pnpm', '.bin']) rmSync(join(target, 'node_modules', own), { recursive: true, force: true });
+  run('npm', ['pack', '--ignore-scripts', '--pack-destination', work], { cwd: repository, stdio: ['ignore', 'ignore', 'inherit'] });
+  const app = join(target, 'node_modules/hailit');
+  mkdirSync(app);
+  run('tar', ['-xzf', join(work, `hailit-${version}.tgz`), '-C', app, '--strip-components=1']);
   write(join(target, 'package.json'), '{"private":true}\n');
   write(join(target, 'bundle.json'), `${JSON.stringify({ version })}\n`);
 }
@@ -77,6 +84,8 @@ async function linux() {
   write(join(root, 'usr/share/applications/hailit.desktop'), fill(from('linux', 'hailit.desktop')));
   mkdirSync(join(root, 'usr/share/icons/hicolor/scalable/apps'), { recursive: true });
   cpSync(join(repository, 'assets/hailit.svg'), join(root, 'usr/share/icons/hicolor/scalable/apps/hailit.svg'));
+  const license = readFileSync(join(repository, 'LICENSE'), 'utf8').trim();
+  write(join(root, 'usr/share/doc/hailit/copyright'), fill(from('linux', 'copyright')).replace('@LICENSE@', license));
   const debArch = arch === 'x64' ? 'amd64' : 'arm64';
   write(join(root, 'DEBIAN/control'), fill(from('linux', 'control')).replaceAll('@ARCH@', debArch));
   write(join(root, 'DEBIAN/prerm'), fill(from('linux', 'prerm')), 0o755);
