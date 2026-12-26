@@ -65,7 +65,7 @@ import {
  *
  * A minimal process independent of the bot that:
  *  1. stays silent (no Feishu connection) while the bot is up (fresh
- *     heartbeat or live `lark-bot start --profile <name>` process);
+ *     heartbeat or live `hailit start --profile <name>` process);
  *  2. after the bot has been observed up once, takes over the Feishu
  *     channel when it goes down and accepts control signals (`/safemode`
  *     family);
@@ -514,7 +514,7 @@ export class GuardianService {
       appSecret: config.accounts.appSecret,
       domain:
         config.tenant === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn',
-      source: 'lark-bot-guardian',
+      source: 'hailit-guardian',
       policy: {
         dmMode: config.access.allowedUsers.length ? 'allowlist' : 'open',
         requireMention: true,
@@ -881,12 +881,12 @@ export class GuardianService {
         relaunched.suppressed
           ? relaunched.serviceInstalled
             ? {
-                zh: `机器人已被 \`service stop\` 标记为期望停止；仍保持安全模式。请先在终端执行 \`npx lark-bot@latest service start --profile ${profile}\`，再重试 \`/safemode exit\`。`,
-                en: `The bot is intentionally stopped by \`service stop\`; safe mode remains active. Run \`npx lark-bot@latest service start --profile ${profile}\`, then retry \`/safemode exit\`.`,
+                zh: `机器人已被 \`service stop\` 标记为期望停止；仍保持安全模式。请先在终端执行 \`npx hailit@latest service start --profile ${profile}\`，再重试 \`/safemode exit\`。`,
+                en: `The bot is intentionally stopped by \`service stop\`; safe mode remains active. Run \`npx hailit@latest service start --profile ${profile}\`, then retry \`/safemode exit\`.`,
               }
             : {
-                zh: `机器人的后台服务已卸载并标记为期望停止；仍保持安全模式。请先在终端执行 \`npx lark-bot@latest service install --profile ${profile}\`，再重试 \`/safemode exit\`。`,
-                en: `The background service is uninstalled and intentionally stopped; safe mode remains active. Run \`npx lark-bot@latest service install --profile ${profile}\`, then retry \`/safemode exit\`.`,
+                zh: `机器人的后台服务已卸载并标记为期望停止；仍保持安全模式。请先在终端执行 \`npx hailit@latest service install --profile ${profile}\`，再重试 \`/safemode exit\`。`,
+                en: `The background service is uninstalled and intentionally stopped; safe mode remains active. Run \`npx hailit@latest service install --profile ${profile}\`, then retry \`/safemode exit\`.`,
               }
           : {
               zh: '机器人重启失败；仍保持安全模式，请检查 `service status` / `service logs` 后重试。',
@@ -1136,7 +1136,7 @@ function safeModeReady(agent: string, note: LocalizedText | undefined): Localize
       '- “看看机器人最近的日志，它为什么起不来”',
       '- “检查最近装的插件，哪个坏了就停用它”',
       '- 用 `/safemode plugins` 查看插件清单',
-      '- 更新之后坏的，可以让它运行 `npx lark-bot@latest upgrade --rollback --yes` 退回上一个版本',
+      '- 更新之后坏的，可以让它运行 `npx hailit@latest upgrade --rollback --yes` 退回上一个版本',
       '',
       '修复完成后发送 `/safemode exit` 重启机器人。',
     ],
@@ -1148,7 +1148,7 @@ function safeModeReady(agent: string, note: LocalizedText | undefined): Localize
       '- “Read the bot’s recent logs. Why does it not start?”',
       '- “Check the plugins installed lately and disable the broken one.”',
       '- Use `/safemode plugins` to list the plugins',
-      '- When an update broke it, have the agent run `npx lark-bot@latest upgrade --rollback --yes` to return to the previous version',
+      '- When an update broke it, have the agent run `npx hailit@latest upgrade --rollback --yes` to return to the previous version',
       '',
       'After the repair, send `/safemode exit` to restart the bot.',
     ],

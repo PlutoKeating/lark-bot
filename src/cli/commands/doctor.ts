@@ -55,7 +55,7 @@ export async function runDoctorChecks(
   const profile = store.getProfile(profileName);
 
   const lines: string[] = [
-    'lark-bot doctor',
+    'hailit doctor',
     `version: ${options.version ?? 'unknown'}`,
     `node: ${process.version}`,
     `profile: ${profileName}`,
@@ -71,7 +71,7 @@ export async function runDoctorChecks(
       if (latest !== undefined) {
         lines.push(
           compareVersions(latest, options.version) > 0
-            ? `upgrade: 有新版本 ${latest}（当前 ${options.version}）；执行 npx lark-bot@latest upgrade --restart 更新`
+            ? `upgrade: 有新版本 ${latest}（当前 ${options.version}）；执行 npx hailit@latest upgrade --restart 更新`
             : `upgrade: 已是最新（${latest}）`,
         );
       }
@@ -82,9 +82,9 @@ export async function runDoctorChecks(
   const unit = await readGuardianUnit(process.platform, options.guardianRoot ?? homedir());
   lines.push(
     unit === undefined
-      ? 'guardian: ⚠️ 没有安装，机器人掉线后无法在飞书里自救；执行 npx lark-bot@latest guardian install 安装'
+      ? 'guardian: ⚠️ 没有安装，机器人掉线后无法在飞书里自救；执行 npx hailit@latest guardian install 安装'
       : /_npx[\\/]/.test(unit)
-        ? 'guardian: ⚠️ 服务单元指向 npx 缓存路径（npm 清缓存后可能失效）；请重新执行 npx lark-bot@latest guardian install'
+        ? 'guardian: ⚠️ 服务单元指向 npx 缓存路径（npm 清缓存后可能失效）；请重新执行 npx hailit@latest guardian install'
         : 'guardian: ok (服务单元路径稳定)',
   );
   try {
@@ -95,7 +95,7 @@ export async function runDoctorChecks(
         `service: ${status.state} (${status.platform}; autostart=${status.autostartEnabled ? 'on' : 'off'}${status.pid ? `; pid=${status.pid}` : ''})`,
       );
       if (!status.installed) {
-        lines.push(`service: ⚠️ 系统里的服务入口不见了；请运行 npx lark-bot@latest service install --profile ${profileName}`);
+        lines.push(`service: ⚠️ 系统里的服务入口不见了；请运行 npx hailit@latest service install --profile ${profileName}`);
       }
     } else {
       lines.push('service: not installed');
@@ -113,11 +113,11 @@ export async function runDoctorChecks(
     lines.push(`channel: ${channelHealthLabel(heartbeat?.channel)}`);
   }
   if (running && heartbeat?.channel && !heartbeat.channel.ready) {
-    lines.push('channel: ⚠️ 机器人进程存活但通道未就绪（半开/重连/失败）；请检查网络，或执行 npx lark-bot@latest service restart');
+    lines.push('channel: ⚠️ 机器人进程存活但通道未就绪（半开/重连/失败）；请检查网络，或执行 npx hailit@latest service restart');
   }
   const last = (await loadUpgradeState(upgradeStatePath(paths.root)))?.lastUpgrade;
   if (last?.pendingRestart && !(heartbeat && Date.parse(heartbeat.startedAt) > Date.parse(last.at))) {
-    lines.push('upgrade: 上次升级未自动重启（如尚未重启，请执行 npx lark-bot@latest service restart 以加载新版本）。');
+    lines.push('upgrade: 上次升级未自动重启（如尚未重启，请执行 npx hailit@latest service restart 以加载新版本）。');
   }
   let critical = false;
 
@@ -214,7 +214,7 @@ async function missingPermissions(app: { appId: string; appSecret: string; tenan
     appId: app.appId,
     appSecret: app.appSecret,
     domain: app.tenant === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn',
-    source: 'lark-bot-doctor',
+    source: 'hailit-doctor',
   });
   return new AppPermissions(app.appId, channel).missing();
 }

@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const PACKAGE_NAME = 'lark-bot';
+export const PACKAGE_NAME = 'hailit';
+/** What the package was called up to 0.3. Services and commands of that time still go by this name. */
+export const FORMER_PACKAGE_NAME = 'lark-bot';
+export const FIRST_VERSION = '0.4.0';
 
 export interface OwnPackageInfo {
   root: string;

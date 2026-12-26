@@ -26,7 +26,7 @@ afterEach(async () => {
 async function ownPackage(directory: string) {
   const root = join(temp, directory);
   await mkdir(root, { recursive: true });
-  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'lark-bot' }));
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hailit' }));
   return { root, version: '1.0.0' };
 }
 
@@ -52,12 +52,12 @@ describe('ensureManagedProfile', () => {
     expect(JSON.parse(await readFile(join(managed.root, 'package.json'), 'utf8'))).toEqual({
       name: 'dsh-profile-managed',
       private: true,
-      dependencies: { 'lark-bot': `link:${managed.own.root}` },
+      dependencies: { hailit: `link:${managed.own.root}` },
       dsh: { profile: { bundles: ['bundle-a', 'bundle-b'] } },
     });
     expect(await readFile(join(managed.root, 'cordis.yml'), 'utf8')).toBe('[]\n');
     expect(await readFile(join(managed.root, 'cordis.patch.yml'), 'utf8')).toBe(managed.patch);
-    expect(await realpath(join(managed.root, 'node_modules', 'lark-bot'))).toBe(await realpath(managed.own.root));
+    expect(await realpath(join(managed.root, 'node_modules', 'hailit'))).toBe(await realpath(managed.own.root));
   });
 
   it.skipIf(process.platform === 'win32')('keeps provider rows private to the user', async () => {
@@ -103,7 +103,7 @@ describe('ensureManagedProfile', () => {
     const moved = await profile({ own: await ownPackage('moved') });
     expect(isManagedProfileCurrent(moved)).toBe(false);
     expect(await ensureManagedProfile(moved)).toEqual({ ok: true, created: true });
-    expect(await realpath(join(moved.root, 'node_modules', 'lark-bot'))).toBe(await realpath(moved.own.root));
+    expect(await realpath(join(moved.root, 'node_modules', 'hailit'))).toBe(await realpath(moved.own.root));
     expect(await exists(join(old.own.root, 'package.json'))).toBe(true);
   });
 

@@ -79,7 +79,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
   const jobs = request.jobs;
   const runtimeLogs = boundedLogTail(projectDiagnosticLogs(input.runtimeLogs).map(sanitize));
   const lines = [
-    '# lark-bot diagnostic bundle',
+    '# HailIt diagnostic bundle',
     '',
     '> Automatically redacted. The bundle omits credentials and message/session transcripts.',
     '> 自动脱敏；不包含凭据值，也不包含消息正文或会话 transcript。',
@@ -136,7 +136,7 @@ export function createDiagnosticBundle(input: DiagnosticBundleInput): Diagnostic
     .replace(/\.\d{3}Z$/u, 'Z')
     .replaceAll(/[-:]/g, '');
   return {
-    fileName: `lark-bot-diagnostic-${stamp}.md`,
+    fileName: `hailit-diagnostic-${stamp}.md`,
     content: Buffer.from(lines.join('\n'), 'utf8'),
   };
 }

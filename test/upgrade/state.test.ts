@@ -20,7 +20,7 @@ const sample: UpgradeRecord = {
   fromVersion: '0.10.2',
   toVersion: '0.11.0',
   profile: 'default',
-  packageSpec: 'lark-bot@0.11.0',
+  packageSpec: 'hailit@0.11.0',
   guardianInstalled: true,
   pendingRestart: true,
 };

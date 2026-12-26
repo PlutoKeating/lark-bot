@@ -40,7 +40,7 @@ export function buildProgram(): Command {
   const { version } = ownPackageInfo();
 
   program
-    .name('lark-bot')
+    .name('hailit')
     .description('Turn Feishu / Lark into the interface of every agent')
     .version(version, '-v, --version');
 

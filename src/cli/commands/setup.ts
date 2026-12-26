@@ -60,21 +60,21 @@ export async function runSetup(options: SetupOptions = {}, deps: SetupDeps = {})
   const service = deps.service ?? new ServiceManager({ profile: profileName, env: source, paths });
   const status = await service.install();
   if (status.state !== 'running') {
-    throw new Error(`后台服务没有启动（${status.detail}）。查看日志：npx lark-bot@latest service logs --profile ${profileName}`);
+    throw new Error(`后台服务没有启动（${status.detail}）。查看日志：npx hailit@latest service logs --profile ${profileName}`);
   }
   const withGuardian = options.guardian !== false;
   if (withGuardian) {
     const guardian = await (deps.installGuardian ?? installGuardian)({ env, profile: profileName });
     output(`${guardian.messages.join('\n')}\n`);
     if (!guardian.ok) {
-      output('\n注意：guardian 服务未完全启用，请按上方提示手动执行；也可稍后重跑 `npx lark-bot@latest guardian install`。\n');
+      output('\n注意：guardian 服务未完全启用，请按上方提示手动执行；也可稍后重跑 `npx hailit@latest guardian install`。\n');
     }
   }
   const installed = agents.filter(({ ok }) => ok);
   output(`\n✅ 机器人已在后台运行，电脑重启后会自己启动。\n`);
   output(withGuardian
-    ? '安全网守护已默认安装：机器人下线后仍可在飞书发送 /safemode 进入仅核心安全模式自救。\n查看状态：npx lark-bot@latest guardian status\n'
-    : '本次未安装安全网守护（--no-guardian）。需要时随时执行 npx lark-bot@latest guardian install。\n');
+    ? '安全网守护已默认安装：机器人下线后仍可在飞书发送 /safemode 进入仅核心安全模式自救。\n查看状态：npx hailit@latest guardian status\n'
+    : '本次未安装安全网守护（--no-guardian）。需要时随时执行 npx hailit@latest guardian install。\n');
   output(installed.length > 0
     ? `这台电脑上找到的 agent：${installed.map(({ name }) => name).join('、')}。` +
       (installed.length > 1

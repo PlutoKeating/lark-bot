@@ -107,7 +107,7 @@ export class ToolServer {
       ? {
           protocolVersion: params.protocolVersion ?? LATEST_PROTOCOL,
           capabilities: { tools: {} },
-          serverInfo: { name: 'lark-bot', version: '1' },
+          serverInfo: { name: 'hailit', version: '1' },
           instructions: this.deps.instructions,
         }
       : method === 'tools/list'

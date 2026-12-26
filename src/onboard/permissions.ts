@@ -57,7 +57,7 @@ export class AppPermissions {
   upgrade(): Promise<PermissionUpgrade> {
     this.pending ??= new Promise<PermissionUpgrade>((resolve, reject) => {
       const granted = this.register({
-        source: 'lark-bot',
+        source: 'hailit',
         appId: this.appId,
         addons: APP_ADDONS,
         signal: this.stopped.signal,

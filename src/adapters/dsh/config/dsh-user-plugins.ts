@@ -21,7 +21,7 @@ export interface UserPlugins {
 }
 
 /** Inside the profile of the bridge these would start a second bot. */
-const BRIDGE_PACKAGE = /^(@[^/]+\/)?(lark-bot|dsh-lark-bot|dsh-feishu-bot)$/u;
+const BRIDGE_PACKAGE = /^(@[^/]+\/)?(hailit|lark-bot|dsh-lark-bot|dsh-feishu-bot)$/u;
 
 /** dsh row whose `servers` config holds the MCP servers added in its settings. */
 const MCP_MANAGER = 'mcp-manager';

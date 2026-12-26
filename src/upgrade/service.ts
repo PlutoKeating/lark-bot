@@ -1,5 +1,5 @@
 /**
- * Service restart helpers for `lark-bot upgrade`.
+ * Service restart helpers for `hailit upgrade`.
  *
  * After the package files are replaced, the safety-net guardian must be
  * restarted so the resident process (and the service entry that launches it)
@@ -156,6 +156,6 @@ export async function restartProfileProcess(
       }
     : {
         ok: false,
-        message: `旧进程已终止（pid ${proc.pid}），但自动重启失败。请手动执行：npx lark-bot@latest start --profile ${profile}`,
+        message: `旧进程已终止（pid ${proc.pid}），但自动重启失败。请手动执行：npx hailit@latest start --profile ${profile}`,
       };
 }

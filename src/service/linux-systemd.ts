@@ -31,7 +31,7 @@ export function buildSystemdUnit(spec: ServiceSpec): string {
   const exec = posixServiceCommand(spec).map(quoteSystemdArg).join(' ');
   return [
     '[Unit]',
-    `Description=lark-bot (${spec.profile})`,
+    `Description=HailIt (${spec.profile})`,
     'After=network-online.target',
     'Wants=network-online.target',
     '',

@@ -215,8 +215,8 @@ async function mentionUpdate(ctx: CommandContext): Promise<void> {
     await ctx.channel.sendMarkdown(
       ctx.chatId,
       bilingualMarkdown(
-        `⬆️ lark-bot 可更新：\`${current} → ${latest}\`。管理员可发送 \`/upgrade\`。`,
-        `⬆️ lark-bot update available: \`${current} → ${latest}\`. An admin can send \`/upgrade\`.`,
+        `⬆️ HailIt 可更新：\`${current} → ${latest}\`。管理员可发送 \`/upgrade\`。`,
+        `⬆️ HailIt update available: \`${current} → ${latest}\`. An admin can send \`/upgrade\`.`,
         ctx.languagePolicies?.get().plain,
       ),
       { replyTo: ctx.messageId },
@@ -439,8 +439,8 @@ async function handleRestart(args: string, ctx: CommandContext): Promise<void> {
     const { profile } = ctx.restarts;
     await reply(
       ctx,
-      `机器人没有装成后台服务，重启后没有人能把它拉起来。请在电脑上运行 \`npx lark-bot@latest service install --profile ${profile}\`。`,
-      `The bot is not installed as a background service, so nothing would start it again. Run \`npx lark-bot@latest service install --profile ${profile}\` on the computer.`,
+      `机器人没有装成后台服务，重启后没有人能把它拉起来。请在电脑上运行 \`npx hailit@latest service install --profile ${profile}\`。`,
+      `The bot is not installed as a background service, so nothing would start it again. Run \`npx hailit@latest service install --profile ${profile}\` on the computer.`,
     );
     return;
   }
@@ -486,8 +486,8 @@ async function handleDoctor(_args: string, ctx: CommandContext): Promise<void> {
   } catch {
     await reply(
       ctx,
-      '⚠️ 诊断包生成失败。请稍后重试；若持续失败，请在本机运行 `lark-bot doctor`。',
-      '⚠️ Failed to generate the diagnostic bundle. Retry later; if it keeps failing, run `lark-bot doctor` locally.',
+      '⚠️ 诊断包生成失败。请稍后重试；若持续失败，请在本机运行 `hailit doctor`。',
+      '⚠️ Failed to generate the diagnostic bundle. Retry later; if it keeps failing, run `hailit doctor` locally.',
     );
     return;
   }
@@ -507,8 +507,8 @@ async function handleDoctor(_args: string, ctx: CommandContext): Promise<void> {
     }
     await reply(
       ctx,
-      '⚠️ 诊断包发送失败。请稍后重试；若持续失败，请在本机运行 `lark-bot doctor`。',
-      '⚠️ Failed to send the diagnostic bundle. Retry later; if it keeps failing, run `lark-bot doctor` locally.',
+      '⚠️ 诊断包发送失败。请稍后重试；若持续失败，请在本机运行 `hailit doctor`。',
+      '⚠️ Failed to send the diagnostic bundle. Retry later; if it keeps failing, run `hailit doctor` locally.',
     );
     return;
   }

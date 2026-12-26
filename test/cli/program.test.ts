@@ -9,7 +9,7 @@ describe('buildProgram', () => {
   it('registers the expected top-level commands', () => {
     const program = buildProgram();
 
-    expect(program.name()).toBe('lark-bot');
+    expect(program.name()).toBe('hailit');
     const names = program.commands.map((command) => command.name());
     expect(names).toEqual(expect.arrayContaining(['setup', 'start', 'upgrade', 'doctor', 'service', 'guardian', 'bot']));
   });

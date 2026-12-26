@@ -31,7 +31,7 @@ describe.skipIf(process.platform === 'win32')('update download with the real npm
     const marker = join(root, 'ran.json');
     const packages = [
       await pack(root, {
-        name: 'lark-bot', version: '9.9.9', bin: 'dist/cli.js', dependencies: { 'fake-dependency': '1.0.0' },
+        name: 'hailit', version: '9.9.9', bin: 'dist/cli.js', dependencies: { 'fake-dependency': '1.0.0' },
       }, {
         'dist/cli.js': `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, JSON.stringify(process.argv.slice(2)));\n`,
       }),
@@ -55,9 +55,9 @@ describe.skipIf(process.platform === 'win32')('update download with the real npm
       }
       downloads.push(name);
       response.setHeader('content-length', tarball.length);
-      if (name === 'lark-bot' && stall) {
+      if (name === 'hailit' && stall) {
         response.write(tarball.subarray(0, 50));
-      } else if (name === 'lark-bot' && downloads.filter((entry) => entry === name).length === 2) {
+      } else if (name === 'hailit' && downloads.filter((entry) => entry === name).length === 2) {
         response.write(tarball.subarray(0, 50));
         setTimeout(() => response.destroy(), 500);
       } else {
@@ -83,8 +83,8 @@ describe.skipIf(process.platform === 'win32')('update download with the real npm
       await runGuardianUpdateWorker({ stateFile: file, id: 'update-1' }, { paths, delayMs: 0 });
       expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ status: 'succeeded' });
       expect(JSON.parse(await readFile(marker, 'utf8'))).toEqual(
-        ['upgrade', '--profile', 'work', '--yes', '--restart', '--package', 'lark-bot@9.9.9']);
-      expect(downloads.toSorted()).toEqual(['fake-dependency', 'lark-bot', 'lark-bot', 'lark-bot']);
+        ['upgrade', '--profile', 'work', '--yes', '--restart', '--package', 'hailit@9.9.9']);
+      expect(downloads.toSorted()).toEqual(['fake-dependency', 'hailit', 'hailit', 'hailit']);
     } finally {
       server.close();
       await rm(root, { recursive: true, force: true });

@@ -68,7 +68,7 @@ export interface ServiceManagerDeps {
   findProcess?: (profile: string) => Promise<ProfileProcess | undefined>;
 }
 
-/** Owns the background service that runs `lark-bot start` for one profile. */
+/** Owns the background service that runs `hailit start` for one profile. */
 export class ServiceManager {
   private readonly profile: string;
   private readonly sourceEnv: NodeJS.ProcessEnv;
@@ -213,7 +213,7 @@ export class ServiceManager {
 
   private requireApp(spec: ServiceSpec): void {
     if (!existsSync(spec.cliJsPath)) {
-      throw new Error(`还没有安装。请先运行 npx lark-bot@latest setup --profile ${this.profile}。`);
+      throw new Error(`还没有安装。请先运行 npx hailit@latest setup --profile ${this.profile}。`);
     }
   }
 

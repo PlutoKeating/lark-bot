@@ -220,7 +220,7 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
 ] as const;
 
 export function renderCommandHelp(locale: 'zh' | 'en'): string {
-  const title = locale === 'zh' ? '**lark-bot 命令**' : '**lark-bot commands**';
+  const title = locale === 'zh' ? '**HailIt 命令**' : '**HailIt commands**';
   return [title, '', ...COMMAND_CATALOG.map((entry) =>
     `- ${entry.names.map((name) => `\`${name}\``).join(' ')} — ${locale === 'zh' ? entry.zh : entry.en}`,
   )].join('\n');

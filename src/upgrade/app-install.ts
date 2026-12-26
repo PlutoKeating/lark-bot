@@ -1,10 +1,12 @@
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AppPaths } from '../config/app-paths.js';
 import { captureOutput } from '../platform/capture-output.js';
 import { withFileLock } from '../platform/file-lock.js';
-import { ownPackageInfo, PACKAGE_NAME, readManifest } from '../platform/own-package.js';
+import { FIRST_VERSION, FORMER_PACKAGE_NAME, ownPackageInfo, PACKAGE_NAME, readManifest } from '../platform/own-package.js';
 import { npmCommand, npmRoutes } from './npm.js';
+import { compareVersions } from './versions.js';
 
 /**
  * Background services run a copy of the package under the data directory, so
@@ -15,8 +17,10 @@ import { npmCommand, npmRoutes } from './npm.js';
 /** Covers every attempt together; the handoff gives up on the worker after 35 minutes. */
 const INSTALL_TIMEOUT_MS = 30 * 60_000;
 
+/** Where the package is; one from before the rename as long as nothing newer took its place. */
 function packageDir(prefix: string): string {
-  return join(prefix, 'node_modules', PACKAGE_NAME);
+  const [own, former] = [PACKAGE_NAME, FORMER_PACKAGE_NAME].map((name) => join(prefix, 'node_modules', name)) as [string, string];
+  return !existsSync(own) && existsSync(former) ? former : own;
 }
 
 /** The command a background service starts. */
@@ -34,7 +38,7 @@ export function ownPackageSpec(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function packageSpec(version: string): string {
-  return `${PACKAGE_NAME}@${version}`;
+  return `${compareVersions(version, FIRST_VERSION) < 0 ? FORMER_PACKAGE_NAME : PACKAGE_NAME}@${version}`;
 }
 
 export type InstallErrorCode =
@@ -62,7 +66,7 @@ export interface InstallDeps {
 /** Install beside the current copy and swap, so an attempt that fails or is cut off leaves the working one in place. */
 export function installApp(paths: AppPaths, spec: string, deps: InstallDeps = {}): Promise<void> {
   // Every bot of this data directory runs the same copy.
-  return withFileLock(`${paths.appDir}.lock`, '另一个 lark-bot 正在安装，请等它完成', () => install(paths, spec, deps));
+  return withFileLock(`${paths.appDir}.lock`, '另一个 HailIt 正在安装，请等它完成', () => install(paths, spec, deps));
 }
 
 async function install(paths: AppPaths, spec: string, deps: InstallDeps): Promise<void> {
@@ -97,6 +101,7 @@ async function install(paths: AppPaths, spec: string, deps: InstallDeps): Promis
   if (started.code !== 0) {
     throw new InstallError('failed', `the new version does not start: ${started.stderr.trim().slice(-300)}`);
   }
+  await leaveFormerEntry(next);
   await rm(previous, { recursive: true, force: true });
   await rename(paths.appDir, previous).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
@@ -109,6 +114,17 @@ async function install(paths: AppPaths, spec: string, deps: InstallDeps): Promis
   }
   await rm(previous, { recursive: true, force: true });
   await rm(cache, { recursive: true, force: true });
+}
+
+/** A startup entry that was made under the former name may be one that the bot is not allowed to rewrite. */
+export async function leaveFormerEntry(prefix: string): Promise<void> {
+  const directory = join(prefix, 'node_modules', FORMER_PACKAGE_NAME);
+  if (packageDir(prefix) === directory) return;
+  const { version } = readManifest(join(packageDir(prefix), 'package.json')) ?? {};
+  await rm(directory, { recursive: true, force: true });
+  await mkdir(join(directory, 'dist'), { recursive: true });
+  await writeFile(join(directory, 'package.json'), `${JSON.stringify({ name: FORMER_PACKAGE_NAME, version, type: 'module' })}\n`);
+  await writeFile(join(directory, 'dist', 'cli.js'), `import { main } from '../../${PACKAGE_NAME}/dist/cli.js';\nawait main();\n`);
 }
 
 function installFailure({ code, stdout, stderr }: { code: number; stdout: string; stderr: string }): InstallError {

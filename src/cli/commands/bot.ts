@@ -80,7 +80,7 @@ export async function runBotCommand(
     }));
     output(rows.length > 0
       ? `name\tbot\tservice\tmodel\n${rows.join('\n')}\n`
-      : '尚未添加多机器人实例。使用 `npx lark-bot@latest bot add <name>` 添加。\n');
+      : '尚未添加多机器人实例。使用 `npx hailit@latest bot add <name>` 添加。\n');
     return;
   }
 

@@ -84,7 +84,7 @@ describe('guardian service units', () => {
     expect(resolveGuardianCliEntry(paths)).toContain(join('dist', 'cli.js'));
     expect(resolveGuardianCliEntry(paths).startsWith(dir)).toBe(false);
 
-    const cliPath = join(paths.appDir, 'node_modules', 'lark-bot', 'dist', 'cli.js');
+    const cliPath = join(paths.appDir, 'node_modules', 'hailit', 'dist', 'cli.js');
     await mkdir(dirname(cliPath), { recursive: true });
     await writeFile(cliPath, '// placeholder\n', 'utf8');
     expect(resolveGuardianCliEntry(paths)).toBe(cliPath);

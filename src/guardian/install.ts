@@ -25,7 +25,7 @@ import {
  * The guardian is a minimal Node process that must survive the bot
  * going down, so it is registered with the operating system's user-level
  * service manager (systemd user unit on Linux, launchd LaunchAgent on macOS,
- * Startup entry on Windows). The unit only runs `lark-bot guardian run`;
+ * Startup entry on Windows). The unit only runs `hailit guardian run`;
  * which bot it watches lives in `~/.lark-bot/guardian.json`.
  */
 
@@ -103,7 +103,7 @@ export function guardianServiceFilePath(
 export function systemdUnit(command: readonly string[]): string {
   return [
     '[Unit]',
-    'Description=lark-bot safety-net guardian (Feishu rescue when the bot is down)',
+    'Description=HailIt safety-net guardian (Feishu rescue when the bot is down)',
     'After=network-online.target',
     'Wants=network-online.target',
     '',
@@ -157,7 +157,7 @@ export function windowsStartupCmd(
     path.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `%USERPROFILE%${path.slice(home.length)}` : path;
   return [
     '@echo off',
-    'REM lark-bot safety-net guardian - keep the Feishu rescue entrance alive.',
+    'REM HailIt safety-net guardian - keep the Feishu rescue entrance alive.',
     `set "LARK_BOT_HOME=${portable(dataRoot)}"`,
     // The same PATH lookup as `nodeLaunchCommand`, over the user's PATH at logon.
     `set "PATH=${portable(win32.dirname(nodeBin))};%PATH%"`,

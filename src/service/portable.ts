@@ -34,7 +34,7 @@ export function buildDesktopEntry(spec: ServiceSpec): string {
     '[Desktop Entry]',
     'Type=Application',
     `Name=${spec.serviceName}`,
-    'Comment=Keep lark-bot running in the background',
+    'Comment=Keep HailIt running in the background',
     `Exec=${exec}`,
     'Terminal=false',
     'X-GNOME-Autostart-enabled=true',

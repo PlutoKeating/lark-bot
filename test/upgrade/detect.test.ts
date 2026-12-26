@@ -18,15 +18,15 @@ async function makeHome(): Promise<string> {
   return home;
 }
 
-const cli = 'node /home/x/node_modules/lark-bot/dist/cli.js';
+const cli = 'node /home/x/node_modules/hailit/dist/cli.js';
 
 describe('detectUpgradeState', () => {
   it('reports the installed version, no running processes and no guardian', async () => {
     const home = await makeHome();
     const paths = resolveAppPaths(home);
-    const manifest = join(paths.appDir, 'node_modules', 'lark-bot', 'package.json');
+    const manifest = join(paths.appDir, 'node_modules', 'hailit', 'package.json');
     await mkdir(dirname(manifest), { recursive: true });
-    await writeFile(manifest, JSON.stringify({ name: 'lark-bot', version: '0.10.2' }), 'utf8');
+    await writeFile(manifest, JSON.stringify({ name: 'hailit', version: '0.10.2' }), 'utf8');
 
     const state = await detectUpgradeState({
       paths, profile: 'default', guardianRoot: home, listProcessesFn: async () => [],

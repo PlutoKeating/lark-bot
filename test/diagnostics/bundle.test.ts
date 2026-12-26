@@ -45,7 +45,7 @@ describe('createDiagnosticBundle', () => {
     });
     const text = bundle.content.toString('utf8');
 
-    expect(bundle.fileName).toBe('lark-bot-diagnostic-20260820T010203Z.md');
+    expect(bundle.fileName).toBe('hailit-diagnostic-20260820T010203Z.md');
     expect(text).toContain('version: `0.15.9`');
     expect(text).toContain('workspace: `~/project`');
     expect(text).toContain('active runs: `run-a`');

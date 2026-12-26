@@ -115,8 +115,8 @@ describe('runDoctor', () => {
     }
     const output = outputChunks.join('');
     expect(output).toContain('upgrade: 有新版本 9.9.9（当前 0.13.1）');
-    expect(output).toContain('lark-bot@latest upgrade --restart');
-    expect(probe).toHaveBeenCalledWith('lark-bot');
+    expect(output).toContain('hailit@latest upgrade --restart');
+    expect(probe).toHaveBeenCalledWith('hailit');
   });
 
   it('skips the update reminder when disabled', async () => {
@@ -148,7 +148,7 @@ describe('runDoctor', () => {
       await mkdir(dirname(unitPath), { recursive: true });
       await writeFile(
         unitPath,
-        'ExecStart=/usr/bin/node /home/u/.npm/_npx/abc/node_modules/lark-bot/dist/cli.js guardian run\n',
+        'ExecStart=/usr/bin/node /home/u/.npm/_npx/abc/node_modules/hailit/dist/cli.js guardian run\n',
         'utf8',
       );
       const outputChunks: string[] = [];
@@ -178,7 +178,7 @@ describe('runDoctor', () => {
           fromVersion: '0.13.0',
           toVersion: '0.13.1',
           profile: 'default',
-          packageSpec: 'lark-bot@0.13.1',
+          packageSpec: 'hailit@0.13.1',
           guardianInstalled: true,
           pendingRestart: true,
         },

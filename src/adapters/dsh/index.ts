@@ -29,7 +29,7 @@ export const dsh: AgentDefinition = {
       revision: () => `${settings.revision()}${JSON.stringify(readUserPlugins(dshHome))}`,
       prepare: async () => {
         const ensured = await ensureSdkProfile(runtime);
-        if (!ensured.ok) throw new Error(`could not prepare the dsh profile of lark-bot: ${ensured.error!}`);
+        if (!ensured.ok) throw new Error(`could not prepare the dsh profile of HailIt: ${ensured.error!}`);
       },
     });
   },

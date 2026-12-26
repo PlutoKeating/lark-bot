@@ -18,7 +18,7 @@ function makeSpec(overrides: Partial<ServiceSpec> = {}): ServiceSpec {
     label: 'io.lark-bot',
     profile: 'default',
     nodePath: '/usr/bin/node',
-    cliJsPath: '/home/user/lib/node_modules/lark-bot/dist/cli.js',
+    cliJsPath: '/home/user/lib/node_modules/hailit/dist/cli.js',
     envFile: '/home/user/.lark-bot/service/service.env',
     logFile: '/home/user/.lark-bot/profiles/default/logs/bot.log',
     env: { PATH: '/usr/bin' },
@@ -32,7 +32,7 @@ describe('buildDesktopEntry', () => {
     expect(entry).toContain('[Desktop Entry]');
     expect(entry).toContain('X-GNOME-Autostart-enabled=true');
     expect(entry).toContain(
-      'Exec=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/lark-bot/dist/cli.js service-supervise --profile default --env-file /home/user/.lark-bot/service/service.env',
+      'Exec=/usr/bin/env PATH=/usr/bin node /home/user/lib/node_modules/hailit/dist/cli.js service-supervise --profile default --env-file /home/user/.lark-bot/service/service.env',
     );
   });
 });
@@ -94,7 +94,7 @@ describe('PortableServiceController', () => {
           args: [
             'PATH=/usr/bin',
             'node',
-            '/home/user/lib/node_modules/lark-bot/dist/cli.js',
+            '/home/user/lib/node_modules/hailit/dist/cli.js',
             'service-supervise',
             '--profile',
             'default',

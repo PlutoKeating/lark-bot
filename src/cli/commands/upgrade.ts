@@ -1,5 +1,5 @@
 /**
- * `lark-bot upgrade` — the one-command thorough-upgrade path.
+ * `hailit upgrade` — the one-command thorough-upgrade path.
  *
  * From any previously installed version a single command brings the
  * installation up to date:
@@ -174,7 +174,7 @@ function reportVersions(
   detection: UpgradeDetection,
   latest: string | undefined,
 ): void {
-  write(out, 'lark-bot upgrade\n');
+  write(out, 'hailit upgrade\n');
   write(
     out,
     `运行中 CLI 版本: ${detection.own.version}\n`,
@@ -231,7 +231,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
     return;
   }
 
-  if (installed === undefined) throw new Error('还没有安装。请先运行 npx lark-bot@latest setup。');
+  if (installed === undefined) throw new Error('还没有安装。请先运行 npx hailit@latest setup。');
   const target = await resolveTarget(options, detection, paths, out);
   if (!target) return;
 
@@ -297,7 +297,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
         const restart = options.restartGuardianFn ?? restartGuardianService;
         const restarted = await restart(process.platform, {});
         write(out, `${restarted.message}\n`);
-        if (!restarted.ok) write(out, '提示：可稍后手动执行 npx lark-bot@latest guardian status 检查。\n');
+        if (!restarted.ok) write(out, '提示：可稍后手动执行 npx hailit@latest guardian status 检查。\n');
       } else {
         write(
           out,
@@ -305,7 +305,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
         );
       }
     } else {
-      write(out, '注意：guardian 服务未完全启用，请按上方提示手动处理；可稍后重跑 npx lark-bot@latest guardian install。\n');
+      write(out, '注意：guardian 服务未完全启用，请按上方提示手动处理；可稍后重跑 npx hailit@latest guardian install。\n');
     }
   } else if (supported) {
     write(out, '已跳过 guardian（--no-guardian）。\n');
@@ -315,7 +315,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
       const removed = await (options.uninstallGuardianFn ?? uninstallGuardian)({ env });
       for (const message of removed.messages) write(out, `${message}\n`);
     } else {
-      write(out, `${target.version} 还没有 guardian；机器人恢复后请执行 npx lark-bot@latest guardian uninstall。\n`);
+      write(out, `${target.version} 还没有 guardian；机器人恢复后请执行 npx hailit@latest guardian uninstall。\n`);
     }
   }
 
@@ -335,7 +335,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
       pendingRestart: running.length > 0,
     };
     await saveUpgradeState(stateFile, { schemaVersion: 1, lastUpgrade: record });
-    write(out, '已记录升级状态（回滚命令：npx lark-bot@latest upgrade --rollback --restart）。\n');
+    write(out, '已记录升级状态（回滚命令：npx hailit@latest upgrade --rollback --restart）。\n');
   } else {
     // The worker of an in-chat update records the change when it replaces the package.
     const last = (await loadUpgradeState(stateFile))?.lastUpgrade;
@@ -348,7 +348,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
   const doctor = await (options.runDoctorFn ?? runDoctorChecks)({ profile, version: target.version });
   for (const line of doctor.lines) write(out, `${line}\n`);
   if (doctor.critical) {
-    write(out, '⚠️ doctor 检查发现关键问题，请运行 npx lark-bot@latest doctor 排查。\n');
+    write(out, '⚠️ doctor 检查发现关键问题，请运行 npx hailit@latest doctor 排查。\n');
   } else {
     write(out, '✅ 升级后验证通过。\n');
   }
@@ -379,7 +379,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
       if (service.installed && !service.suppressed) {
         write(out, service.restarted
           ? `已重新启动后台服务（${bot.profile}）。\n`
-          : `⚠️ 后台服务未能启动：${service.detail}。请运行 npx lark-bot@latest service logs --profile ${bot.profile} 查看原因。\n`);
+          : `⚠️ 后台服务未能启动：${service.detail}。请运行 npx hailit@latest service logs --profile ${bot.profile} 查看原因。\n`);
       }
     }
     if (failed.length > 0) {
@@ -391,7 +391,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<void> {
   } else if (running.length > 0) {
     write(out, '⚠️ 这些机器人还在运行旧版本，重启后才会加载新版本：\n');
     for (const bot of running) {
-      write(out, `    npx lark-bot@latest service restart --profile ${bot.profile}（pid ${bot.process!.pid}）\n`);
+      write(out, `    npx hailit@latest service restart --profile ${bot.profile}（pid ${bot.process!.pid}）\n`);
     }
     write(out, '（升级不会中断运行中的会话；配置/会话/凭据均不受影响。）\n');
   }

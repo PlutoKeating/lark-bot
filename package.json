@@ -1,13 +1,15 @@
 {
-  "name": "lark-bot",
-  "version": "0.3.0",
-  "description": "把飞书 / Lark 变成所有 agent 的界面，现已支持 DeepSeek Harness、Ultra Code 与 OpenCode。| Feishu / Lark as the interface of every agent: DeepSeek Harness, Ultra Code and OpenCode today.",
+  "name": "hailit",
+  "version": "0.4.0",
+  "description": "可靠的手：在飞书 / Lark 里指挥你电脑上已经装好的 coding agent。| The reliable hand: direct the coding agents already on your computer from Feishu / Lark.",
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "bin": {
-    "lark-bot": "bin/lark-bot.mjs"
+    "hailit": "bin/hailit.mjs",
+    "lark-bot": "bin/hailit.mjs"
   },
   "exports": {
+    ".": "./dist/cli.js",
     "./dsh-sdk-server": "./dist/dsh-sdk-server.js",
     "./package.json": "./package.json"
   },
@@ -21,29 +23,32 @@
   ],
   "scripts": {
     "dev": "tsup --watch",
-    "start": "node bin/lark-bot.mjs start",
+    "start": "node bin/hailit.mjs start",
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "ci:local": "git diff --check && pnpm typecheck && pnpm test && pnpm build && node bin/lark-bot.mjs --version",
+    "ci:local": "git diff --check && pnpm typecheck && pnpm test && pnpm build && node bin/hailit.mjs --version",
     "release:checksums": "node scripts/generate-release-checksums.mjs",
     "prepare": "pnpm build",
     "prepublishOnly": "pnpm typecheck"
   },
   "keywords": [
+    "hailit",
     "feishu",
     "飞书",
     "飞书机器人",
     "lark",
+    "lark-bot",
     "bot",
     "coding-agent",
     "ai-agent",
+    "claude-code",
+    "codex",
     "opencode",
     "ultra-code",
     "deepseek-harness",
     "remote-coding",
-    "chatbot",
     "typescript"
   ],
   "license": "AGPL-3.0",

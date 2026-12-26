@@ -786,7 +786,7 @@ describe('command router', () => {
   it('lets an admin generate and download a diagnostic bundle in the original thread', async () => {
     const sendFile = vi.fn().mockResolvedValue(undefined);
     const createDiagnosticBundle = vi.fn().mockResolvedValue({
-      fileName: 'lark-bot-diagnostic-20260820.md',
+      fileName: 'hailit-diagnostic-20260820.md',
       content: Buffer.from('# diagnostic'),
     });
     const ctx = makeContext({
@@ -809,7 +809,7 @@ describe('command router', () => {
     }));
     expect(sendFile).toHaveBeenCalledWith(
       'chat-a',
-      'lark-bot-diagnostic-20260820.md',
+      'hailit-diagnostic-20260820.md',
       expect.any(Buffer),
       { replyTo: 'msg-1', threadId: 'thread-a' },
     );

@@ -21,7 +21,7 @@ export async function installConnector(connector: Connector, stateDir: string): 
   const entry = join(target, 'node_modules', connector.package, connector.entry);
   if (existsSync(entry)) return entry;
   await mkdir(join(stateDir, 'connector'), { recursive: true });
-  await withFileLock(`${target}.lock`, '另一个 lark-bot 正在安装连接件，请等它完成', async () => {
+  await withFileLock(`${target}.lock`, '另一个 HailIt 正在安装连接件，请等它完成', async () => {
     if (existsSync(entry)) return;
     const next = `${target}.next`;
     const { command, prefix } = npmCommand();

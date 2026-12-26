@@ -17,7 +17,7 @@ class FakeController implements ServiceController {
   calls: string[] = [];
   lastSpec: ServiceSpec | undefined;
   private state: ServiceStatus = {
-    name: 'lark-bot',
+    name: 'hailit',
     platform: this.platform,
     installed: false,
     autostartEnabled: false,
@@ -74,7 +74,7 @@ class FakeController implements ServiceController {
 /** A data directory that already holds the installed package. */
 async function installedHome(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'lark-bot-manager-'));
-  const dist = join(root, 'app', 'node_modules', 'lark-bot', 'dist');
+  const dist = join(root, 'app', 'node_modules', 'hailit', 'dist');
   await mkdir(dist, { recursive: true });
   await writeFile(join(dist, 'cli.js'), '');
   return root;
@@ -101,7 +101,7 @@ describe('ServiceManager', () => {
       expect(controller.calls).toContain('install:default');
       expect(controller.lastSpec).toMatchObject({
         nodePath: process.execPath,
-        cliJsPath: join(root, 'app', 'node_modules', 'lark-bot', 'dist', 'cli.js'),
+        cliJsPath: join(root, 'app', 'node_modules', 'hailit', 'dist', 'cli.js'),
         envFile: join(root, 'service', 'default.env'),
       });
       const envFile = await readFile(join(root, 'service', 'default.env'), 'utf8');
@@ -242,7 +242,7 @@ describe('ServiceManager', () => {
     const controller = new FakeController();
     try {
       await expect(new ServiceManager({ paths: resolveAppPaths(root), env: {}, controller }).install())
-        .rejects.toThrow('npx lark-bot@latest setup --profile default');
+        .rejects.toThrow('npx hailit@latest setup --profile default');
       expect(controller.calls).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });

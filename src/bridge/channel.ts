@@ -188,7 +188,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
     appSecret: deps.appSecret,
     domain:
       deps.tenant === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn',
-    source: 'lark-bot',
+    source: 'hailit',
     policy: {
       ...accessPolicy(),
       // Reply-to-question messages in groups intentionally do not require an

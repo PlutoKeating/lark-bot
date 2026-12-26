@@ -31,7 +31,7 @@ describe('patchYamlFor', () => {
     expect(rows.get('sdk-jsonrpc-server')?.disabled).toBe(true);
     expect(inserted.get('lark-sdk-server')).toEqual({
       id: 'lark-sdk-server',
-      name: 'lark-bot/dsh-sdk-server',
+      name: 'hailit/dsh-sdk-server',
       inject: ['sdkAppStartup', 'loader'],
       config: { maxTokensAsSuccess: true, startupWaitMs: 5000 },
     });

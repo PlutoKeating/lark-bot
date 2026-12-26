@@ -143,7 +143,7 @@ export async function ensureBotProfile(
   if (store.getProfile(profileName)) return true;
 
   if (!options.allowOnboarding) {
-    throw new Error('还没有飞书 / Lark 应用。请先运行 npx lark-bot@latest setup。');
+    throw new Error('还没有飞书 / Lark 应用。请先运行 npx hailit@latest setup。');
   }
 
   try {
@@ -863,12 +863,12 @@ export async function startBridgeEngine(
       state.route.chatId,
       state.status === 'succeeded'
         ? bilingualMarkdown(
-            `✅ lark-bot 已更新到 \`${state.targetVersion}\`。`,
-            `✅ lark-bot was updated to \`${state.targetVersion}\`.`,
+            `✅ HailIt 已更新到 \`${state.targetVersion}\`。`,
+            `✅ HailIt was updated to \`${state.targetVersion}\`.`,
           )
         : bilingualMarkdown(
-            `⚠️ lark-bot 没能更新到 \`${state.targetVersion}\`。${hint.zh}`,
-            `⚠️ lark-bot could not be updated to \`${state.targetVersion}\`. ${hint.en}`,
+            `⚠️ HailIt 没能更新到 \`${state.targetVersion}\`。${hint.zh}`,
+            `⚠️ HailIt could not be updated to \`${state.targetVersion}\`. ${hint.en}`,
           ),
       {
         ...(state.route.messageId ? { replyTo: state.route.messageId } : {}),
@@ -983,7 +983,7 @@ export async function runBot(options: StartOptions & { envFile?: string }): Prom
     profileName,
     allowOnboarding: process.stdout.isTTY === true,
   });
-  process.stdout.write(`lark-bot 已启动，profile=${profileName}\n`);
+  process.stdout.write(`HailIt 已启动，profile=${profileName}\n`);
   await waitForShutdown();
   await engine.stop();
   // A service manager waits for this process, and the command that restarts the service may be its child.
