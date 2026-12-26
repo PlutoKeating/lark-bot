@@ -4,7 +4,7 @@
 
 **The reliable hand.** When the agent starts working, you start living.
 
-[Website](https://lark-bot.plutokeating.beer/en/) · [Download](https://github.com/PlutoKeating/lark-bot/releases/latest) · [中文](README.md)
+[Website](https://hailit.causally.xyz/en/) · [Download](https://github.com/PlutoKeating/lark-bot/releases/latest) · [中文](README.md)
 
 Direct the coding agents already on your computer from Feishu / Lark on your phone.
 
@@ -44,7 +44,7 @@ See [Quick Start](docs/QUICK_START.md) (Chinese) for details.
 - **One group per project**: send `/open ~/projects/app` and the bot creates a group with you in it. No @ is needed there, and every thread is a separate session.
 - **Speak up any time**: a message sent during a task reaches the agent before its next step.
 - **Take everything along**: `hailit export` puts conversations and settings in one file; `hailit import` goes on with them elsewhere.
-- **Let it remember you**: `/memory` connects [GleanIt](https://gleanit.plutokeating.beer). In groups your private memories are not brought up, and everything works without it.
+- **Let it remember you**: `/memory` connects [GleanIt](https://gleanit.causally.xyz). In groups your private memories are not brought up, and everything works without it.
 - **Take over from JellIt**: with `/jellit`, what you approved in JellIt arrives here and starts once you confirm it on your phone.
 - **Repair from the chat**: when the bot does not start, a guardian process takes over Feishu; send `/safemode` and an agent without plugins helps you fix it.
 

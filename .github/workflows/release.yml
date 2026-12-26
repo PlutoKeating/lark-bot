@@ -82,16 +82,14 @@ jobs:
         run: |
           mkdir -p release-artifacts
           pnpm pack --pack-destination release-artifacts
-          # The former name only leads to this package, so it comes second and with the same version.
-          (cd packages/lark-bot && cp ../../LICENSE . && npm pkg set "version=$(node -p "require('../../package.json').version")" "dependencies.hailit=$(node -p "require('../../package.json').version")" && npm pack --pack-destination ../../release-artifacts)
           VERSION="$(node -p "require('./package.json').version")"
-          for NAME in hailit lark-bot; do
-            if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null || true)" = "$VERSION" ]; then
-              echo "::notice::$NAME@$VERSION is already on npm"
-            else
-              npm publish "./release-artifacts/$NAME-$VERSION.tgz" --access public
-            fi
-          done
+          if [ "$(npm view "hailit@$VERSION" version 2>/dev/null || true)" = "$VERSION" ]; then
+            echo "::notice::hailit@$VERSION is already on npm"
+          elif [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN is not set, hailit@$VERSION is not on npm"
+          else
+            npm publish "./release-artifacts/hailit-$VERSION.tgz" --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

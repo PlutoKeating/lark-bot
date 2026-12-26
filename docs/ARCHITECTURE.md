@@ -35,7 +35,6 @@
 | `src/transfer/` | 全部带走：把数据目录里属于人的部分存成一个文件，再放回去 |
 | `src/jellit/` | 接 JellIt 的活：配对、加密、长轮询中转、点头与回报 |
 | `scripts/package.mjs`、`packaging/` | 三个系统的安装包，自带 Node |
-| `packages/lark-bot/` | 旧包名，只把旧命令和旧服务接到 `hailit` |
 | `src/onboard/` | 扫码建应用、补权限、同步 `/` 面板 |
 
 ## 一条消息的经过

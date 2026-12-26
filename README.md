@@ -4,7 +4,7 @@
 
 **可靠的手。** 当 agent 开始工作，人开始生活。
 
-[官网](https://lark-bot.plutokeating.beer) · [下载](https://github.com/PlutoKeating/lark-bot/releases/latest) · [English](README_EN.md)
+[官网](https://hailit.causally.xyz) · [下载](https://github.com/PlutoKeating/lark-bot/releases/latest) · [English](README_EN.md)
 
 你电脑上已经装好的 coding agent，出门以后用手机上的飞书 / Lark 接着指挥。
 
@@ -44,7 +44,7 @@ HailIt 不改 agent 的做事方式：不加提示词规矩，不替它定计划
 - **一个项目一个群**：发 `/open ~/projects/app`，机器人建好群把你拉进去。群里直接说话不用 @，每个话题是一个独立会话。
 - **随时插话**：任务进行中发消息，agent 在下一步之前就会读到。
 - **全部带走**：`hailit export` 把会话与设置存成一个文件，换台电脑 `hailit import` 接着用。
-- **让它记得你**：发 `/memory` 接上 [GleanIt](https://gleanit.plutokeating.beer)。群里不会自动带出你的私人记忆，不接也照常用。
+- **让它记得你**：发 `/memory` 接上 [GleanIt](https://gleanit.causally.xyz)。群里不会自动带出你的私人记忆，不接也照常用。
 - **接 JellIt 的活**：发 `/jellit`。你在 JellIt 里点过头的事会来到这里，在手机上再点一次才做。
 - **坏了也能修**：机器人起不来时，守护进程接管飞书；发 `/safemode`，让不带插件的 agent 帮你修。
 

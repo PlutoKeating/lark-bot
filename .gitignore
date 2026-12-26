@@ -10,7 +10,6 @@ pnpm-debug.log*
 
 # Build output
 dist/
-!packages/lark-bot/dist/
 build/
 out/
 *.tsbuildinfo

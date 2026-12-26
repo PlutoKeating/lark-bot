@@ -9,7 +9,7 @@ import { INVITATION, readInvitation } from '../jellit/seal.js';
 import { captureOutput } from '../platform/capture-output.js';
 import type { CommandContext } from './index.js';
 
-export const GLEANIT_HOMEPAGE = 'https://gleanit.plutokeating.beer';
+export const GLEANIT_HOMEPAGE = 'https://gleanit.causally.xyz';
 const CONNECT_TIMEOUT_MS = 60_000;
 
 /** The program of GleanIt, also where a service does not have it on its PATH. */
