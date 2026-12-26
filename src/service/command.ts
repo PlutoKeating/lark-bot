@@ -43,7 +43,7 @@ export function launchdLabelFor(profile: string): string {
 
 /** CLI entry and arguments the OS runs for a background service. */
 export function serviceCliArgs(
-  spec: ServiceSpec,
+  spec: Pick<ServiceSpec, 'cliJsPath' | 'profile' | 'envFile'>,
   entry: 'start' | 'service-supervise' = 'start',
 ): string[] {
   return [spec.cliJsPath, entry, '--profile', spec.profile, '--env-file', spec.envFile];

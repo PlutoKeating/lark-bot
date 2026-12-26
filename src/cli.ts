@@ -13,6 +13,7 @@ import {
   uninstallGuardianCommand,
 } from './cli/commands/guardian.js';
 import { runSupervise } from './cli/commands/supervise.js';
+import { beforeLogin, holdUntilLogin } from './service/before-login.js';
 import { runGuardianUpdateWorker } from './guardian/update-handoff.js';
 import { ownPackageInfo } from './platform/own-package.js';
 import { runBotCommand, type BotCommandOptions } from './cli/commands/bot.js';
@@ -190,6 +191,22 @@ export function buildProgram(): Command {
   bots.command('remove <name>')
     .description('Stop and remove one instance while preserving its session data')
     .action(async (name: string) => runBotCommand('remove', { name }));
+
+  const early = program
+    .command('before-login')
+    .description('Whether the bots come up with the computer, before anyone signs in');
+  early.command('on').description('Come up with the computer').action(async () => {
+    await beforeLogin().enable();
+  });
+  early.command('off').description('Come up when the user signs in').action(async () => {
+    await beforeLogin().disable();
+  });
+  early.command('status').description('Show the current choice').action(async () => {
+    process.stdout.write(await beforeLogin().enabled() ? '开机就运行，不用先登录\n' : '登录电脑后运行\n');
+  });
+  early.command('run', { hidden: true }).action(async () => {
+    await holdUntilLogin();
+  });
 
   program
     .command('guardian-update-worker', { hidden: true })

@@ -109,6 +109,8 @@ export class SystemdServiceController implements ServiceController {
     await writeFileAtomic(this.unitPath(spec), buildSystemdUnit(spec));
     const reload = await this.run('systemctl', ['--user', 'daemon-reload']);
     if (reload.code !== 0) throw new Error(reload.stderr.trim() || 'systemd daemon-reload failed');
+    // Up from the start of the computer, not from the first login. A system without logind works as before.
+    await this.run('loginctl', ['enable-linger']);
     const name = this.unitName(spec);
     if (await this.isActive(name)) {
       const result = await this.run('systemctl', ['--user', 'restart', name]);
