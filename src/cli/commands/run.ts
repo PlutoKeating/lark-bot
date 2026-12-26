@@ -52,7 +52,7 @@ import { buildAskHandler } from '../../notify/ask-handler.js';
 import { buildFileHandler } from '../../notify/file-handler.js';
 import { NotificationDispatcher } from '../../notify/notification-dispatcher.js';
 import { NotificationChannelStore, OutboundSinkRegistry } from '../../notify/sinks/index.js';
-import { turnBatch } from '../../bridge/turn-batch.js';
+import { prepareTurn, turnBatch } from '../../bridge/turn-batch.js';
 import { ReplyDispatcher } from '../../bridge/reply-dispatcher.js';
 import type { StartOptions } from '../../cli.js';
 import { resolveAppPaths } from '../../config/app-paths.js';
@@ -604,12 +604,14 @@ export async function startBridgeEngine(
           channel: streaming,
         });
         if (!ledgerClaimed) return;
-        if (jellit.calledOff(first.messageId)) {
+        const prepared = await prepareTurn(selected, (message) => {
+          void reactions.set(message.messageId, 'Typing');
+          return prepareMessage(message);
+        }, () => jellit.calledOff(first.messageId));
+        if (prepared === undefined) {
           ledgerState = 'interrupted';
           return;
         }
-        for (const message of selected) void reactions.set(message.messageId, 'Typing');
-        const prepared = await Promise.all(selected.map(prepareMessage));
         const speakers = new Set(selected.map(({ senderId }) => senderId ?? ''));
         const collaborationPeers = await fleet.peersFor(profileName);
         const worker = await resolveAgent(scope, first);
