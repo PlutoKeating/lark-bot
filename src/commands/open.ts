@@ -80,6 +80,8 @@ export async function openProject(query: string, ctx: CommandContext): Promise<O
   }
   const { project, created } = opened;
   if (restricted && created) await ctx.accessManager.addChat(project.chatId);
+  // Making a group for the bot says that it may work there.
+  else if (created && ctx.accessManager.isAdmin(ctx.senderId)) await ctx.groupConsent?.decide(project.chatId, 'this');
   return { project, url: ctx.projects.linkTo(project.chatId) };
 }
 

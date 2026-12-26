@@ -10,6 +10,7 @@ import type { AgentHub } from '../agents/hub.js';
 import type { ActiveRuns } from '../bot/active-runs.js';
 import { ChannelHealthMonitor, type ChannelHealth } from './channel-health.js';
 import type { ApprovalRegistry } from '../bot/approvals.js';
+import type { GroupChoice, GroupConsent } from '../bot/group-consent.js';
 import type { StepNudgeStore } from '../bot/step-nudge-store.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { ConcurrencyStore } from '../bot/concurrency-store.js';
@@ -47,6 +48,7 @@ import type { SendOptions } from './send-options.js';
 import { adaptLarkChannel, groupExists, recallIfPresent, groupMembers, updateIfPresent } from './lark-channel.js';
 import type { ScopeDirectory } from './scope-directory.js';
 import { openLarkChannel } from './sdk-channel.js';
+import { GroupGate } from './group-gate.js';
 import { isolatedScope, memberOwnerForScope } from './scope-isolation.js';
 import { ReconnectNotifier } from './reconnect-notifier.js';
 import type { BotHandoffGuard } from '../bot/handoff-guard.js';
@@ -105,6 +107,8 @@ export interface StartChannelDeps {
   questions?: QuestionRegistry;
   densityStore?: DensityStore;
   stepNudgeStore?: StepNudgeStore;
+  /** Where the owner said that a group may direct this computer; without it no group is asked about. */
+  groupConsent?: GroupConsent;
   permissionPolicies?: PermissionPolicyStore;
   permissions?: PermissionControl;
   chatBubbles?: ChatBubbles;
@@ -182,7 +186,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         ? 'allowlist' as const
         : deps.accessDefaultDeny === true ? 'disabled' as const : 'open' as const,
       dmAllowlist: allowedUsers,
-      groupAllowlist: allowedChats,
+      groupAllowlist: allowedChats.length === 0 ? [] : [...new Set([...allowedChats, ...(deps.groupConsent?.allowed ?? [])])],
     };
   };
   const channel = (deps.createChannel ?? openLarkChannel)({
@@ -333,6 +337,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       questions: deps.questions,
       densityStore: deps.densityStore,
       ...(deps.stepNudgeStore ? { stepNudgeStore: deps.stepNudgeStore } : {}),
+      ...(deps.groupConsent ? { groupConsent: deps.groupConsent } : {}),
       ...(deps.permissions ? { permissions: deps.permissions } : {}),
       ...(deps.notificationPreferences ? { notificationPreferences: deps.notificationPreferences } : {}),
       ...(deps.defaultNotificationPreference
@@ -388,12 +393,26 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
 
   /** The SDK applies the allowlists to messages only, not to buttons and menus. */
   const mayUseBot = (chatMode: string | undefined, chatId: string, openId: string): boolean => {
-    const { allowedUsers, allowedChats } = deps.accessManager.snapshot();
-    if (chatMode === 'p2p') return allowedUsers.length === 0 ? deps.accessDefaultDeny !== true : allowedUsers.includes(openId);
-    return allowedChats.length === 0 || allowedChats.includes(chatId);
+    if (chatMode !== 'p2p') return groups.standing(chatId) === 'yes';
+    const { allowedUsers } = deps.accessManager.snapshot();
+    return allowedUsers.length === 0 ? deps.accessDefaultDeny !== true : allowedUsers.includes(openId);
   };
 
-  const processMessage = async (msg: NormalizedMessage): Promise<void> => {
+  const groups = new GroupGate<NormalizedMessage>({
+    access: deps.accessManager,
+    consent: deps.groupConsent,
+    channel: commandChannel,
+    describe: async (chatId) => {
+      const { data } = await channel.rawClient.im.v1.chat.get({ path: { chat_id: chatId } });
+      return { name: data?.name, members: data?.user_count === undefined ? undefined : Number(data.user_count) };
+    },
+    release: (message) => processMessage(message, true),
+    greet: (chatId, senderId) => { void openConsole({ scope: isolatedScope({ chatId, chatMode: 'group' }, 'group'), chatId, chatMode: 'group', senderId }); },
+    onDecided: () => { channel.updatePolicy(accessPolicy()); },
+  });
+
+  /** `held`: it was let in before and waited until the owner allowed its group. */
+  const processMessage = async (msg: NormalizedMessage, held = false): Promise<void> => {
     channelHealth.observeMessage();
     const chatMode = msg.chatMode ?? msg.chatType;
     const botSender = msg.senderType === 'bot';
@@ -412,6 +431,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       ...(msg.senderId ? { senderId: msg.senderId } : {}),
     }, effectiveIsolationMode);
     if (
+      !held &&
       deps.eventFreshnessMs !== undefined &&
       deps.eventFreshnessMs > 0 &&
       !isEventFresh(msg.createTime, deps.eventFreshnessMs)
@@ -423,7 +443,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       return;
     }
     if (msg.senderType === 'user') await deps.handoffGuard?.recordHuman(msg.chatId);
-    if (botSender) {
+    if (botSender && !held) {
       if (!msg.mentionedBot || !msg.senderId || !await deps.isTrustedBot?.(msg.senderId)) return;
       const decision = await deps.handoffGuard?.recordBot(
         msg.chatId,
@@ -443,7 +463,9 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         return;
       }
     }
-    const repliedQuestion = msg.replyToMessageId
+    // What pairs the bot with JellIt answers nothing, whatever waits for an answer.
+    const invitation = isJellitInvitation(msg.content);
+    const repliedQuestion = msg.replyToMessageId && !invitation
       ? deps.questions?.pendingForMessage(msg.replyToMessageId)
       : undefined;
     if (chatMode !== 'p2p' && !msg.mentionedBot && repliedQuestion === undefined) {
@@ -452,6 +474,11 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       const listening = deps.workspaces.projectOf(msg.chatId) !== undefined ||
         (deps.groupNoAt === true && deps.accessManager.snapshot().allowedUsers.includes(msg.senderId));
       if (!listening) return;
+    }
+    if (chatMode !== 'p2p') {
+      const standing = groups.standing(msg.chatId);
+      if (standing === 'ask') await groups.ask(msg.chatId, msg.senderId, msg);
+      if (standing !== 'yes') return;
     }
     if (repliedQuestion) {
       const answer = textualReplyAnswer(msg.rawContentType, msg.content);
@@ -503,13 +530,13 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       // before its question has been answered.
       const text = msg.content.trim();
       const question = deps.questions?.latestPending(scope);
-      if (question && text && !text.startsWith('/')) {
+      if (question && text && !text.startsWith('/') && !invitation) {
         deps.questions?.resolve(scope, question.id, text);
         void deps.reactions?.set(msg.messageId, 'Get');
         return;
       }
     }
-    const request = isConsoleRequest(msg.content) ? '/menu' : isJellitInvitation(msg.content) ? `/jellit ${msg.content.trim()}` : msg.content;
+    const request = isConsoleRequest(msg.content) ? '/menu' : invitation ? `/jellit ${msg.content.trim()}` : msg.content;
     const handled = botSender ? false : await tryHandleCommand(request, context).catch(async (error: unknown) => {
       // A failing command must surface to the user, not be silently
       // forwarded to the agent (which would reply with an unrelated agent
@@ -601,7 +628,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
 
   const answerCardAction = answerCardActions(channel);
   channel.on({
-    message: processMessage,
+    message: (message) => processMessage(message),
     cardAction: (event) => answerCardAction(event.messageId, async () => {
       const value =
         event.action.value && typeof event.action.value === 'object'
@@ -614,6 +641,11 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         operatorId: event.operator?.openId,
         command,
       });
+      if (command === 'group-consent') {
+        const { group, choice } = value as { group: string; choice: GroupChoice };
+        if (!await groups.decide(group, choice, event.operator.openId, event.messageId)) return toast('error', '只有管理员能决定', 'Only an administrator can decide');
+        return choice === 'no' ? toast('info', '没有放行', 'Not allowed') : toast('success', '已放行', 'Allowed');
+      }
       const threadId = cardActionThreadId(event.raw);
       const currentScope = isolatedScope({
         chatId: event.chatId,
@@ -630,6 +662,10 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       }
       const scope = requestedScope ?? currentScope;
       const entry = deps.scopeDirectory?.entry(scope) ?? deps.scopeDirectory?.entry(event.chatId);
+      if (entry?.chatMode !== 'p2p' && groups.standing(event.chatId) === 'ask') {
+        await groups.ask(event.chatId, event.operator.openId);
+        return toast('info', '要先由电脑的主人放行这个群', 'The owner of the computer has to allow this group first');
+      }
       if (!mayUseBot(entry?.chatMode, event.chatId, event.operator.openId)) {
         return toast('error', '没有使用权限', 'You are not allowed to use this bot');
       }
@@ -842,6 +878,10 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       return toast('error', '此卡片已失效，请重新打开', 'This card is out of date; open it again');
     }),
     botAdded: (event) => {
+      if (groups.standing(event.chatId) === 'ask') {
+        void groups.ask(event.chatId, event.operator.openId).catch((error: unknown) => log.fail('group-gate', error, { chatId: event.chatId }));
+        return;
+      }
       if (!mayUseBot('group', event.chatId, event.operator.openId)) return;
       const scope = isolatedScope({ chatId: event.chatId, chatMode: 'group' }, 'group');
       void openConsole({ scope, chatId: event.chatId, chatMode: 'group', senderId: event.operator.openId });

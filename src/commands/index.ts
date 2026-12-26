@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { ActiveRuns } from '../bot/active-runs.js';
 import type { ApprovalRegistry } from '../bot/approvals.js';
+import type { GroupConsent } from '../bot/group-consent.js';
 import type { StepNudgeStore } from '../bot/step-nudge-store.js';
 import type { DensityStore } from '../bot/density-store.js';
 import type { PermissionControl } from '../bot/permission-control.js';
@@ -126,6 +127,7 @@ export interface CommandContext {
   questions: QuestionRegistry | undefined;
   densityStore: DensityStore | undefined;
   stepNudgeStore?: StepNudgeStore;
+  groupConsent?: GroupConsent;
   permissions?: PermissionControl;
   notificationPreferences?: NotificationPreferenceStore;
   defaultNotificationPreference?: NotificationPreference;
@@ -899,18 +901,25 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
 
   if (kind === 'list') {
     const snapshot = ctx.accessManager.snapshot();
+    const { groupConsent: consent } = ctx;
+    const chats = [...new Set([...snapshot.allowedChats, ...(consent?.allowed ?? [])])].join(', ');
+    // An allowlist of groups leaves no question open.
+    const [othersZh, othersEn] = !consent || snapshot.allowedChats.length > 0 ? []
+      : consent.all ? ['其他群：都放行了', 'Other groups: all allowed'] : ['其他群：第一次用时先问管理员', 'Other groups: an admin is asked the first time'];
     await reply(
       ctx,
       [
-        '**访问白名单**',
+        '**访问白名单**：谁能指挥这台电脑',
         `users: ${snapshot.allowedUsers.join(', ') || '(空)'}`,
-        `chats: ${snapshot.allowedChats.join(', ') || '(空)'}`,
+        `chats: ${chats || '(空)'}`,
+        ...(othersZh ? [othersZh] : []),
         `admins: ${snapshot.admins.join(', ') || '(空)'}`,
       ].join('\n'),
       [
-        '**Access allowlists**',
+        '**Access allowlists**: who can direct this computer',
         `users: ${snapshot.allowedUsers.join(', ') || '(empty)'}`,
-        `chats: ${snapshot.allowedChats.join(', ') || '(empty)'}`,
+        `chats: ${chats || '(empty)'}`,
+        ...(othersEn ? [othersEn] : []),
         `admins: ${snapshot.admins.join(', ') || '(empty)'}`,
       ].join('\n'),
     );
@@ -952,11 +961,12 @@ async function handleInvite(args: string, ctx: CommandContext): Promise<void> {
       return;
     }
     if (sub === 'group' && target) {
+      await ctx.groupConsent?.forget(target);
       await ctx.accessManager.removeChat(target);
       await reply(ctx, `已移除群聊：\`${target}\``, `Removed group chat: \`${target}\``);
       return;
     }
-    await reply(ctx, '用法：`/invite remove user <id>` 或 `/invite remove group <chatId>`', 'Usage: `/invite remove user <id>` or `/invite remove group <chatId>`');
+    await reply(ctx, '用法：`/invite remove user <id>` 或 `/invite remove group <chatId|all>`', 'Usage: `/invite remove user <id>` or `/invite remove group <chatId|all>`');
     return;
   }
 

@@ -18,6 +18,7 @@ import { settleCard } from '../../card/settled-card.js';
 import { toolGlance } from '../../card/tool-text.js';
 import { DensityStore } from '../../bot/density-store.js';
 import { ScopeSettings } from '../../bot/scope-settings.js';
+import { GroupConsent } from '../../bot/group-consent.js';
 import { StepNudgeStore } from '../../bot/step-nudge-store.js';
 import { StepNudges } from '../../notify/step-nudges.js';
 import { PendingQueue } from '../../bot/pending-queue.js';
@@ -242,6 +243,7 @@ export async function startBridgeEngine(
   const notificationPreferences = new NotificationPreferenceStore(paths.notificationPreferencesFile(profileName));
   const scopeSettings = new ScopeSettings(paths.profilePath(profileName, 'scope-settings.json'));
   const stepNudgeStore = new StepNudgeStore(paths.stepNudgesFile(profileName));
+  const groupConsent = new GroupConsent(paths.profilePath(profileName, 'groups.json'));
   const notificationChannels = new NotificationChannelStore(paths.notificationChannelsFile(profileName));
   const notificationSinks = new OutboundSinkRegistry(notificationChannels);
   const replyPolicies = new ReplyPolicyStore(paths.replyPoliciesFile(profileName));
@@ -283,6 +285,7 @@ export async function startBridgeEngine(
     permissionPolicies.load(),
     notificationPreferences.load(),
     stepNudgeStore.load(),
+    groupConsent.load(),
     scopeSettings.load(),
     notificationChannels.load(),
     replyPolicies.load(),
@@ -753,6 +756,7 @@ export async function startBridgeEngine(
     secretRequests,
     densityStore,
     stepNudgeStore,
+    groupConsent,
     defaultRunTimeoutMs: activeProfile.preferences.runTimeoutMs ?? env.runTimeoutMs,
     resolveDefaultModel: defaultModelFor,
     accessManager,

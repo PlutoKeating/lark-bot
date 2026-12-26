@@ -2,6 +2,7 @@ import type { NativeCommandResult } from '../../src/adapters/types.js';
 import { withAgent } from '../fixtures/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,8 @@ import { ActiveRuns } from '../../src/bot/active-runs.js';
 import { ApprovalRegistry } from '../../src/bot/approvals.js';
 import { QuestionRegistry } from '../../src/bot/questions.js';
 import { ConcurrencyStore } from '../../src/bot/concurrency-store.js';
+import { GroupConsent } from '../../src/bot/group-consent.js';
+import { StepNudgeStore } from '../../src/bot/step-nudge-store.js';
 import { RetentionStore } from '../../src/bot/retention-store.js';
 import { RoleStore } from '../../src/bot/role-store.js';
 import { ScopeDirectory } from '../../src/bridge/scope-directory.js';
@@ -781,6 +784,43 @@ describe('command router', () => {
       expect.stringContaining('访问白名单'),
       { replyTo: 'msg-1' },
     );
+  });
+
+  it('/invite shows which groups the owner allowed, and takes that back', async () => {
+    const groupConsent = new GroupConsent(join(tmpdir(), `groups-${randomUUID()}.json`));
+    await groupConsent.decide('oc_team', 'this');
+    const ctx = makeContext({ senderId: 'ou_owner', groupConsent, accessManager: makeAccessManager({ admins: ['ou_owner'] }) });
+    const list = async (): Promise<string> => {
+      vi.mocked(ctx.channel.sendMarkdown).mockClear();
+      await tryHandleCommand('/invite list', ctx);
+      return vi.mocked(ctx.channel.sendMarkdown).mock.calls[0]![1];
+    };
+    expect(await list()).toMatch(/oc_team[^]*第一次用时先问管理员/u);
+    await tryHandleCommand('/invite remove group oc_team', ctx);
+    expect(groupConsent.of('oc_team')).toBeUndefined();
+    await groupConsent.decide('oc_team', 'all');
+    expect(await list()).toContain('都放行了');
+    await tryHandleCommand('/invite remove group all', ctx);
+    expect([groupConsent.all, groupConsent.allowed]).toEqual([false, []]);
+  });
+
+  it('/open lets the group work that an administrator made with it, and nobody else\'s', async () => {
+    for (const [senderId, created, allowed] of [['ou_owner', true, ['oc_new']], ['ou_owner', false, []], ['ou_member', true, []]] as const) {
+      const groupConsent = new GroupConsent(join(tmpdir(), `groups-${randomUUID()}.json`));
+      const project = { chatId: 'oc_new', name: 'tmp', cwd: '/tmp', members: [senderId], lastOpened: 1 };
+      await tryHandleCommand('/open /tmp', makeContext({
+        senderId, groupConsent, accessManager: makeAccessManager({ admins: ['ou_owner'] }),
+        channel: { ...channelStubs(), sendCard: async () => 'card' },
+        projects: { open: async () => ({ project, created }), linkTo: (chatId: string) => `https://link.test/${chatId}`, welcome: async () => {}, checkMembers: async () => {} },
+      }));
+      expect(groupConsent.allowed).toEqual(allowed);
+    }
+  });
+
+  it('/steps turns the nudges off for the person who says so', async () => {
+    const stepNudgeStore = new StepNudgeStore(join(tmpdir(), `steps-${randomUUID()}.json`));
+    await tryHandleCommand('/steps off', makeContext({ senderId: 'ou_a', stepNudgeStore }));
+    expect([stepNudgeStore.get('ou_a'), stepNudgeStore.get('ou_b')]).toEqual([false, true]);
   });
 
   it('lets an admin generate and download a diagnostic bundle in the original thread', async () => {

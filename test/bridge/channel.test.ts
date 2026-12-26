@@ -1,4 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GroupConsent } from '../../src/bot/group-consent.js';
 import { hubOf } from '../fixtures/agent.js';
+import { jellitSide } from '../fixtures/jellit.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   LarkChannel,
@@ -1171,5 +1176,144 @@ describe('startChannel', () => {
 
     expect(pending.push).not.toHaveBeenCalled();
     expect(JSON.stringify(fake.sent.at(-1)?.input)).toContain('这条消息没有收下');
+  });
+});
+
+describe('who may direct the computer from a chat', () => {
+  type Click = (event: unknown) => Promise<{ toast?: { type: string; content: string } } | undefined>;
+  type Say = (msg: NormalizedMessage) => Promise<void>;
+
+  async function open(options: { consent?: GroupConsent; admins?: string[]; chats?: string[] } = {}) {
+    const fake = makeChannel();
+    fake.chatGet.mockResolvedValue({ data: { name: '周末小队', user_count: '4' } });
+    const pending = { push: vi.fn(), size: vi.fn().mockReturnValue(0), isFlushing: vi.fn().mockReturnValue(false) };
+    const accessManager = await openAccess();
+    for (const admin of options.admins ?? ['ou_owner']) await accessManager.addAdmin(admin);
+    for (const chat of options.chats ?? []) await accessManager.addChat(chat);
+    const activeRuns = new ActiveRuns();
+    const questions = new QuestionRegistry();
+    const jellit = { pair: vi.fn(async () => undefined), paired: { person: 'ou_owner', chatId: 'oc_me', scope: 'oc_me', name: 'JellIt', host: 'relay.example' } };
+    await startChannel({
+      appId: 'cli_test', appSecret: 'secret', tenant: 'feishu', agents: hubOf(),
+      sessions: new SessionStore(':memory:'), workspaces: new WorkspaceStore(':memory:'),
+      activeRuns, runPolicies: new RunPolicyStore(), concurrencyStore: new ConcurrencyStore(), defaultScopeConcurrency: 2,
+      retentionStore: new RetentionStore(), roleStore: new RoleStore(':memory:'),
+      archiver: { archive: vi.fn(), list: vi.fn().mockResolvedValue([]), prune: vi.fn().mockResolvedValue(0) } as never,
+      defaultRetention: 40, archiveMax: 50, archiveMaxAgeDays: 90, defaultRunTimeoutMs: 300_000,
+      resolveDefaultModel: async () => 'alpha/fast', accessManager, questions, jellit: jellit as never, eventFreshnessMs: 60_000,
+      pending: pending as never, defaultWorkspace: '/tmp/project', createChannel: fake.createChannel,
+      ...(options.consent ? { groupConsent: options.consent } : {}),
+    });
+    const say = (senderId: string, content: string, overrides: Partial<NormalizedMessage> = {}) => (fake.handlers.message as Say)(message({
+      chatId: 'oc_team', chatType: 'group', chatMode: 'group', senderId, senderType: 'user', mentionedBot: true,
+      content, messageId: `om-${content}`, createTime: Date.now(), ...overrides,
+    }));
+    const click = (openId: string, value: object, chatId = 'oc_team') => (fake.handlers.cardAction as Click)({ chatId, messageId: 'om-card', operator: { openId }, action: { value } });
+    const worked = () => pending.push.mock.calls.map(([, { content }]) => (content as string));
+    const shown = (chatId: string) => fake.sent.filter((entry) => entry.chatId === chatId).map(({ input }) => JSON.stringify(input));
+    return { ...fake, accessManager, activeRuns, questions, jellit, say, click, worked, shown };
+  }
+  const freshConsent = (): GroupConsent => new GroupConsent(join(tmpdir(), `groups-${randomUUID()}.json`));
+  const answer = (choice: string, group = 'oc_team') => ({ cmd: 'group-consent', group, choice });
+
+  it('asks the owner once in private before a group may, and then goes on with what was said meanwhile', async () => {
+    const consent = freshConsent();
+    const t = await open({ consent });
+    await t.say('ou_friend', 'one');
+    await t.say('ou_friend', '/new', { messageId: 'om-two' });
+    await t.say('ou_friend', 'three');
+    expect(t.worked()).toEqual([]);
+    expect(t.shown('ou_owner')).toHaveLength(1);
+    expect(t.shown('ou_owner')[0]).toMatch(/周末小队.*群里 4 个人/u);
+    expect(t.shown('oc_team')).toHaveLength(1);
+
+    expect((await t.click('ou_friend', answer('this')))?.toast?.type).toBe('error');
+    expect((await t.click('ou_friend', { cmd: 'stop', runId: 'r', scope: 'oc_team' }))?.toast?.content).toContain('主人');
+    expect(consent.of('oc_team')).toBeUndefined();
+
+    expect((await t.click('ou_owner', answer('this'), 'oc_owner'))?.toast?.type).toBe('success');
+    await vi.waitFor(() => expect(t.worked()).toEqual(['one', 'three']));
+    await t.say('ou_friend', 'four');
+    expect(t.worked()).toEqual(['one', 'three', 'four']);
+    expect(t.shown('ou_owner')).toHaveLength(1);
+
+    // Another group is another question, and also after a restart the first is none.
+    await t.say('ou_friend', 'elsewhere', { chatId: 'oc_other' });
+    expect(t.shown('ou_owner')).toHaveLength(2);
+    expect(t.worked()).not.toContain('elsewhere');
+    const again = new GroupConsent((consent as unknown as { path: string }).path);
+    await again.load();
+    expect([again.of('oc_team'), again.of('oc_other')]).toEqual(['yes', undefined]);
+  });
+
+  it('asks the owner where they are when they write there themselves, and takes one answer for all groups', async () => {
+    const t = await open({ consent: freshConsent() });
+    await t.say('ou_owner', 'mine');
+    await t.say('ou_friend', 'elsewhere', { chatId: 'oc_other' });
+    expect(t.shown('oc_team')[0]).toContain('group-consent');
+    await t.click('ou_owner', answer('all'));
+    await vi.waitFor(() => expect(t.worked()).toEqual(['mine', 'elsewhere']));
+    await t.say('ou_friend', 'third', { chatId: 'oc_third' });
+    expect(t.worked()).toContain('third');
+  });
+
+  it('stays silent in a group the owner refused, until it is asked about again', async () => {
+    const consent = freshConsent();
+    const t = await open({ consent });
+    await t.say('ou_friend', 'one');
+    await t.click('ou_owner', answer('no'));
+    await t.say('ou_friend', 'two');
+    expect(t.worked()).toEqual([]);
+    expect(t.shown('ou_owner')).toHaveLength(1);
+    await consent.forget('oc_team');
+    await t.say('ou_friend', 'three');
+    expect(t.shown('ou_owner')).toHaveLength(2);
+  });
+
+  it('asks about no group where an allowlist decides, and none while nobody could answer', async () => {
+    const consent = freshConsent();
+    const listed = await open({ consent, chats: ['oc_team'] });
+    await listed.say('ou_friend', 'one');
+    await listed.say('ou_friend', 'two', { chatId: 'oc_other' });
+    expect(listed.worked()).toEqual(['one']);
+    expect(listed.shown('ou_owner')).toEqual([]);
+    const ownerless = await open({ consent: freshConsent(), admins: [] });
+    await ownerless.say('ou_friend', 'one');
+    expect(ownerless.worked()).toEqual(['one']);
+  });
+
+  it('asks as soon as it is added to a group, and greets it once it may', async () => {
+    const t = await open({ consent: freshConsent() });
+    (t.handlers.botAdded as (event: unknown) => void)({ chatId: 'oc_team', operator: { openId: 'ou_friend' } });
+    await vi.waitFor(() => expect(t.shown('ou_owner')).toHaveLength(1));
+    expect(t.shown('oc_team')).toEqual([]);
+    await t.click('ou_owner', answer('this'));
+    await vi.waitFor(() => expect(t.shown('oc_team')).toHaveLength(1));
+  });
+
+  it('lets nobody press a button for another chat or another member', async () => {
+    const t = await open();
+    const stop = vi.fn(async () => undefined);
+    for (const scope of ['oc_team', 'oc_team:member:ou_a', 'oc_teammate', 'oc_other']) t.activeRuns.set(scope, { runId: 'r', workspaceCwd: '/x', stop });
+    for (const [person, scope] of [['ou_b', 'oc_team:member:ou_a'], ['ou_a', 'oc_teammate'], ['ou_a', 'oc_other']] as const) {
+      expect((await t.click(person, { cmd: 'stop', runId: 'r', scope }))?.toast?.type).toBe('error');
+    }
+    expect(stop).not.toHaveBeenCalled();
+    expect((await t.click('ou_a', { cmd: 'stop', runId: 'r', scope: 'oc_team:member:ou_a' }))?.toast?.type).toBe('info');
+    expect((await t.click('ou_b', { cmd: 'stop', runId: 'r', scope: 'oc_team' }))?.toast?.type).toBe('info');
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
+  it('pairs with JellIt also while a question waits, and does not take the text for an answer', async () => {
+    const t = await open();
+    const { id, promise } = t.questions.register('oc_me', { kind: 'text', question: 'Which one?' });
+    t.questions.bindMessage('oc_me', id, 'om-question');
+    const mine = { chatId: 'oc_me', chatType: 'p2p', chatMode: 'p2p' } as const;
+    const { code } = jellitSide();
+    await t.say('ou_owner', code, mine);
+    await t.say('ou_owner', code, { ...mine, replyToMessageId: 'om-question' });
+    expect(t.jellit.pair).toHaveBeenCalledTimes(2);
+    await t.say('ou_owner', 'the second', mine);
+    expect(await promise).toBe('the second');
   });
 });
