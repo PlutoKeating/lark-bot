@@ -38,6 +38,7 @@ describe('loadRuntimeEnv', () => {
     const env = loadRuntimeEnv({
       LARK_BOT_TENANT: 'lark',
       LARK_BOT_OPENCODE_COMMAND: '/opt/opencode',
+      LARK_BOT_CLAUDE_CODE_COMMAND: '/opt/claude',
       LARK_BOT_UNKNOWN_COMMAND: '/opt/unknown',
       LARK_BOT_RUN_TIMEOUT_MS: '120000',
       LARK_BOT_STOP_GRACE_MS: '2000',

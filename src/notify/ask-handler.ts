@@ -25,6 +25,8 @@ export interface AskResult {
   error?: string;
 }
 
+export type AskHandler = (payload: AskPayload, signal?: AbortSignal) => Promise<AskResult>;
+
 export interface AskHandlerDeps {
   sessions: SessionStore;
   scopeDirectory: ScopeDirectory;
@@ -42,10 +44,8 @@ export interface AskHandlerDeps {
  * session id, which the bridge records per scope at run start; the scope is
  * resolved to the chat/thread the card is sent to.
  */
-export function buildAskHandler(
-  deps: AskHandlerDeps,
-): (payload: AskPayload, signal?: AbortSignal) => Promise<AskResult> {
-  return async (payload, signal) => {
+export function buildAskHandler(deps: AskHandlerDeps): AskHandler {
+  async function ask(payload: AskPayload, signal?: AbortSignal): Promise<AskResult> {
     const scope = deps.sessions.scopeForSession(payload.sessionId);
     if (!scope) {
       return { ok: false, error: `unknown session: ${payload.sessionId}` };
@@ -82,5 +82,7 @@ export function buildAskHandler(
       log.fail('ask', error, { scope });
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
-  };
+  }
+
+  return ask;
 }

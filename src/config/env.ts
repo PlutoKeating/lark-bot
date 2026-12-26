@@ -171,7 +171,7 @@ function parseIntAtLeast(
 /** `LARK_BOT_<AGENT>_COMMAND`, such as `LARK_BOT_OPENCODE_COMMAND`. */
 function agentCommands(source: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(AGENTS.flatMap(({ id }) => {
-    const command = nonEmpty(source[`LARK_BOT_${id.toUpperCase()}_COMMAND`]);
+    const command = nonEmpty(source[`LARK_BOT_${id.toUpperCase().replaceAll('-', '_')}_COMMAND`]);
     return command === undefined ? [] : [[id, command]];
   }));
 }
