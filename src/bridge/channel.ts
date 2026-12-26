@@ -17,7 +17,6 @@ import type { QuestionRegistry } from '../bot/questions.js';
 import type { RetentionStore } from '../bot/retention-store.js';
 import type { RoleStore } from '../bot/role-store.js';
 import type { RunPolicyStore } from '../bot/run-policy.js';
-import type { WizardStore } from '../bot/wizard-store.js';
 import type { IsolationStore } from '../bot/isolation-store.js';
 import type { PlanApprovalRegistry } from '../bot/plan-approvals.js';
 import {
@@ -25,13 +24,9 @@ import {
   tryHandleCommand,
   type CommandChannel,
   type CommandContext,
-  wizardContext,
 } from '../commands/index.js';
 import { renderStatusCard } from '../card/status-card.js';
-import {
-  handleConfigHubAction,
-  handleWizardCardAction,
-} from '../commands/config-wizard.js';
+import { handleModelAction } from '../commands/models.js';
 import { extractQuestionAnswer } from '../card/question-card.js';
 import type { AccessManager } from '../config/access-manager.js';
 import { isEventFresh } from '../config/security.js';
@@ -45,7 +40,6 @@ import type { MessageReactions } from './message-reactions.js';
 import { consoleCard, handleConsoleAction, isConsoleRequest } from '../commands/console.js';
 import { COMMAND_CATALOG } from '../commands/catalog.js';
 import { syncQuickCommands } from '../onboard/quick-commands.js';
-import { configEnglish } from '../card/config-cards.js';
 import { EXECUTION_MODE_NAMES } from '../card/execution-mode-card.js';
 import { settleCard, type LocalizedText } from '../card/settled-card.js';
 import { updateProgressText } from '../card/update-card.js';
@@ -65,7 +59,7 @@ import type { NotificationChannelStore, OutboundSinkRegistry } from '../notify/s
 import type { ReplyPolicyStore } from '../bot/reply-policy-store.js';
 import type { ExecutionModeStore } from '../bot/execution-mode-store.js';
 import type { LanguagePolicyStore } from '../bot/language-policy-store.js';
-import type { SecretPlace, SecretRequestRegistry } from '../secret/registry.js';
+import type { SecretRequestRegistry } from '../secret/registry.js';
 import { renderSecretCard } from '../card/secret-card.js';
 import type { NativeCommandResult } from '../adapters/types.js';
 import type { ChannelRestart } from '../service/channel-restart.js';
@@ -138,7 +132,6 @@ export interface StartChannelDeps {
     line: string,
     options: { create: boolean },
   ) => Promise<NativeCommandResult | undefined>;
-  wizardStore: WizardStore;
   defaultWorkspace: string;
   /** What applies in a scope when no model was chosen there; undefined leaves it to the agent. */
   resolveDefaultModel: (scope: string) => Promise<string | undefined>;
@@ -353,7 +346,6 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       ...(deps.languagePolicies ? { languagePolicies: deps.languagePolicies } : {}),
       agents: deps.agents,
       agent: deps.agents.forScope(scope),
-      wizardStore: deps.wizardStore,
       channel: commandChannel,
       defaultWorkspace: deps.defaultWorkspace,
       ...(deps.jobs
@@ -372,26 +364,13 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         : {}),
       resolveDefaultModel: () => deps.resolveDefaultModel(scope),
       ...(deps.secretRequests
-        ? { secretService: {
-            request: async (input: Parameters<NonNullable<CommandContext['secretService']>['request']>[0]) => {
-              const request = deps.secretRequests!.register({
-                scope: input.scope, agent: input.agent, ownerId: input.ownerId, target: input.target,
-                reference: input.reference, purpose: input.purpose,
+        ? { appSecret: {
+            configured: () => deps.secretRequests!.configured(),
+            request: async (ownerId: string) => {
+              await commandChannel.sendCard(target.chatId, renderSecretCard(deps.secretRequests!.register(scope, ownerId)), {
+                replyTo: target.messageId,
               });
-              const view = deps.secretRequests!.get(input.scope, request.id)!;
-              try {
-                await commandChannel.sendCard(input.chatId, renderSecretCard(view), {
-                  // Feishu puts a card into a topic only as a reply to a message there.
-                  ...(input.threadId ? { threadId: input.threadId, replyTo: target.messageId } : {}),
-                });
-              } catch (error) {
-                deps.secretRequests!.cancel(input.scope, request.id);
-                throw error;
-              }
-              return { saved: request.promise.then(({ ok }) => ok) };
             },
-            configured: (place: SecretPlace) => deps.secretRequests!.configured(place),
-            remove: (place: SecretPlace) => deps.secretRequests!.remove(place),
           } }
         : {}),
       ...(deps.channelUpdates ? { channelUpdates: deps.channelUpdates } : {}),
@@ -731,19 +710,12 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         const id = typeof value.id === 'string' ? value.id : '';
         const receipt = value.cmd === 'secret-cancel'
           ? deps.secretRequests.cancel(scope, id, event.operator?.openId)
-          : await deps.secretRequests.submit({
-              scope,
-              id,
-              operatorId: event.operator?.openId,
-              value: typeof event.action.formValue?.secret === 'string'
-                ? event.action.formValue.secret
-                : '',
-            });
+          : await deps.secretRequests.submit(scope, id, event.operator?.openId, String(event.action.formValue?.secret ?? ''));
         if (receipt.error === 'cancelled') {
           if (event.messageId) void settleCard(
             channel,
             event.messageId,
-            { zh: '已取消填写密钥', en: 'Secret request cancelled' },
+            { zh: '已取消更换 App Secret', en: 'The App Secret was not changed' },
           );
           return toast('success', '已取消', 'Cancelled');
         }
@@ -756,7 +728,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           void settleCard(
             channel,
             event.messageId,
-            { zh: '✅ 密钥已保存', en: '✅ Secret saved' },
+            { zh: '✅ App Secret 已保存，发 `/restart` 后生效', en: '✅ App Secret saved; send `/restart` to apply it' },
           );
         }
         return toast('success', '已安全保存', 'Saved securely');
@@ -903,18 +875,14 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           ? toast('success', '按计划开始', 'Started')
           : toast('info', '已要求改计划', 'Changes requested');
       }
-      if (value?.cmd === 'wizard' || value?.cmd === 'cfg') {
-        const context = { ...wizardContext(actionContext()), cardMessageId: event.messageId };
-        const choice = { ...value, option: event.action.option };
+      if (value?.cmd === 'model') {
         try {
-          if (value.cmd === 'wizard') {
-            await handleWizardCardAction(choice, event.action.formValue, context);
-            return;
-          }
-          const result = await handleConfigHubAction(typeof value.action === 'string' ? value.action : '', context, choice);
-          return result ? toast('info', result.replaceAll('`', ''), configEnglish(result).replaceAll('`', '')) : undefined;
+          const result = await handleModelAction(actionContext(), event.messageId, value, {
+            option: event.action.option, letters: event.action.formValue?.letters,
+          });
+          return result && toast('info', result.zh.replaceAll('`', ''), result.en.replaceAll('`', ''));
         } catch (error) {
-          log.fail('channel-wizard', error, { scope });
+          log.fail('channel-model', error, { scope });
           return toast('error', '操作失败，请重试', 'That failed; try again');
         }
       }

@@ -31,7 +31,7 @@ describe('safe profile provisioning', () => {
     const manifest = JSON.parse(await readFile(join(result.root, 'package.json'), 'utf8'));
     expect(manifest.dsh.profile.bundles).toEqual([...SAFE_CORE_BUNDLES]);
     expect(manifest.dsh.profile.bundles).not.toContain('lark-bot');
-    expect(await readFile(join(result.root, 'cordis.patch.yml'), 'utf8')).toBe('[]\n');
+    expect(await readFile(join(result.root, 'cordis.patch.yml'), 'utf8')).toBe('- id: settings\n  disabled: true\n');
     expect(await readFile(join(result.root, 'cordis.yml'), 'utf8')).toContain('[]');
   });
 

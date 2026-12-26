@@ -7,7 +7,6 @@ import { writeFileAtomic } from '../../platform/atomic-write.js';
 import { RunActivity } from '../kit/activity.js';
 import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
-import { publicModelCatalog } from '../kit/model-catalog.js';
 import { policyDenialText, toolRisk } from '../../policy/tool-policy.js';
 import type {
   AgentAdapter,
@@ -18,13 +17,12 @@ import type {
   AgentRun,
   AgentRunOptions,
   FollowUpRun,
+  ModelListing,
   NativeCommandResult,
   SteerInput,
   SteerReceipt,
 } from '../types.js';
 import { OpenCodeClient, OpenCodeError, type OpenCodeEvent } from './client.js';
-import { OpenCodeConfigFile } from './config-file.js';
-import { OpenCodeProviders, type ModelInfo } from './providers.js';
 import { MCP_SERVER, startServer, type OpenCodeServer, type OpenCodeServerOptions } from './server.js';
 import { EventTranslator, formAnswer, formQuestions, type Form } from './translate.js';
 
@@ -291,6 +289,22 @@ class Session {
   }
 }
 
+interface ModelInfo {
+  id: string;
+  name: string;
+  providerID: string;
+  enabled: boolean;
+  status: string;
+  capabilities: { tools: boolean };
+  limit: { context: number };
+  time: { released: number };
+}
+
+/** Without tools a model cannot work on code. */
+function usable({ enabled, capabilities, status }: ModelInfo): boolean {
+  return enabled && capabilities.tools && status !== 'deprecated';
+}
+
 interface Connection {
   server: OpenCodeServer;
   client: OpenCodeClient;
@@ -298,8 +312,6 @@ interface Connection {
 
 /** OpenCode V2, and what is built on it such as Ultra Code: one `opencode serve` for every project. */
 export class OpenCodeAdapter implements AgentAdapter {
-  readonly providers: OpenCodeProviders;
-
   private readonly command: string;
   /** For the commands of a session, whatever the server itself was started with. */
   private readonly environment = agentEnvironment();
@@ -321,19 +333,6 @@ export class OpenCodeAdapter implements AgentAdapter {
     private readonly launchWith: Pick<OpenCodeServerOptions, 'env' | 'config'> = { env: agentEnvironment() },
   ) {
     this.command = options.command ?? 'opencode';
-    this.providers = new OpenCodeProviders({
-      request: this.api,
-      config: new OpenCodeConfigFile(this.environment),
-      catalog: publicModelCatalog(),
-      directory: options.stateDir,
-      location: () => this.location(options.stateDir),
-      models: async () => this.models(await this.location(options.stateDir)),
-      turnEnded: async (sessionId) => {
-        const event = await this.next(({ type, data }) => data.sessionID === sessionId && EXECUTION_ENDS.has(type));
-        if (event === undefined) return { type: 'lost', message: SERVER_LOST };
-        return event.data.error as { type: string; message: string } | undefined;
-      },
-    });
   }
 
   newSessionId(): string {
@@ -737,6 +736,23 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   private releaseWatchers(): void {
     for (const watcher of this.watchers) watcher(undefined);
+  }
+
+  async listModels(): Promise<ModelListing> {
+    const where = await this.location(this.options.stateDir);
+    const [providers, models, standard] = await Promise.all([
+      this.api<Array<{ id: string; name: string }>>('GET', `/api/provider?${where}`),
+      this.models(where),
+      this.api<{ id: string; providerID: string } | null>('GET', `/api/model/default?${where}`),
+    ]);
+    const newestFirst = models.filter(usable).sort((a, b) => b.time.released - a.time.released);
+    return {
+      providers: providers.map(({ id, name }) => ({
+        id, displayName: name,
+        models: newestFirst.filter(({ providerID }) => providerID === id).map((model) => ({ id: model.id, name: model.name })),
+      })),
+      ...(standard ? { default: { provider: standard.providerID, model: standard.id } } : {}),
+    };
   }
 
   private async models(where: string): Promise<ModelInfo[]> {

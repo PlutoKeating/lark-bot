@@ -36,7 +36,6 @@ import {
   type LarkContextUsage,
   type LarkInterruptResult,
   type LarkModelResult,
-  type LarkModelsRequest,
   type LarkPauseGoalResult,
   type LarkSteerRequest,
   type LarkSteerResult,
@@ -121,7 +120,7 @@ export class LarkSdkJsonRpcServer extends HarnessSdkJsonRpcServer {
     if (method === LARK_INTERRUPT) return this.interrupt(params);
     if (method === LARK_PERMISSION) return this.setPermission(params);
     if (method === LARK_MODEL) return this.selectModel(params);
-    if (method === LARK_MODELS) return listModels(this.larkContext, params as unknown as LarkModelsRequest);
+    if (method === LARK_MODELS) return listModels(this.larkContext);
     if (method === LARK_PAUSE_GOAL) return this.pauseGoal(params);
     if (method === LARK_TOOLS) return this.offerTools(params as unknown as McpEndpoint);
     return super.handleRequest(method, params);

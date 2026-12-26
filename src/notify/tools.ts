@@ -5,7 +5,6 @@ import type { AskPayload, AskResult } from './ask-handler.js';
 import type { ConfigurePayload, ConfigureResult } from './configure-handler.js';
 import type { FilePayload, FileResult } from './file-handler.js';
 import type { PlanPayload, PlanResult } from './plan-handler.js';
-import type { SecretPayload, SecretResult } from './secret-handler.js';
 import type { StartTaskPayload } from './start-task-handler.js';
 import type { AgentTool, ToolResult } from './tool-server.js';
 
@@ -41,7 +40,6 @@ export interface ToolHandlers {
   send(destination: NotifyDestination, message: { text: string; mentions?: MentionTarget[] }): Promise<void>;
   ask(payload: AskPayload, signal: AbortSignal): Promise<AskResult>;
   plan(payload: PlanPayload, signal: AbortSignal): Promise<PlanResult>;
-  secret(payload: SecretPayload, signal: AbortSignal): Promise<SecretResult>;
   file(payload: FilePayload): Promise<FileResult>;
   configure(payload: ConfigurePayload, signal: AbortSignal): Promise<ConfigureResult>;
   startTask(payload: StartTaskPayload): Promise<ConfigureResult>;
@@ -119,22 +117,6 @@ export function bridgeTools(handlers: ToolHandlers): AgentTool[] {
         if (!ok) return failed(`Plan approval failed: ${error ?? 'cancelled'}`);
         const remarks = [feedback, ...(wholeTurn ? ['This approval covers the rest of this turn.'] : [])].filter(Boolean).join(' ');
         return { ok, text: `Plan decision: ${decision!}${remarks ? `; feedback: ${remarks}` : ''}` };
-      },
-    },
-    {
-      name: 'request_secret',
-      description:
-        'Request an administrator to enter a supported secret in an owner-only Feishu/Lark form. Never ask for or accept secret values in chat.',
-      inputSchema: schema(['target', 'reference', 'purpose'], {
-        target: { ...text('credential = the key of a model provider, app-secret = the App Secret of this bot.'), enum: ['credential', 'app-secret'] },
-        reference: text('For credential the reference that /key list shows for the provider; for app-secret "current".'),
-        purpose: text('What the secret unlocks, why it is needed now and where to get it, in one or two sentences in the user’s language. The user may not remember this conversation.'),
-      }),
-      run: async (args, { sessionId, signal }) => {
-        const { ok, target, reference, error } = await handlers.secret({
-          sessionId, target: args.target as SecretPayload['target'], reference: args.reference as string, purpose: args.purpose as string,
-        }, signal);
-        return ok ? { ok, text: `Secret configured: ${target!}/${reference!}` } : failed(`Secret request failed: ${error ?? 'unknown error'}`);
       },
     },
     {

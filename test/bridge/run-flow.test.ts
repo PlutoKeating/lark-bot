@@ -87,7 +87,7 @@ describe('runAgentBatch', () => {
       activeRuns: new ActiveRuns(), channel: makeChannel().channel, defaultWorkspace: '/tmp/project',
       channelContext: {
         channel: 'lark-bot', tenant: 'feishu', chatType: 'p2p', scope: 'chat-context', bridgeProfile: 'default', adapter: 'test', tools: [],
-        language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' }, secretCollection: 'available',
+        language: { ui: 'per-viewer', plain: 'bilingual', agent: 'auto' },
       },
     });
     expect(prompt).toContain('[Channel context — trusted bridge metadata]');

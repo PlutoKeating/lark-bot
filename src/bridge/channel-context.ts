@@ -10,7 +10,6 @@ export interface ChannelContext {
   adapter: string;
   tools: string[];
   language: LanguagePolicy;
-  secretCollection: 'available' | 'unavailable';
 }
 
 /** A bounded, secret-free identity block injected into every fresh/resumed run. */
@@ -30,9 +29,8 @@ export function renderChannelContext(context: ChannelContext): string {
     `adapter: ${context.adapter}`,
     `available_channel_tools: ${context.tools.join(', ') || '(none)'}`,
     `language_policy: ui=${context.language.ui}; plain=${context.language.plain}; agent=${context.language.agent}`,
-    `secure_value_collection: ${context.secretCollection}`,
     agentLanguage,
-    'This turn arrived through the lark-bot Feishu/Lark channel. Read lark_manual for channel setup, configuration, and diagnostics. Never ask for a secret in ordinary chat; use lark_request_secret when secure value collection is available.',
+    'This turn arrived through the lark-bot Feishu/Lark channel. Read lark_manual for channel setup, configuration, and diagnostics. Never ask for a secret in ordinary chat.',
     'Slash commands are handled by the bridge before the agent and are separate from model-callable tools: do not infer their absence from available_channel_tools. lark_configure runs the same commands for you. If lark_manual is unavailable, tell the user to run /help for the authoritative command list.',
   ].join('\n');
 }

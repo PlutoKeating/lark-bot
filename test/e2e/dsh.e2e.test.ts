@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -59,32 +59,13 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('DeepSeek Harness adapter', () 
   });
 
   it('uses the models the user set up in a profile, and the same default', async () => {
-    const provider = (await adapter.providers!.listProviders()).find(({ id }) => id === 'fake');
-    expect(provider).toMatchObject({ displayName: 'Fake', models: [{ id: 'fake' }, { id: 'other' }, { id: 'brand-new' }] });
-    expect(await adapter.providers!.defaultModelSelection()).toEqual({ provider: 'fake', model: 'fake' });
+    const listing = await adapter.listModels();
+    const provider = listing.providers.find(({ id }) => id === 'fake');
+    expect(provider).toMatchObject({ displayName: 'Fake', models: [{ id: 'fake' }, { id: 'other' }] });
+    expect(listing.default).toEqual({ provider: 'fake', model: 'fake' });
   }, 30_000);
 
-  it('goes from an address and a key to an answer, for all of dsh, and back', async () => {
-    const providers = adapter.providers!;
-    await providers.setCredential('MINE_API_KEY', 'good-key');
-    const connected = await providers.connectProvider({ id: 'mine', baseURL: model.url }, 'MINE_API_KEY');
-    expect(connected.problem).toBeUndefined();
-    expect(connected.models.map(({ id }) => id)).toEqual(['fake', 'other', 'brand-new']);
-    const route = await providers.useModel('mine/other', true);
-    expect(route).toEqual({ provider: 'mine', model: 'other' });
-    expect(textOf(await collect(adapter.run(options('hello', route))))).toBe('tok0 tok1 tok2 ');
-    expect(model.keys.at(-1)).toBe('Bearer good-key');
-    expect(readFileSync(dshFile('cordis.patch.yml'), 'utf8')).not.toContain('good-key');
-    const { stdout } = await promisify(execFile)(command, ['--profile', 'web', '--dump-config']);
-    expect(stdout).toContain('MINE_API_KEY');
-
-    expect(await providers.removeProvider('mine')).toBe(true);
-    expect((await providers.listProviders()).map(({ id }) => id)).not.toContain('mine');
-  }, 60_000);
-
   it('picks up a provider and a plugin the user adds to a profile while dsh runs', async () => {
-    // What the bot wrote for all of dsh would win over a profile.
-    await rm(dshFile('cordis.patch.yml'));
     const profile = dshFile('profiles', 'mine');
     await installPlugin(profile, 'user-plugin', {
       'index.js': `
@@ -127,9 +108,6 @@ describe.runIf(process.env.LARK_BOT_E2E === '1')('DeepSeek Harness adapter', () 
   }, 30_000);
 
   it('answers on the core of dsh alone, over the SDK and one process at a time', async () => {
-    // This profile has no models of its own, so it takes those of all of dsh.
-    await adapter.providers.upsertProvider({ id: 'fake', displayName: 'Fake again' });
-    await adapter.providers.setDefaultModel('fake/fake');
     const safe = dsh.safeMode!({ command, stateDir: join(root, 'state') });
     expect(await safe.extensions()).toEqual(['asking 1.0.0 (web)']);
     const { adapter: official, note } = await safe.start();

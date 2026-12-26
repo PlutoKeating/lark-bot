@@ -182,33 +182,15 @@ export const COMMAND_CATALOG: readonly CommandDefinition[] = [
     agent: { direct: [''], afterTurn: ['use', 'reset', 'default'] },
   },
   {
-    names: ['/config'],
-    area: 'configuration', zh: '模型 / Provider / 凭据管理卡片（`/model`、`/provider(s)`、`/key` 为同一张卡片的别名）', en: 'model / provider / credential management card (`/model`, `/provider(s)`, `/key` are aliases of the same card)',
-    title: { zh: '模型与服务商', en: 'Models and providers' },
-    agent: { direct: 'all' },
-  },
-  {
-    names: ['/model'],
-    area: 'configuration', zh: '`[use|default|reset|add|remove …]` — 查询与管理模型', en: '`[use|default|reset|add|remove …]` — query and manage models',
+    names: ['/model', '/config'],
+    area: 'configuration', zh: '`[use <模型>|default <模型>|reset]` — 切换模型，`default` 设默认（管理员）', en: '`[use <model>|default <model>|reset]` — switch the model; `default` sets the default (admin)',
     title: { zh: '模型', en: 'Model' },
     agent: { direct: [''] },
   },
   {
-    names: ['/providers', '/provider'],
-    area: 'configuration', zh: '`[add|update|remove …]` — 查询与管理 provider', en: '`[add|update|remove …]` — query and manage providers',
-    title: { zh: '服务商', en: 'Provider' },
-    agent: { direct: [''], guarded: true },
-  },
-  {
-    names: ['/key'],
-    area: 'configuration', zh: '`list|set <引用名>|remove <引用名>` — 凭据引用；值用安全表单', en: '`list|set <reference>|remove <reference>` — credential references; values use a secure form',
-    title: { zh: '凭据', en: 'Credential' },
-    agent: { direct: ['', 'list', 'set'], guarded: true },
-  },
-  {
     names: ['/secret'],
-    area: 'configuration', zh: '`status|set|remove <目标> <引用>` — 安全采集或删除密钥（管理员）', en: '`status|set|remove <target> <reference>` — securely collect or remove secrets (admin)',
-    title: { zh: '密钥', en: 'Secret' },
+    area: 'configuration', zh: '`status|set` — 用安全表单更换机器人的 App Secret（管理员）', en: '`status|set` — replace the App Secret of the bot on a secure form (admin)',
+    title: { zh: '更换 App Secret', en: 'Replace the App Secret' },
     agent: { direct: ['status', 'set'], guarded: true },
   },
   {

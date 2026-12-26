@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import {
-  createAcpRuntime, createFileSessionStore,
+  createAcpRuntime, createFileSessionStore, inspectAgentModels,
   type AcpPermissionDecision, type AcpPermissionRequest, type AcpRuntime, type AcpRuntimeEvent, type AcpRuntimeHandle, type AcpRuntimeTurn,
 } from 'acpx/runtime';
 import { toolRisk } from '../../policy/tool-policy.js';
@@ -11,9 +11,9 @@ import { agentEnvironment, commandAvailability } from '../kit/command.js';
 import { errorMessage } from '../kit/errors.js';
 import type {
   AgentAdapter, AgentAdapterOptions, AgentAvailability, AgentModelRoute, AgentRun, AgentRunOptions, ApprovalOption, FollowUpRun,
+  ModelListing,
 } from '../types.js';
 import { installConnector, type Connector } from './connector.js';
-import { AcpProviders } from './providers.js';
 
 /** One agent people have installed and signed in to, as the Agent Client Protocol reaches it. */
 export interface AcpAgent {
@@ -83,8 +83,6 @@ function outputOf({ content, rawOutput }: Extract<AcpRuntimeEvent, { type: 'tool
 
 /** Agents that people already use on this computer, with the sign-in, models and settings they have there. */
 export class AcpAdapter implements AgentAdapter {
-  readonly providers: AcpProviders;
-
   private readonly command: string;
   private readonly active = new Map<string, Turn>();
   private readonly models = new Map<string, string>();
@@ -93,7 +91,6 @@ export class AcpAdapter implements AgentAdapter {
 
   constructor(private readonly agent: AcpAgent, private readonly options: AgentAdapterOptions) {
     this.command = options.command ?? agent.command;
-    this.providers = new AcpProviders(agent, () => this.launch(), options.stateDir);
   }
 
   checkAvailability(): Promise<AgentAvailability> {
@@ -150,6 +147,18 @@ export class AcpAdapter implements AgentAdapter {
   }
 
   async refreshPermissions(): Promise<void> { /* The mode is set before every turn, and each request reads the policy again. */ }
+
+  async listModels(): Promise<ModelListing> {
+    const { argv, env } = await this.launch();
+    const found = await inspectAgentModels({ agentCommand: argv, cwd: this.options.stateDir, agentProcessEnv: env });
+    const { id: provider, name: displayName } = this.agent;
+    const models = found?.availableModels?.map(({ modelId, name }) => ({ id: modelId, name }))
+      ?? found?.availableModelIds.map((id) => ({ id })) ?? [];
+    return {
+      providers: [{ id: provider, displayName, models }],
+      ...(found?.currentModelId === undefined ? {} : { default: { provider, model: found.currentModelId } }),
+    };
+  }
 
   async selectModel(sessionId: string, { model }: AgentModelRoute): Promise<boolean> {
     if (this.models.get(sessionId) === model) return false;
