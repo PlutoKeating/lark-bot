@@ -61,7 +61,7 @@ Make the terminal window larger so that the whole code is visible, then run it a
 
 ## The model returns an error
 
-Send `/config`, choose “Replace a key” and enter it again. The bot says at once when the provider refuses it. You can also switch to another model on the same card.
+First talk to the agent directly on your computer. If it fails there too, sign in again or replace the key in the agent. If it works there, send `/model` in the chat and try another model.
 
 If the error appears when you send an image, switch to a model that supports images.
 

@@ -35,11 +35,8 @@
 | `/density` | `[compact\|standard\|detailed]` — 卡片密度 |
 | `/mode` `/effort` | `[quick\|balanced\|deep]` — 下一轮任务强度 |
 | `/agent` | `[use <agent>\|reset\|default <agent>]` — 换一个 agent 来做，`default` 设默认（管理员） |
-| `/config` | 模型 / Provider / 凭据管理卡片（`/model`、`/provider(s)`、`/key` 为同一张卡片的别名） |
-| `/model` | `[use\|default\|reset\|add\|remove …]` — 查询与管理模型 |
-| `/providers` `/provider` | `[add\|update\|remove …]` — 查询与管理 provider |
-| `/key` | `list\|set <引用名>\|remove <引用名>` — 凭据引用；值用安全表单 |
-| `/secret` | `status\|set\|remove <目标> <引用>` — 安全采集或删除密钥（管理员） |
+| `/model` `/config` | `[use <模型>\|default <模型>\|reset]` — 切换模型，`default` 设默认（管理员） |
+| `/secret` | `status\|set` — 用安全表单更换机器人的 App Secret（管理员） |
 | `/language` | `show\|set plain\|agent <值>\|reset [plain\|agent\|all]` — 默认语言策略（写需管理员） |
 | `/ask` | `<问题>` — 发送结构化问答卡 |
 | `/invite` | `user\|admin\|group <id>` — 管理访问白名单 |
@@ -74,7 +71,7 @@
 | 策略 | 计划确认 | 逐操作审批 |
 | --- | --- | --- |
 | `ask`（默认） | 需要 | 高风险操作弹卡 |
-| `allow` | 需要 | 自动通过；改权限、白名单、服务商、密钥和通知渠道仍要你同意 |
+| `allow` | 需要 | 自动通过；改权限、白名单、App Secret 和通知渠道仍要你同意 |
 | `deny` | 工具调用一律拒绝 | 工具调用一律拒绝 |
 | `bypass` | 跳过 | 跳过 |
 
@@ -93,29 +90,23 @@
 
 ## 5. agent 与模型
 
-`/agent` 打开卡片，列出支持的 agent：装好的点一下就换，没装的给出安装页面。文字写法是 `/agent use <agent>`、`/agent reset`、`/agent default <agent>`（管理员），名字是 `opencode`（Ultra Code 也是它）和 `dsh`。
+`/agent` 打开卡片，列出支持的 agent：装好的点一下就换，没装的给出安装页面。文字写法是 `/agent use <agent>`、`/agent reset`、`/agent default <agent>`（管理员），名字是 `dsh` 和 `opencode`（Ultra Code 也是它）。
 
 - 换了 agent 从下一条消息起生效，聊天记录会带过去；正在执行的任务由原来的 agent 做完。
 - 优先级：会话选择 > 所在群的选择 > 默认。话题没有单独选过时跟随群。默认是第一次找到的已安装 agent。
 - 可执行文件不在 PATH 上时，用环境变量 `LARK_BOT_OPENCODE_COMMAND`、`LARK_BOT_DSH_COMMAND` 指定。
 
-下面的服务商、key 和模型都是当前会话所用 agent 的，每个 agent 分开保存。
+agent 的账号、服务商、API key 和配置都在 agent 自己那里设置，机器人不保存也不修改。机器人只向 agent 要它现在能用的模型：
 
-- **管理卡片**：`/config`（或裸 `/providers`、`/provider`、`/model`、`/key`）打开同一张卡片，下拉直接换模型，下一条消息生效并保留上下文。模型很多时先列出一部分，用「查找模型」按名称找其余的。其他操作在同一张卡片里一步步完成，随时可取消，30 分钟无操作自动过期。
-- **添加服务商**：在「管理模型和密钥」下拉里选「添加服务商」，再从下拉里选一家，在安全表单里填密钥。常见的厂商排在前面，列不下的按名称查找；菜单里没有的，选「其他」并填接口地址。填完立即拉取模型列表，密钥被拒绝时当场说明。少数地址不提供模型列表，这时再选协议并填写模型 ID。
-- **新模型**：模型列表直接向各服务商拉取，厂商上新后就能选。拉取失败时显示上次的列表和时间。agent 还没有登记的新模型由管理员首次选用，之后所有人都能选；agent 暂时不支持的会撤回并说明。
-- `/model use <provider/model>` 切换当前会话的模型，也可以只写模型名；`/model reset` 恢复默认；`/model default <模型>` 写入 agent 的默认模型。
-- `/provider add <id> --api <协议> --base-url <地址> --model <模型>` 添加自定义服务商，协议是 `openai-completions`、`openai-responses` 或 `anthropic-messages`；`/provider update`、`/provider remove` 修改和删除。
-- `/model add|remove <provider> <modelId> [--input-modalities text,image]` 增删手动登记的模型。能否看图通常会自动识别，识别不了的用 `--input-modalities text,image` 声明。
-- `/key list|set|remove` 与 `/secret` 管理密钥。值只在安全表单里填，由机器人直接写进 agent 自己的凭据库，不进入聊天、提示词、日志和诊断包。表单内容仍经飞书 / Lark 传输，请在受信任的私聊里填。
+- `/model`（或 `/config`）打开模型卡片，下拉直接换，下一条消息生效并保留上下文。模型很多时先列出一部分，用「查找模型」按名称找其余的。
+- `/model use <服务商/模型>` 切换当前会话，也可以只写模型名；`/model reset` 恢复默认；`/model default <模型>` 设机器人的默认（管理员）。每个 agent 的选择分开保存，不写进 agent 的配置。
+- 卡片里没有想要的模型时，在电脑上用 agent 自己的方式登录或添加，一分钟后再发一次 `/model`。
 
-除换模型和查看外，其余写操作需要管理员。
-
-优先级：会话选择 > 角色的模型（当前 agent 有它时） > 设过的默认 > agent 自己的默认。key 保存在 agent 自己的凭据库里；需要网页登录的服务商，在电脑上用 agent 登录。
+优先级：会话选择 > 角色的模型（当前 agent 有它时） > 设过的默认 > agent 自己的默认。
 
 ## 6. agent 能替你做的事
 
-agent 通过机器人的工具发消息到别的会话、问你问题、请你批准计划、请你在安全表单里填密钥、发文件、读取和修改设置，以及在本项目或其他项目另开话题。修改设置要不要先问你，由权限策略决定；仅管理员可用的命令仍然只认管理员。
+agent 通过机器人的工具发消息到别的会话、问你问题、请你批准计划、发文件、读取和修改设置，以及在本项目或其他项目另开话题。修改设置要不要先问你，由权限策略决定；仅管理员可用的命令仍然只认管理员。
 
 文件只能来自当前项目目录、本会话的归档和机器人的日志，单个不超过 20 MiB，并且只发回当前会话。
 

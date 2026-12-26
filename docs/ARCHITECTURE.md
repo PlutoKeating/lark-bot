@@ -23,7 +23,7 @@
 | `src/commands/` | 飞书里的命令；`catalog.ts` 是唯一清单 |
 | `src/card/` | 卡片；按钮和分栏只在 `kit.ts` 里构造 |
 | `src/adapters/` | agent 接口（`types.ts`）、登记表（`index.ts`）、共用工具箱（`kit/`）与每个 agent 的实现，写法见 [适配器指南](ADAPTERS.md) |
-| `src/agents/` | `hub.ts` 持有全部 agent 并决定会话用哪个；`choices.ts` 保存人的选择；`models.ts` 把用户写的模型名解析成服务商和模型 |
+| `src/agents/` | `hub.ts` 持有全部 agent 并决定会话用哪个；`choices.ts` 保存人的选择；`models.ts` 保存 agent 报告的模型列表，把用户写的模型名对应到服务商和模型 |
 | `src/notify/` | 提供给 agent 的工具、提醒与外部通知渠道 |
 | `src/bot/` | 运行中的任务、审批、提问、权限、角色、队列与任务账本 |
 | `src/session/`、`src/workspace/` | 会话记录与归档；项目与项目群 |
@@ -44,7 +44,7 @@
 
 - `src/bridge/`、`src/card/`、`src/commands/` 不按 agent 的名字分支。可选能力是适配器上的可选方法，没有实现就不提供。
 - 会话记录带 `agent` 字段，由哪个 agent 做按“会话 → 所在群 → 默认”决定。换了 agent，下一条消息开新会话，聊天记录随提示带过去。
-- 密钥归 agent 保存。飞书卡片里填的 key 直接交给适配器的 `services`，不进状态文件、日志和模型上下文。
+- agent 的登录、服务商、key 和配置归 agent 自己管，机器人不读、不存、不改；换模型是随每次任务带上的选择。机器人自己的密钥只有飞书的 App Secret 和通知渠道的凭据。
 - 一次任务包含它派出的子代理：子代理还在跑，任务就没有结束，`/stop` 一起停。
 - 工具端点只监听 `127.0.0.1`，令牌每次启动重新生成。调用属于哪个会话由适配器的 `toolCallSession()` 从请求元数据里取。
 

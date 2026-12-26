@@ -74,11 +74,11 @@ If you installed with an existing app and scanned nothing, the owner of that app
 | --- | --- |
 | Feishu or Lark app secret | `~/.lark-bot` |
 | Credentials for notifications to other apps | `~/.lark-bot` |
-| Model API keys | The agent’s own credential store; for OpenCode, `~/.local/share/opencode` |
+| Model API keys | Kept by the agent itself. lark-bot neither reads nor stores them |
 
 On Linux and macOS, only your system account can read these files.
 
-When you enter an API key with `/provider`, a password form opens. What you enter travels through Feishu or Lark to your computer and goes straight to the agent. It is not sent to the model or written to sessions, logs or diagnostics. Commands the agent runs cannot see the bot’s credentials either. Never paste a key straight into the chat.
+To replace the app secret, an admin sends `/secret set` and enters it in a password form. It travels through Feishu or Lark to your computer. It is not sent to the model or written to sessions, logs or diagnostics. Commands the agent runs cannot see the bot’s credentials. Never paste a key straight into the chat.
 
 ## Download only from official channels
 

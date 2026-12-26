@@ -10,21 +10,21 @@
 
 | agent | 状态 |
 | --- | --- |
-| [Ultra Code](https://ultracode.plutokeating.beer) / [OpenCode](https://opencode.ai) 2.x | 已支持 |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`） | 已支持 |
+| [Ultra Code](https://ultracode.plutokeating.beer) / [OpenCode](https://opencode.ai) 2.x | 已支持 |
 | 其他 coding agent 与 working agent | 计划中，逐个接入 |
 
 一个机器人同时接多个 agent，发 `/agent` 按群或话题切换，聊天记录会带过去。每个 agent 都通过同一套接口测试才列为已支持；接入新的 agent 见 [适配器指南](docs/ADAPTERS.md)。
 
 ## 安装
 
-需要 Node.js `^24.22.3` 或 `>=26.13.1`、一个飞书 / Lark 账号，以及上面任意一个已支持的 agent。
+需要 Node.js `^24.22.3` 或 `>=26.13.1`、一个飞书 / Lark 账号，以及上面任意一个已支持的 agent，在电脑上已经能对话。
 
 ```bash
 npx lark-bot@latest setup
 ```
 
-用飞书 App 扫终端里的二维码，应用就建好了；机器人随后在后台运行，崩溃或电脑重启后会自己起来。在飞书里给它发 `/config`，选「添加服务商」，挑一家、填 API key，就可以开始说话了；电脑上的 agent 已经登录过就跳过这一步。
+用飞书 App 扫终端里的二维码，应用就建好了；机器人随后在后台运行，崩溃或电脑重启后会自己起来。在飞书里直接给它发消息就行，它用的就是你电脑上 agent 现有的登录和模型。
 
 详细步骤见 [快速开始](docs/QUICK_START.md)。
 
@@ -42,9 +42,9 @@ npx lark-bot@latest setup
 
 ## 模型和登录
 
-发 `/config`：在下拉里选「添加服务商」，挑一家，在密码框里粘贴 API key。机器人立即读出这家现在的全部模型，再从下拉里选一个。
+lark-bot 只负责接到飞书。agent 的账号、服务商、API key 和配置都在 agent 自己那里设置，lark-bot 只读它提供的模型列表，不保存也不修改这些内容。
 
-key 直接交给 agent，存在你电脑上它自己的凭据库里；lark-bot 不保存、不写日志，也不会让模型看到。`/model` 列出现在能用的模型，可以切换当前会话或设默认。
+发 `/model` 列出 agent 现在能用的模型，可以切换当前会话，或设为机器人的默认。
 
 ## 开发
 
